@@ -2,7 +2,7 @@
  * End-to-end: real MCP SDK client → built stdio shim (spawned with node) → private pipe/socket
  * with token auth → McpHost → McpRuntime policy → real VaultService on a temp vault.
  */
-import { execFileSync } from 'node:child_process';
+import { buildSync } from 'esbuild';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -65,11 +65,15 @@ beforeAll(async () => {
   await fs.writeFile(path.join(vaultDir, 'Iron Pact.md'), '# Iron Pact\n\nA faction. Aria is its captain.\n');
 
   shimPath = path.join(tmp, 'osmium-mcp-shim.js');
-  execFileSync(process.execPath, [
-    path.join(root, 'node_modules/esbuild/bin/esbuild'),
-    path.join(root, 'src/mcp-shim/osmium-mcp-shim.ts'),
-    '--bundle', '--platform=node', '--format=cjs', `--outfile=${shimPath}`, '--log-level=error',
-  ]);
+  // Use esbuild's JS API (its CLI entry is a native binary after a normal `npm ci`).
+  buildSync({
+    entryPoints: [path.join(root, 'src/mcp-shim/osmium-mcp-shim.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    outfile: shimPath,
+    logLevel: 'error',
+  });
 
   vault = new VaultService({ enableWatcher: false, trashItem: async (p) => fs.rm(p, { recursive: true, force: true }) });
   await vault.openVault(vaultDir);

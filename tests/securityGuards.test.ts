@@ -1,3 +1,6 @@
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({
@@ -10,18 +13,30 @@ vi.mock('electron', () => ({
 }));
 
 describe('renderer origin checks', () => {
-  it('accepts only the Osmium page, tolerating spaces/encoding in the install path', async () => {
-    process.env.OSMIUM_APP_ROOT = '/home/Byungchan Lee/Osmium/resources/app.asar';
+  it('accepts only the Osmium page, tolerating spaces/encoding/drive-letter case in the install path', async () => {
+    // A real, platform-native install path containing a space (like "C:\Users\Byungchan Lee\...").
+    const appRoot = path.join(os.tmpdir(), 'Byungchan Lee', 'Osmium', 'resources', 'app.asar');
+    process.env.OSMIUM_APP_ROOT = appRoot;
     const { isAppUrl, isTrustedSender, isSafeExternalUrl } = await import('../src/main/security');
-    expect(isAppUrl('file:///home/Byungchan%20Lee/Osmium/resources/app.asar/dist/index.html')).toBe(true);
-    expect(isAppUrl('file:///home/Byungchan Lee/Osmium/resources/app.asar/dist/index.html#x')).toBe(true);
-    expect(isAppUrl('file:///home/Byungchan%20Lee/Osmium/resources/app.asar/dist-evil/index.html')).toBe(false);
-    expect(isAppUrl('file:///home/Byungchan%20Lee/Vault/note.html')).toBe(false);
+
+    const pageUrl = pathToFileURL(path.join(appRoot, 'dist', 'index.html')).toString();
+    expect(pageUrl).toContain('%20'); // Chromium-style encoding of the space
+    expect(isAppUrl(pageUrl)).toBe(true);
+    expect(isAppUrl(decodeURI(pageUrl))).toBe(true); // unencoded space
+    expect(isAppUrl(`${pageUrl}#/note`)).toBe(true);
+    if (process.platform === 'win32') {
+      // Chromium and Node may disagree on drive-letter / path casing on Windows.
+      expect(isAppUrl(pageUrl.replace(/^file:\/\/\/([A-Za-z]):/, (_m, d: string) => `file:///${d === d.toUpperCase() ? d.toLowerCase() : d.toUpperCase()}:`))).toBe(true);
+    }
+
+    const sibling = pathToFileURL(path.join(appRoot, 'dist-evil', 'index.html')).toString();
+    expect(isAppUrl(sibling)).toBe(false);
+    expect(isAppUrl(pathToFileURL(path.join(os.tmpdir(), 'Vault', 'note.html')).toString())).toBe(false);
     expect(isAppUrl('https://evil.example/dist/index.html')).toBe(false);
 
     const frame = (url: string, parent: unknown = null) => ({ senderFrame: { url, parent } }) as any;
-    expect(isTrustedSender(frame('file:///home/Byungchan%20Lee/Osmium/resources/app.asar/dist/index.html'))).toBe(true);
-    expect(isTrustedSender(frame('file:///home/Byungchan%20Lee/Osmium/resources/app.asar/dist/index.html', {}))).toBe(false);
+    expect(isTrustedSender(frame(pageUrl))).toBe(true);
+    expect(isTrustedSender(frame(pageUrl, {}))).toBe(false); // sub-frames are never trusted
     expect(isTrustedSender({ senderFrame: null } as any)).toBe(false);
 
     expect(isSafeExternalUrl('https://example.com')).toBe(true);
