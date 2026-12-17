@@ -1,0 +1,89 @@
+# Cross-Platform Real-Time Syncing (`SSS`) Tutorial
+
+This tutorial explains how **Windows**, **Linux**, and **macOS** machines running **Osmium (`>= 0.2.0` / recommended `0.2.1`)** collaborate in real time on the same vault.
+
+---
+
+## Architecture Summary
+
+1. **Master-Hosted Zero Latency:**
+   - Only the **Vault Master** (creator whose local Ed25519 profile owns `.osmium/config.json -> ownership`) can click **Start Sync Session (`SSS`)** in the left ribbon/sidebar overlay.
+   - All edits by the Master hit the Master's local `Y.Doc` and disk immediately (**0 ms local latency**), while Osmium's embedded `SyncHostService` broadcasts AES-256-GCM encrypted CRDT deltas and file operations to all connected peers.
+2. **Minimum Version Enforcement:**
+   - During handshake, peers running older versions (`< 0.2.0`) receive an automatic **Upgrade Required** prompt before touching vault data.
+3. **Cross-OS Compatibility Rules (`v0.2.1+`):**
+   - Path separators are normalized to POSIX `/`.
+   - Line diffs normalize CRLF/LF cleanly.
+   - `SyncHostService` blocks **case-insensitive filename collisions** (for example, rejecting `story/intro.md` from a Linux peer if `Story/Intro.md` already exists) so Windows NTFS and Linux ext4 vaults stay 100% consistent.
+
+---
+
+## Step 1: Set Up Profiles on Every Machine
+
+Every collaborator must configure a local profile so Osmium can identify who made each edit, live cursor, revision history entry, and selection lock:
+
+1. Click the **User Profile** icon near the bottom of the left ribbon (or follow the prompt when clicking **SSS** / opening an invite link).
+2. Enter:
+   - **Display Name** (e.g., `Erica Xu`)
+   - **Handle / Email** (e.g., `erica@example.com`)
+   - **Presence & Lock Color**
+3. Click **Save Profile**. Osmium generates and stores your cryptographic Ed25519 identity in local user data (`osmium-app.json`).
+
+*Legacy Pre-v0.2.0 Vaults:* If you open a vault created before Syncing existed, open **SSS** and click **Claim Vault Ownership** once on the true creator's machine.
+
+---
+
+## Step 2: Host Starts Sync Session (SSS)
+
+1. Open your original vault on the Master machine (Windows, Linux, or macOS).
+2. Click **SSS** in the left ribbon (or **Start Sync Session (SSS)** at the bottom of the left sidebar).
+3. Choose how collaborators will reach you:
+   - **Same Wi-Fi / LAN / Tailscale / ZeroTier:** Copy the **Local Network / VPN Invite Link** (`osmium://sync?...`).
+   - **Different Networks / Internet (Zero Router Config):** Click **Create 1-Click Internet Link**. Osmium launches a Cloudflare Quick Tunnel (`wss://...trycloudflare.com`) and produces an Internet `osmium://sync?...` link.
+4. Send the link to your collaborators. Watch connected members appear in the **Active Session Members** card (`Owner` / `Can edit`).
+
+### Fine-Grained Control (Master Only)
+Inside the **SSS** modal → **Fine-grained control**, Master can configure:
+- **Exclude paths / globs** (e.g., `Private/**, *.tmp`) so private folders never leave the Master's disk.
+- **Sync media attachments** toggle & max attachment MB limit.
+- **Sync graph layout & theme preferences** toggle.
+
+---
+
+## Step 3: Collaborators Join & Choose Local Copy Mode
+
+1. Collaborator clicks the `osmium://sync?...` link (or opens Osmium → **Join Shared Vault via Invite Link** and pastes it).
+2. If not set up yet, Osmium prompts for their **Profile**.
+3. **First time joining:** Select an empty local folder to store your synchronized copy of the vault.
+4. **Rejoining after offline or local edits (`Local Copy Has Unsynced Changes`):**
+   Osmium compares SHA-256 file hashes against Master and lets you choose safely:
+   - **Override Local Vault with Master's Version:** Stashes your modified local files into `.osmium/sync-backup-<timestamp>/` first, then aligns with Master's live session.
+   - **Keep Local Version & Make Separate Session Copy:** Leaves your modified local vault completely intact in its folder and clones Master's live session into a brand-new folder so you can work on both versions independently.
+
+---
+
+## Step 4: Collaborative Features During a Session
+
+### Selection Locking (Prevent Others from Editing Specific Words)
+1. Highlight 1 or more characters/paragraphs in **Live Preview** or **Source** mode.
+2. Right-click → **Lock Selection**.
+3. While locked:
+   - Other collaborators see the locked span tinted in your profile color (`Locked by <Name>`) and **cannot edit, delete, or overwrite** inside it (enforced both in CodeMirror and on Master's server).
+   - Collaborators **can still type above or below** the lock—anchor positions use `Y.RelativePosition` so the lock shifts safely with surrounding edits.
+   - Right-click inside the lock (or open **SSS → Selection Locks**) → **Unlock** to release it. The **Vault Master** can force-unlock any selection at any time.
+
+### Edit / Version History & Restore
+- Click the **History** (clock) icon in the top-right toolbar of any note.
+- Inspect every recorded checkpoint with author color badge, timestamp, and `+added / -removed` line diff.
+- Click **Restore This Version** to revert the note cleanly across all connected machines.
+
+---
+
+## Platform-Specific Checklist Summary
+
+| Task | Windows | Linux | macOS |
+| :--- | :--- | :--- | :--- |
+| Host SSS over LAN | Allow `Osmium.exe` in Windows Firewall | Open TCP port in `ufw` / `firewalld` | Allow incoming connection prompt |
+| 1-Click Internet Link | Auto-downloads `cloudflared.exe` | Auto-downloads `cloudflared-linux-*` | `brew install cloudflared` |
+| Deep Link `osmium://` | Registered by NSIS Setup | Registered by `.deb` or `.desktop` mime entry | Works inside `/Applications/Osmium.app` |
+| Apply Live Updates (`live-patch.zip`) | Built-in (`AdmZip`) | Built-in (`AdmZip`, no `unzip` CLI needed) | Built-in (`AdmZip`) |

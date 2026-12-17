@@ -1,0 +1,217 @@
+export interface ReleaseNoteEntry {
+  version: string;
+  title: string;
+  date: string;
+  highlights: Array<{
+    category: string;
+    description: string;
+  }>;
+}
+
+export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
+  {
+    version: '0.3.0',
+    title: 'Scalable Kanban Project Management & GitHub Auto-Updates (Dzolver/Osmium)',
+    date: '2026-12-11',
+    highlights: [
+      {
+        category: 'Native Multi-Board Kanban System (.kanban)',
+        description:
+          'Create multiple Kanban boards as local vault files & tabs—featuring customizable/reorderable columns, animated drag-and-drop card moves, Simple/Detailed card modes, color tags, and cross-board links.',
+      },
+      {
+        category: 'Inline Card Note Creation, Comments & Archive Tab',
+        description:
+          'Highlight text in a card’s detailed description to spawn and immediately name a new linked note without leaving the board, discuss tasks in per-card comment threads, and archive completed cards into a fast timestamped table.',
+      },
+      {
+        category: 'GitHub-Backed Auto-Updater',
+        description:
+          'Clients now automatically check https://github.com/Dzolver/Osmium for both GitHub Releases and in-place live-patch updates.',
+      },
+    ],
+  },
+  {
+    version: '0.2.2',
+    title: 'Google-Docs Virtualized Live Sync, Lifecycle Alerts & Session Audit Log',
+    date: '2026-12-01',
+    highlights: [
+      {
+        category: 'Live Multi-User Sync & Virtualized MasterDocStore',
+        description:
+          'Fixed immediate peer disconnect after joining and moved active collaboration onto Master’s virtual in-memory document authority—streaming live edits across open editors, Reading View, Book Mode, and background tabs with zero lost keystrokes.',
+      },
+      {
+        category: 'Sync Start, Stop & Drop Notifications',
+        description:
+          'Added explicit toast alerts, a clickable live status pill in the titlebar, and offline/connecting/error states on the left overlay SSS controls when a Sync Session starts, stops, or drops.',
+      },
+      {
+        category: 'Persistent Sync & Edit Audit Log',
+        description:
+          'Every session now writes detailed connection, sync, lock, and attributed edit logs to .osmium/sync-logs/last-session.log, viewable and copyable directly inside the Sync Session modal.',
+      },
+    ],
+  },
+  {
+    version: '0.2.1',
+    title: 'Cross-Platform Linux/macOS Support, Pure-JS Live Patching & SSS Case-Collision Guard',
+    date: '2026-12-01',
+    highlights: [
+      {
+        category: 'Linux & macOS Cross-Platform Packaging',
+        description:
+          'Added Linux (AppImage, .deb, runnable linux-unpacked bundle) and macOS packaging targets, native Linux window frame handling, ARM64/x64 Cloudflare Quick Tunnel support, and multi-platform setup documentation.',
+      },
+      {
+        category: 'Cross-Platform Pure-JS Live Updates',
+        description:
+          'Replaced platform-specific powershell.exe and unzip CLI calls with built-in AdmZip extraction so in-place live patches apply seamlessly on Linux, macOS, and Windows.',
+      },
+      {
+        category: 'Cross-OS SSS Path Safety',
+        description:
+          'SyncHostService now blocks case-insensitive path collisions between Linux/macOS peers and Windows NTFS vaults during live Sync Sessions (SSS).',
+      },
+    ],
+  },
+  {
+    version: '0.2.0',
+    title: 'Real-Time Master-Hosted Vault Syncing, Selection Locks & Version History',
+    date: '2026-11-30',
+    highlights: [
+      {
+        category: 'Master-Hosted Real-Time Collaboration (SSS)',
+        description:
+          'Vault creators can start a live encrypted local sync server with one click on Start Sync Session (SSS) in the left overlay—keeping zero local latency for the Master while broadcasting Yjs CRDT edits, live cursors, and file changes over LAN, VPN, or 1-click Cloudflare Internet links.',
+      },
+      {
+        category: 'User Profiles, Edit History & Diff Restore',
+        description:
+          'Added collaborator profiles (initials, colors, cryptographic identity) plus per-note Version History with author attribution, line diffs, and one-click revision restoration.',
+      },
+      {
+        category: 'Right-Click Selection Locking',
+        description:
+          'Highlight any text in a note and right-click → Lock Selection to prevent other collaborators from editing those words during the session (with dynamic anchor tracking and Master force-unlock).',
+      },
+      {
+        category: 'Safe Local Copy Choice & Fine-Grained Controls',
+        description:
+          'Collaborators reconnecting with local edits can choose to either override their local folder with Master’s synced version or branch into a separate folder copy to keep working independently.',
+      },
+    ],
+  },
+  {
+    version: '0.1.5',
+    title: 'Chronological Node Graph Creation Animation',
+    date: '2026-11-28',
+    highlights: [
+      {
+        category: 'Creation-Order Graph Timeline Animation',
+        description:
+          'When opening or replaying the Node Graph, notes and their connecting links now appear sequentially in chronological order of their creation time, with smooth pop-in halos and growing edges.',
+      },
+    ],
+  },
+  {
+    version: '0.1.4',
+    title: 'Fast Local Neural Dictation (Moonshine AI) & Zero-Reinstall Live Updates',
+    date: '2026-11-28',
+    highlights: [
+      {
+        category: 'Fast, High-Accuracy Offline Neural Dictation',
+        description:
+          'Upgraded from legacy Windows SAPI to a bundled offline Moonshine-tiny ONNX neural speech model with live Voice Activity Detection (VAD), delivering ~400ms latency and high-accuracy punctuation.',
+      },
+      {
+        category: 'Zero-Reinstall In-Place Live Updates',
+        description:
+          'Osmium now supports lightweight live-patch updates (live-patch.json + zip) that update the app in place and restart in ~1 second without running an installer wizard again.',
+      },
+    ],
+  },
+  {
+    version: '0.1.3',
+    title: 'Offline Voice Dictation Fix, Page Breaks & Dual Page Book Mode',
+    date: '2026-11-28',
+    highlights: [
+      {
+        category: '100% Offline Local Voice Dictation',
+        description:
+          'Replaced the broken web fallback with a compiled local Windows Speech Recognition host so voice dictation runs completely offline with zero network dependency.',
+      },
+      {
+        category: 'Page Breaks in Notes',
+        description:
+          'Insert ---pagebreak--- markers from the editor toolbar or right-click menu, rendered cleanly in Live Preview, Reading View, print exports, and Book Mode.',
+      },
+      {
+        category: 'Dual Page Book Reading Mode',
+        description:
+          'New two-page open-book reading layout with page spreads, spine divider, page numbers, and Previous/Next spread or keyboard arrow navigation.',
+      },
+    ],
+  },
+  {
+    version: '0.1.2',
+    title: 'Voice Dictation, Smart Context Menu, Draggable Tables & Colored Text',
+    date: '2026-11-28',
+    highlights: [
+      {
+        category: 'Voice Dictation Mode',
+        description:
+          'Dictate notes hands-free using the microphone button in the note toolbar (or Ctrl+Shift+D) with real-time insertion directly at your cursor.',
+      },
+      {
+        category: 'Smart Selection Context Menu',
+        description:
+          'Select any text and right-click to Fix Grammar, Summarize, apply Bold / Italic / Underline / Colored Text, toggle lists, wrap into 2–3 vertical columns, or create a [[WikiLink]].',
+      },
+      {
+        category: 'Interactive Tables with Drag Operations',
+        description:
+          'Insert Markdown tables from the toolbar, drag column headers left/right to reorder columns, drag rows up/down to reorder rows, resize columns, and edit cells inline.',
+      },
+      {
+        category: 'Colored Text in Notes',
+        description:
+          'Color selected phrases using curated low-glare swatches or a custom color picker, rendered cleanly in Live Preview and Reading View.',
+      },
+      {
+        category: 'Post-Update Release Window',
+        description:
+          'Automatically presents this What\'s New summary whenever Osmium launches after an update.',
+      },
+    ],
+  },
+  {
+    version: '0.1.1',
+    title: 'Editor Zoom, Graph Hover Previews & Buoyant Settle',
+    date: '2026-11-28',
+    highlights: [
+      {
+        category: 'Physical Editor Zoom',
+        description:
+          'Ctrl+Scroll, Ctrl+=/Ctrl+-, and header zoom controls now scale text smoothly across Live Preview, Source, and Reading modes.',
+      },
+      {
+        category: 'Graph Hover Note Preview & 2s Buoyancy',
+        description:
+          'Optional floating note preview cards on graph node hover, plus buoyant post-drag node motion that settles cleanly after 2 seconds.',
+      },
+      {
+        category: 'Folder Filters & Theme Presets',
+        description:
+          'Filter and color graph nodes by folder name with live autocomplete recommendations, plus 7 dark/light theme presets and custom color overrides.',
+      },
+    ],
+  },
+];
+
+export function getReleaseNoteForVersion(version: string): ReleaseNoteEntry {
+  return (
+    CHANGELOG_ENTRIES.find((entry) => entry.version === version) ??
+    CHANGELOG_ENTRIES[0]
+  );
+}

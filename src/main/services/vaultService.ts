@@ -1,0 +1,848 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import chokidar, { type FSWatcher } from 'chokidar';
+import {
+  classifyAttachment,
+  createDefaultVaultConfig,
+  DEFAULT_GRAPH_SETTINGS,
+  DEFAULT_SYNC_PREFERENCES,
+  getPosixBasename,
+  getPosixDirname,
+  normalizeVaultPath,
+} from '../../shared/constants';
+import { VaultIndexer } from '../../shared/indexing/vaultIndexer';
+import { createDefaultKanbanBoard, parseKanbanDocument, remapLinkedPathsInKanban } from '../../shared/kanban/kanbanUtils';
+import { rewriteWikiLinksInContent } from '../../shared/parser/linkRewriter';
+import { isPathExcluded } from '../../shared/sync/syncProtocol';
+import type {
+  CanvasDocument,
+  FileKind,
+  GraphEdge,
+  GraphNode,
+  GraphSettings,
+  SyncPreferences,
+  UnlinkedMention,
+  VaultConfig,
+  VaultEntry,
+  VaultFsChangeEvent,
+  VaultSearchHit,
+  VaultSnapshot,
+} from '../../shared/types';
+import { sha256Buffer } from './syncCrypto';
+
+const IGNORED_DIRS = new Set(['.git', '.osmium', 'node_modules', '.DS_Store', '.trash']);
+
+export interface VaultServiceOptions {
+  trashItem?: (fullPath: string) => Promise<void>;
+  onVaultUpdated?: (payload: { snapshot: VaultSnapshot; events: VaultFsChangeEvent[] }) => void;
+  enableWatcher?: boolean;
+}
+
+export class VaultService {
+  private vaultPath: string | null = null;
+  private config: VaultConfig | null = null;
+  private indexer = new VaultIndexer();
+  private watcher: FSWatcher | null = null;
+  private pendingEvents: VaultFsChangeEvent[] = [];
+  private debounceTimer: NodeJS.Timeout | null = null;
+  private internalWrites = new Map<string, number>();
+
+  private trashFn: (fullPath: string) => Promise<void>;
+  private onVaultUpdated?: (payload: {
+    snapshot: VaultSnapshot;
+    events: VaultFsChangeEvent[];
+  }) => void;
+  private enableWatcher: boolean;
+
+  constructor(options?: VaultServiceOptions) {
+    this.trashFn =
+      options?.trashItem ??
+      (async (fullPath: string) => {
+        await fs.rm(fullPath, { recursive: true, force: true });
+      });
+    this.onVaultUpdated = options?.onVaultUpdated;
+    this.enableWatcher = options?.enableWatcher ?? true;
+  }
+
+  getVaultPath(): string | null {
+    return this.vaultPath;
+  }
+
+  getConfig(): VaultConfig | null {
+    return this.config;
+  }
+
+  markInternalWritePath(relPath: string): void {
+    this.markInternalWrite(relPath);
+  }
+
+  emitSnapshotRefresh(events: VaultFsChangeEvent[]): void {
+    if (this.onVaultUpdated && this.vaultPath) {
+      this.onVaultUpdated({
+        snapshot: this.getSnapshot(),
+        events,
+      });
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    if (this.watcher) {
+      await this.watcher.close();
+      this.watcher = null;
+    }
+    this.indexer.clear();
+    this.vaultPath = null;
+    this.config = null;
+  }
+
+  private assertVaultOpen(): string {
+    if (!this.vaultPath) {
+      throw new Error('No vault is currently open.');
+    }
+    return this.vaultPath;
+  }
+
+  resolveSafePath(relativePath: string): string {
+    const root = this.assertVaultOpen();
+    const norm = normalizeVaultPath(relativePath);
+    const target = path.resolve(root, ...norm.split('/').filter(Boolean));
+    const rel = path.relative(path.resolve(root), target);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+      throw new Error(`Unsafe vault path: ${relativePath}`);
+    }
+    return target;
+  }
+
+  private toRelativeVaultPath(absPath: string): string {
+    const root = this.assertVaultOpen();
+    return normalizeVaultPath(path.relative(root, absPath));
+  }
+
+  private markInternalWrite(relPath: string): void {
+    this.internalWrites.set(normalizeVaultPath(relPath), Date.now());
+  }
+
+  private isRecentInternalWrite(relPath: string): boolean {
+    const norm = normalizeVaultPath(relPath);
+    const ts = this.internalWrites.get(norm);
+    if (!ts) return false;
+    if (Date.now() - ts < 1200) {
+      return true;
+    }
+    this.internalWrites.delete(norm);
+    return false;
+  }
+
+  async openVault(vaultDir: string): Promise<VaultSnapshot> {
+    await this.close();
+    const absRoot = path.resolve(vaultDir);
+    await fs.mkdir(absRoot, { recursive: true });
+    this.vaultPath = absRoot;
+
+    this.config = await this.loadVaultConfig();
+    await this.fullRescan();
+
+    if (this.enableWatcher) {
+      this.startWatcher();
+    }
+
+    return this.getSnapshot();
+  }
+
+  private async loadVaultConfig(): Promise<VaultConfig> {
+    const root = this.assertVaultOpen();
+    const vaultName = path.basename(root) || 'Osmium Vault';
+    const configFile = path.join(root, '.osmium', 'config.json');
+    const defaults = createDefaultVaultConfig(vaultName);
+
+    try {
+      const raw = await fs.readFile(configFile, 'utf-8');
+      const parsed = JSON.parse(raw) as Partial<VaultConfig>;
+      return {
+        ...defaults,
+        ...parsed,
+        name: vaultName,
+        graph: {
+          ...DEFAULT_GRAPH_SETTINGS,
+          ...(parsed.graph ?? {}),
+          groups: parsed.graph?.groups ?? defaults.graph.groups,
+        },
+      };
+    } catch {
+      return defaults;
+    }
+  }
+
+  async saveVaultConfig(config: VaultConfig): Promise<void> {
+    const root = this.assertVaultOpen();
+    this.config = config;
+    const dir = path.join(root, '.osmium');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'config.json'), JSON.stringify(config, null, 2), 'utf-8');
+  }
+
+  private classifyFileKind(name: string): FileKind {
+    const ext = path.extname(name).toLowerCase();
+    if (ext === '.md') return 'markdown';
+    if (ext === '.canvas') return 'canvas';
+    if (ext === '.kanban') return 'kanban';
+    return 'attachment';
+  }
+
+  private async fullRescan(): Promise<void> {
+    const root = this.assertVaultOpen();
+    this.indexer.clear();
+
+    const walk = async (dirAbs: string, relPrefix: string): Promise<void> => {
+      const dirents = await fs.readdir(dirAbs, { withFileTypes: true });
+      for (const dirent of dirents) {
+        if (dirent.name.startsWith('.') && IGNORED_DIRS.has(dirent.name)) continue;
+        if (IGNORED_DIRS.has(dirent.name)) continue;
+        if (dirent.name.startsWith('.')) continue;
+
+        const childAbs = path.join(dirAbs, dirent.name);
+        const childRel = relPrefix ? `${relPrefix}/${dirent.name}` : dirent.name;
+
+        let stats;
+        try {
+          stats = await fs.stat(childAbs);
+        } catch {
+          continue;
+        }
+
+        const createdAt = stats.birthtimeMs || stats.ctimeMs || stats.mtimeMs;
+        const modifiedAt = stats.mtimeMs;
+
+        if (dirent.isDirectory()) {
+          this.indexer.upsertEntry({
+            path: childRel,
+            name: dirent.name,
+            basename: dirent.name,
+            extension: '',
+            kind: 'folder',
+            createdAt,
+            modifiedAt,
+            size: 0,
+          });
+          await walk(childAbs, childRel);
+        } else if (dirent.isFile()) {
+          const ext = path.extname(dirent.name).toLowerCase();
+          const kind = this.classifyFileKind(dirent.name);
+          const entry: VaultEntry = {
+            path: childRel,
+            name: dirent.name,
+            basename: ext ? dirent.name.slice(0, -ext.length) : dirent.name,
+            extension: ext,
+            kind,
+            attachmentCategory: kind === 'attachment' ? classifyAttachment(ext) : undefined,
+            createdAt,
+            modifiedAt,
+            size: stats.size,
+          };
+
+          if (kind === 'markdown') {
+            try {
+              const content = await fs.readFile(childAbs, 'utf-8');
+              this.indexer.upsertEntry(entry, content);
+            } catch {
+              this.indexer.upsertEntry(entry, '');
+            }
+          } else {
+            this.indexer.upsertEntry(entry);
+          }
+        }
+      }
+    };
+
+    await walk(root, '');
+    this.indexer.rebuildIndex();
+  }
+
+  private startWatcher(): void {
+    const root = this.assertVaultOpen();
+    this.watcher = chokidar.watch(root, {
+      ignored: (p) => {
+        const rel = path.relative(root, p);
+        if (!rel) return false;
+        const parts = rel.split(path.sep);
+        return parts.some((part) => part.startsWith('.') || IGNORED_DIRS.has(part));
+      },
+      ignoreInitial: true,
+      persistent: true,
+      awaitWriteFinish: {
+        stabilityThreshold: 120,
+        pollInterval: 40,
+      },
+    });
+
+    const queueEvent = (eventType: VaultFsChangeEvent['eventType'], absPath: string) => {
+      const rel = this.toRelativeVaultPath(absPath);
+      if (!rel) return;
+      const isInternal = this.isRecentInternalWrite(rel);
+      this.pendingEvents.push({
+        eventType,
+        path: rel,
+        external: !isInternal,
+      });
+
+      if (this.debounceTimer) clearTimeout(this.debounceTimer);
+      this.debounceTimer = setTimeout(() => {
+        void this.flushWatcherEvents();
+      }, 160);
+    };
+
+    this.watcher
+      .on('add', (p) => queueEvent('add', p))
+      .on('change', (p) => queueEvent('change', p))
+      .on('unlink', (p) => queueEvent('unlink', p))
+      .on('addDir', (p) => queueEvent('addDir', p))
+      .on('unlinkDir', (p) => queueEvent('unlinkDir', p));
+  }
+
+  private async flushWatcherEvents(): Promise<void> {
+    if (!this.vaultPath || this.pendingEvents.length === 0) return;
+    const events = this.pendingEvents.splice(0, this.pendingEvents.length);
+
+    for (const ev of events) {
+      if (ev.eventType === 'unlink') {
+        this.indexer.removePath(ev.path);
+      } else if (ev.eventType === 'unlinkDir') {
+        this.indexer.removePrefix(ev.path);
+      } else {
+        const abs = this.resolveSafePath(ev.path);
+        try {
+          const stats = await fs.stat(abs);
+          const name = getPosixBasename(ev.path);
+          if (stats.isDirectory()) {
+            this.indexer.upsertEntry({
+              path: ev.path,
+              name,
+              basename: name,
+              extension: '',
+              kind: 'folder',
+              createdAt: stats.birthtimeMs || stats.mtimeMs,
+              modifiedAt: stats.mtimeMs,
+              size: 0,
+            });
+          } else if (stats.isFile()) {
+            const ext = path.extname(name).toLowerCase();
+            const kind = this.classifyFileKind(name);
+            const entry: VaultEntry = {
+              path: ev.path,
+              name,
+              basename: ext ? name.slice(0, -ext.length) : name,
+              extension: ext,
+              kind,
+              attachmentCategory: kind === 'attachment' ? classifyAttachment(ext) : undefined,
+              createdAt: stats.birthtimeMs || stats.mtimeMs,
+              modifiedAt: stats.mtimeMs,
+              size: stats.size,
+            };
+            if (kind === 'markdown') {
+              const content = await fs.readFile(abs, 'utf-8');
+              this.indexer.upsertEntry(entry, content);
+            } else {
+              this.indexer.upsertEntry(entry);
+            }
+          }
+        } catch {
+          this.indexer.removePath(ev.path);
+        }
+      }
+    }
+
+    this.indexer.rebuildIndex();
+    if (this.onVaultUpdated && events.some((e) => e.external)) {
+      this.onVaultUpdated({
+        snapshot: this.getSnapshot(),
+        events,
+      });
+    }
+  }
+
+  private buildTree(): VaultEntry[] {
+    const entries = this.indexer.getAllEntries();
+    const map = new Map<string, VaultEntry>();
+    const roots: VaultEntry[] = [];
+
+    for (const entry of entries) {
+      map.set(entry.path, {
+        ...entry,
+        children: entry.kind === 'folder' ? [] : undefined,
+      });
+    }
+
+    for (const node of map.values()) {
+      const parentPath = getPosixDirname(node.path);
+      if (!parentPath) {
+        roots.push(node);
+      } else {
+        const parent = map.get(parentPath);
+        if (parent && parent.children) {
+          parent.children.push(node);
+        } else {
+          roots.push(node);
+        }
+      }
+    }
+
+    const sortNodes = (list: VaultEntry[]) => {
+      list.sort((a, b) => {
+        if (a.kind === 'folder' && b.kind !== 'folder') return -1;
+        if (a.kind !== 'folder' && b.kind === 'folder') return 1;
+        return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      });
+      for (const item of list) {
+        if (item.children) sortNodes(item.children);
+      }
+    };
+
+    sortNodes(roots);
+    return roots;
+  }
+
+  getSnapshot(): VaultSnapshot {
+    const root = this.assertVaultOpen();
+    const summary = this.indexer.getSnapshotSummary();
+    return {
+      vaultPath: root,
+      vaultName: this.config?.name ?? path.basename(root),
+      config: this.config ?? createDefaultVaultConfig(path.basename(root)),
+      tree: this.buildTree(),
+      entries: summary.entries,
+      notes: summary.notes,
+      resolvedLinksBySource: summary.resolvedLinksBySource,
+      backlinksByTarget: summary.backlinksByTarget,
+      allTags: summary.allTags,
+    };
+  }
+
+  async readFile(relativePath: string): Promise<string> {
+    const abs = this.resolveSafePath(relativePath);
+    return fs.readFile(abs, 'utf-8');
+  }
+
+  async writeFile(relativePath: string, content: string): Promise<VaultSnapshot> {
+    const norm = normalizeVaultPath(relativePath);
+    const abs = this.resolveSafePath(norm);
+    await fs.mkdir(path.dirname(abs), { recursive: true });
+    this.markInternalWrite(norm);
+    await fs.writeFile(abs, content, 'utf-8');
+
+    const stats = await fs.stat(abs);
+    const name = getPosixBasename(norm);
+    const ext = path.extname(name).toLowerCase();
+    const kind = this.classifyFileKind(name);
+    const entry: VaultEntry = {
+      path: norm,
+      name,
+      basename: ext ? name.slice(0, -ext.length) : name,
+      extension: ext,
+      kind,
+      attachmentCategory: kind === 'attachment' ? classifyAttachment(ext) : undefined,
+      createdAt: stats.birthtimeMs || stats.mtimeMs,
+      modifiedAt: stats.mtimeMs,
+      size: stats.size,
+    };
+
+    this.indexer.upsertEntry(entry, kind === 'markdown' ? content : undefined);
+    this.indexer.rebuildIndex();
+    return this.getSnapshot();
+  }
+
+  private async ensureUniquePath(desiredRelPath: string): Promise<string> {
+    const norm = normalizeVaultPath(desiredRelPath);
+    const dir = getPosixDirname(norm);
+    const name = getPosixBasename(norm);
+    const ext = path.extname(name);
+    const base = ext ? name.slice(0, -ext.length) : name;
+
+    let candidate = norm;
+    let counter = 1;
+    while (true) {
+      const abs = this.resolveSafePath(candidate);
+      try {
+        await fs.access(abs);
+        const nextName = `${base} ${counter}${ext}`;
+        candidate = dir ? `${dir}/${nextName}` : nextName;
+        counter++;
+      } catch {
+        return candidate;
+      }
+    }
+  }
+
+  async createNote(
+    relativePath: string,
+    content?: string
+  ): Promise<{ path: string; snapshot: VaultSnapshot }> {
+    let norm = normalizeVaultPath(relativePath);
+    if (!norm.toLowerCase().endsWith('.md')) {
+      norm = `${norm}.md`;
+    }
+    const unique = await this.ensureUniquePath(norm);
+    const title = getPosixBasename(unique).slice(0, -3);
+    const body = content ?? `# ${title}\n\n`;
+    const snapshot = await this.writeFile(unique, body);
+    return { path: unique, snapshot };
+  }
+
+  async createFolder(relativePath: string): Promise<VaultSnapshot> {
+    const norm = normalizeVaultPath(relativePath);
+    const unique = await this.ensureUniquePath(norm);
+    const abs = this.resolveSafePath(unique);
+    this.markInternalWrite(unique);
+    await fs.mkdir(abs, { recursive: true });
+    const stats = await fs.stat(abs);
+    this.indexer.upsertEntry({
+      path: unique,
+      name: getPosixBasename(unique),
+      basename: getPosixBasename(unique),
+      extension: '',
+      kind: 'folder',
+      createdAt: stats.birthtimeMs || stats.mtimeMs,
+      modifiedAt: stats.mtimeMs,
+      size: 0,
+    });
+    return this.getSnapshot();
+  }
+
+  async createCanvas(relativePath: string): Promise<{ path: string; snapshot: VaultSnapshot }> {
+    let norm = normalizeVaultPath(relativePath);
+    if (!norm.toLowerCase().endsWith('.canvas')) {
+      norm = `${norm}.canvas`;
+    }
+    const unique = await this.ensureUniquePath(norm);
+    const emptyCanvas: CanvasDocument = {
+      nodes: [],
+      edges: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    };
+    const snapshot = await this.writeFile(unique, JSON.stringify(emptyCanvas, null, 2));
+    return { path: unique, snapshot };
+  }
+
+  async createKanban(relativePath: string): Promise<{ path: string; snapshot: VaultSnapshot }> {
+    let norm = normalizeVaultPath(relativePath);
+    if (!norm.toLowerCase().endsWith('.kanban')) {
+      norm = `${norm}.kanban`;
+    }
+    const unique = await this.ensureUniquePath(norm);
+    const emptyKanban = createDefaultKanbanBoard();
+    const snapshot = await this.writeFile(unique, JSON.stringify(emptyKanban, null, 2));
+    return { path: unique, snapshot };
+  }
+
+  async renameEntry(
+    oldRelativePath: string,
+    newRelativePath: string,
+    updateLinks = true
+  ): Promise<VaultSnapshot> {
+    const oldNorm = normalizeVaultPath(oldRelativePath);
+    const newNorm = normalizeVaultPath(newRelativePath);
+    if (oldNorm === newNorm) return this.getSnapshot();
+
+    const oldAbs = this.resolveSafePath(oldNorm);
+    const newAbs = this.resolveSafePath(newNorm);
+
+    // Ensure destination does not already exist (unless case-only rename on Windows)
+    if (oldNorm.toLowerCase() !== newNorm.toLowerCase()) {
+      try {
+        await fs.access(newAbs);
+        throw new Error(`Destination already exists: ${newNorm}`);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+          throw err;
+        }
+      }
+    }
+
+    const oldEntry = this.indexer.getEntry(oldNorm);
+    const affectedMappings: Array<{ oldPath: string; newPath: string; isMarkdown: boolean }> = [];
+
+    if (oldEntry?.kind === 'folder') {
+      const prefix = `${oldNorm}/`;
+      for (const e of this.indexer.getAllEntries()) {
+        if (e.kind !== 'folder' && e.path.startsWith(prefix)) {
+          affectedMappings.push({
+            oldPath: e.path,
+            newPath: `${newNorm}/${e.path.slice(prefix.length)}`,
+            isMarkdown: e.kind === 'markdown',
+          });
+        }
+      }
+    } else {
+      affectedMappings.push({
+        oldPath: oldNorm,
+        newPath: newNorm,
+        isMarkdown: oldNorm.toLowerCase().endsWith('.md'),
+      });
+    }
+
+    await fs.mkdir(path.dirname(newAbs), { recursive: true });
+    this.markInternalWrite(oldNorm);
+    this.markInternalWrite(newNorm);
+    await fs.rename(oldAbs, newAbs);
+
+    // Update indexer entries before rewriting links across vault
+    await this.fullRescan();
+
+    if (updateLinks && affectedMappings.length > 0) {
+      // Rewrite wikilinks in all Markdown files
+      for (const note of this.indexer.getAllNotes()) {
+        let content = this.indexer.getRawContent(note.path) ?? '';
+        let dirty = false;
+        for (const mapping of affectedMappings) {
+          const res = rewriteWikiLinksInContent(content, mapping);
+          if (res.changed) {
+            content = res.updated;
+            dirty = true;
+          }
+        }
+        if (dirty) {
+          const absNote = this.resolveSafePath(note.path);
+          this.markInternalWrite(note.path);
+          await fs.writeFile(absNote, content, 'utf-8');
+        }
+      }
+
+      // Rewrite file references in .canvas files
+      const mappingMap = new Map(
+        affectedMappings.map((m) => [m.oldPath.toLowerCase(), m.newPath])
+      );
+      for (const entry of this.indexer.getAllEntries()) {
+        if (entry.kind === 'canvas') {
+          try {
+            const absCanvas = this.resolveSafePath(entry.path);
+            const rawCanvas = await fs.readFile(absCanvas, 'utf-8');
+            const doc = JSON.parse(rawCanvas) as CanvasDocument;
+            let dirty = false;
+            for (const node of doc.nodes ?? []) {
+              if (node.file) {
+                const next = mappingMap.get(normalizeVaultPath(node.file).toLowerCase());
+                if (next) {
+                  node.file = next;
+                  dirty = true;
+                }
+              }
+            }
+            if (dirty) {
+              this.markInternalWrite(entry.path);
+              await fs.writeFile(absCanvas, JSON.stringify(doc, null, 2), 'utf-8');
+            }
+          } catch {
+            // Skip malformed canvas
+          }
+        } else if (entry.kind === 'kanban') {
+          try {
+            const absKanban = this.resolveSafePath(entry.path);
+            const rawKanban = await fs.readFile(absKanban, 'utf-8');
+            const parsed = parseKanbanDocument(rawKanban);
+            const remapped = remapLinkedPathsInKanban(parsed, mappingMap);
+            if (remapped.changed) {
+              this.markInternalWrite(entry.path);
+              await fs.writeFile(absKanban, JSON.stringify(remapped.doc, null, 2), 'utf-8');
+            }
+          } catch {
+            // Skip malformed kanban
+          }
+        }
+      }
+
+      await this.fullRescan();
+    }
+
+    return this.getSnapshot();
+  }
+
+  async moveEntry(
+    oldRelativePath: string,
+    targetFolder: string,
+    updateLinks = true
+  ): Promise<VaultSnapshot> {
+    const oldNorm = normalizeVaultPath(oldRelativePath);
+    const folderNorm = normalizeVaultPath(targetFolder).replace(/\/$/, '');
+    const fileName = getPosixBasename(oldNorm);
+
+    if (folderNorm === oldNorm || folderNorm.startsWith(`${oldNorm}/`)) {
+      throw new Error('Cannot move a folder into itself.');
+    }
+
+    const newPath = folderNorm ? `${folderNorm}/${fileName}` : fileName;
+    return this.renameEntry(oldNorm, newPath, updateLinks);
+  }
+
+  async deleteEntry(relativePath: string): Promise<VaultSnapshot> {
+    const norm = normalizeVaultPath(relativePath);
+    const abs = this.resolveSafePath(norm);
+    this.markInternalWrite(norm);
+    await this.trashFn(abs);
+    await this.fullRescan();
+    return this.getSnapshot();
+  }
+
+  async importExternalFile(
+    sourceAbsPath: string,
+    targetFolder: string
+  ): Promise<{ path: string; snapshot: VaultSnapshot }> {
+    const folderNorm = normalizeVaultPath(targetFolder).replace(/\/$/, '');
+    const fileName = path.basename(sourceAbsPath);
+    const desired = folderNorm ? `${folderNorm}/${fileName}` : fileName;
+    const unique = await this.ensureUniquePath(desired);
+    const destAbs = this.resolveSafePath(unique);
+    await fs.mkdir(path.dirname(destAbs), { recursive: true });
+    this.markInternalWrite(unique);
+    await fs.copyFile(sourceAbsPath, destAbs);
+    await this.fullRescan();
+    return { path: unique, snapshot: this.getSnapshot() };
+  }
+
+  searchVault(query: string): VaultSearchHit[] {
+    return this.indexer.searchVault(query);
+  }
+
+  getUnlinkedMentions(targetPath: string): UnlinkedMention[] {
+    return this.indexer.getUnlinkedMentions(targetPath);
+  }
+
+  async linkUnlinkedMention(
+    sourcePath: string,
+    startOffset: number,
+    endOffset: number,
+    targetTitle: string
+  ): Promise<VaultSnapshot> {
+    const content = await this.readFile(sourcePath);
+    const matched = content.slice(startOffset, endOffset);
+    const replacement =
+      matched.toLowerCase() === targetTitle.toLowerCase()
+        ? `[[${targetTitle}]]`
+        : `[[${targetTitle}|${matched}]]`;
+    const updated =
+      content.slice(0, startOffset) + replacement + content.slice(endOffset);
+    return this.writeFile(sourcePath, updated);
+  }
+
+  getGraphData(
+    settings: GraphSettings,
+    localCenterPath?: string | null
+  ): { nodes: GraphNode[]; edges: GraphEdge[] } {
+    return this.indexer.buildGraphData(settings, { localCenterPath });
+  }
+
+  async readBinaryFile(relativePath: string): Promise<Buffer> {
+    const abs = this.resolveSafePath(relativePath);
+    return fs.readFile(abs);
+  }
+
+  async writeBinaryFile(relativePath: string, data: Buffer): Promise<VaultSnapshot> {
+    const norm = normalizeVaultPath(relativePath);
+    const abs = this.resolveSafePath(norm);
+    await fs.mkdir(path.dirname(abs), { recursive: true });
+    this.markInternalWrite(norm);
+    await fs.writeFile(abs, data);
+
+    const stats = await fs.stat(abs);
+    const name = getPosixBasename(norm);
+    const ext = path.extname(name).toLowerCase();
+    const kind = this.classifyFileKind(name);
+    const entry: VaultEntry = {
+      path: norm,
+      name,
+      basename: ext ? name.slice(0, -ext.length) : name,
+      extension: ext,
+      kind,
+      attachmentCategory: kind === 'attachment' ? classifyAttachment(ext) : undefined,
+      createdAt: stats.birthtimeMs || stats.mtimeMs,
+      modifiedAt: stats.mtimeMs,
+      size: stats.size,
+    };
+
+    this.indexer.upsertEntry(entry, kind === 'markdown' ? data.toString('utf-8') : undefined);
+    this.indexer.rebuildIndex();
+    return this.getSnapshot();
+  }
+
+  async removeEntryForSync(relativePath: string): Promise<VaultSnapshot> {
+    const norm = normalizeVaultPath(relativePath);
+    const abs = this.resolveSafePath(norm);
+    this.markInternalWrite(norm);
+    await fs.rm(abs, { recursive: true, force: true });
+    await this.fullRescan();
+    return this.getSnapshot();
+  }
+
+  async ensureFolderDirect(relativePath: string): Promise<VaultSnapshot> {
+    const norm = normalizeVaultPath(relativePath);
+    const abs = this.resolveSafePath(norm);
+    this.markInternalWrite(norm);
+    await fs.mkdir(abs, { recursive: true });
+    const stats = await fs.stat(abs);
+    this.indexer.upsertEntry({
+      path: norm,
+      name: getPosixBasename(norm),
+      basename: getPosixBasename(norm),
+      extension: '',
+      kind: 'folder',
+      createdAt: stats.birthtimeMs || stats.mtimeMs,
+      modifiedAt: stats.mtimeMs,
+      size: 0,
+    });
+    return this.getSnapshot();
+  }
+
+  async computeSyncManifest(syncPrefsInput?: SyncPreferences): Promise<
+    Array<{
+      path: string;
+      kind: FileKind;
+      sha256: string;
+      size: number;
+      modifiedAt: number;
+    }>
+  > {
+    const prefs = syncPrefsInput ?? this.config?.syncPrefs ?? DEFAULT_SYNC_PREFERENCES;
+    const maxBytes = (prefs.maxAttachmentSizeMb || 25) * 1024 * 1024;
+    const entries = this.indexer.getAllEntries();
+    const result: Array<{
+      path: string;
+      kind: FileKind;
+      sha256: string;
+      size: number;
+      modifiedAt: number;
+    }> = [];
+
+    for (const entry of entries) {
+      if (isPathExcluded(entry.path, prefs.excludePatterns)) continue;
+      if (entry.kind === 'folder') {
+        result.push({
+          path: entry.path,
+          kind: 'folder',
+          sha256: '',
+          size: 0,
+          modifiedAt: entry.modifiedAt,
+        });
+        continue;
+      }
+      if (entry.kind === 'attachment') {
+        if (!prefs.syncAttachments) continue;
+        if (entry.size > maxBytes) continue;
+      }
+      try {
+        const buf = await this.readBinaryFile(entry.path);
+        result.push({
+          path: entry.path,
+          kind: entry.kind,
+          sha256: sha256Buffer(buf),
+          size: entry.size,
+          modifiedAt: entry.modifiedAt,
+        });
+      } catch {
+        // Ignore unreadable transient files
+      }
+    }
+    return result;
+  }
+}

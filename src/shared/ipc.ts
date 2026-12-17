@@ -1,0 +1,122 @@
+import type {
+  AppConfig,
+  DictationEvent,
+  GraphEdge,
+  GraphNode,
+  GraphSettings,
+  NoteRevisionDetail,
+  NoteRevisionMeta,
+  PendingSyncJoin,
+  SyncLogSnapshot,
+  SyncPreferences,
+  SyncSessionState,
+  TextSelectionLock,
+  ThemeSettings,
+  UnlinkedMention,
+  UpdaterStatus,
+  UserProfile,
+  VaultConfig,
+  VaultFsChangeEvent,
+  VaultSearchHit,
+  VaultSnapshot,
+} from './types';
+
+export interface OsmiumAPI {
+  getAppConfig: () => Promise<AppConfig>;
+  saveAppConfig: (partial: {
+    theme?: ThemeSettings;
+    editorZoom?: number;
+    graphNodeHoverPreview?: boolean;
+    updateFeedUrl?: string;
+    lastSeenVersion?: string;
+  }) => Promise<AppConfig>;
+  saveUserProfile: (input: {
+    displayName: string;
+    handle: string;
+    avatarColor: string;
+  }) => Promise<AppConfig>;
+  getLocalUserProfile: () => Promise<UserProfile | null>;
+  checkForUpdates: () => Promise<UpdaterStatus>;
+  installUpdateNow: () => Promise<void>;
+  onUpdaterStatus: (callback: (status: UpdaterStatus) => void) => () => void;
+  startDictation: () => Promise<{ ok: boolean; engine: 'native' | 'none'; message?: string }>;
+  transcribeAudio: (pcm16k: number[]) => Promise<string>;
+  stopDictation: () => Promise<void>;
+  onDictationEvent: (callback: (event: DictationEvent) => void) => () => void;
+  pickVaultFolder: () => Promise<string | null>;
+  pickUpdateFolder: () => Promise<string | null>;
+  pickImageFiles: () => Promise<string[]>;
+  openVault: (vaultPath: string) => Promise<VaultSnapshot>;
+  createVault: (vaultPath: string, withSample: boolean) => Promise<VaultSnapshot>;
+  saveVaultConfig: (config: VaultConfig) => Promise<void>;
+  readFile: (relativePath: string) => Promise<string>;
+  writeFile: (relativePath: string, content: string) => Promise<VaultSnapshot>;
+  createNote: (relativePath: string, content?: string) => Promise<{ path: string; snapshot: VaultSnapshot }>;
+  createFolder: (relativePath: string) => Promise<VaultSnapshot>;
+  createCanvas: (relativePath: string) => Promise<{ path: string; snapshot: VaultSnapshot }>;
+  createKanban: (relativePath: string) => Promise<{ path: string; snapshot: VaultSnapshot }>;
+  renameEntry: (oldPath: string, newPath: string, updateLinks: boolean) => Promise<VaultSnapshot>;
+  moveEntry: (oldPath: string, targetFolder: string, updateLinks: boolean) => Promise<VaultSnapshot>;
+  deleteEntry: (relativePath: string) => Promise<VaultSnapshot>;
+  importExternalFile: (sourceAbsPath: string, targetFolder: string) => Promise<{ path: string; snapshot: VaultSnapshot }>;
+  revealInExplorer: (relativePath: string) => Promise<void>;
+  searchVault: (query: string) => Promise<VaultSearchHit[]>;
+  getUnlinkedMentions: (targetPath: string) => Promise<UnlinkedMention[]>;
+  linkUnlinkedMention: (
+    sourcePath: string,
+    startOffset: number,
+    endOffset: number,
+    targetTitle: string
+  ) => Promise<VaultSnapshot>;
+  getGraphData: (
+    settings: GraphSettings,
+    localCenterPath?: string | null
+  ) => Promise<{ nodes: GraphNode[]; edges: GraphEdge[] }>;
+  onVaultUpdated: (
+    callback: (payload: { snapshot: VaultSnapshot; events: VaultFsChangeEvent[] }) => void
+  ) => () => void;
+  getAssetUrl: (relativePath: string) => string;
+
+  // ---- Real-Time Collaboration & Syncing (v0.2.0+) ----
+  getSyncState: () => Promise<SyncSessionState>;
+  claimVaultOwnership: () => Promise<VaultSnapshot>;
+  forkVaultAsNewOwner: (targetFolderPath: string) => Promise<VaultSnapshot>;
+  startSyncSession: (options?: { enableTunnel?: boolean }) => Promise<SyncSessionState>;
+  stopSyncSession: () => Promise<SyncSessionState>;
+  enableSyncTunnel: () => Promise<SyncSessionState>;
+  disableSyncTunnel: () => Promise<SyncSessionState>;
+  updateSyncPreferences: (prefs: SyncPreferences) => Promise<VaultSnapshot>;
+  inspectSyncLink: (linkUrl: string) => Promise<PendingSyncJoin>;
+  finalizeSyncJoin: (params: {
+    folderPath: string;
+    strategy: 'override' | 'copy';
+    newCopyFolderPath?: string;
+  }) => Promise<{ vaultPath: string; state: SyncSessionState; snapshot: VaultSnapshot }>;
+  disconnectSyncSession: () => Promise<SyncSessionState>;
+  getPendingSyncLink: () => Promise<string | null>;
+
+  joinSyncNote: (
+    notePath: string
+  ) => Promise<{ stateUpdateBase64: string; text: string; rev: number; locks: TextSelectionLock[] }>;
+  sendSyncNoteUpdate: (notePath: string, updateBase64: string) => Promise<void>;
+  sendSyncAwareness: (notePath: string, awarenessBase64: string) => Promise<void>;
+  lockSelection: (notePath: string, from: number, to: number) => Promise<TextSelectionLock>;
+  unlockSelection: (notePath: string, lockId: string) => Promise<void>;
+
+  getLastSyncLog: () => Promise<SyncLogSnapshot>;
+  openSyncLogsFolder: () => Promise<void>;
+
+  getNoteHistory: (notePath: string) => Promise<NoteRevisionMeta[]>;
+  getRevisionDiff: (notePath: string, revisionId: string) => Promise<NoteRevisionDetail>;
+  restoreRevision: (notePath: string, revisionId: string) => Promise<string>;
+
+  onSyncStateChanged: (callback: (state: SyncSessionState) => void) => () => void;
+  onSyncLinkOpened: (callback: (linkUrl: string) => void) => () => void;
+  onSyncNoteUpdate: (callback: (payload: { notePath: string; updateBase64: string }) => void) => () => void;
+  onSyncNoteTextUpdated: (
+    callback: (payload: { notePath: string; text: string; rev: number; authorName?: string }) => void
+  ) => () => void;
+  onSyncAwareness: (callback: (payload: { notePath: string; awarenessBase64: string }) => void) => () => void;
+  onSyncToast: (callback: (message: string) => void) => () => void;
+  onSharedPrefsReceived: (callback: (payload: { graph?: GraphSettings; theme?: ThemeSettings }) => void) => () => void;
+}

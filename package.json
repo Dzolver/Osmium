@@ -1,0 +1,136 @@
+{
+  "name": "osmium",
+  "version": "0.3.0",
+  "description": "Local-first desktop Markdown knowledge and world-building workspace",
+  "repository": "https://github.com/Dzolver/Osmium",
+  "private": true,
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build:electron": "node scripts/build-electron.mjs",
+    "build:renderer": "vite build",
+    "build": "node scripts/generate-icon.mjs && npm run build:renderer && npm run build:electron",
+    "package:win": "npm run build && electron-builder --win nsis portable dir && node scripts/create-live-patch.mjs",
+    "package:linux": "npm run build && electron-builder --linux AppImage deb dir && node scripts/create-live-patch.mjs",
+    "package:linux:dir": "npm run build && electron-builder --linux dir && node scripts/create-live-patch.mjs",
+    "package:mac": "npm run build && electron-builder --mac dmg zip && node scripts/create-live-patch.mjs",
+    "serve:update": "node scripts/serve-update.mjs",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "build": {
+    "appId": "com.osmium.desktop",
+    "productName": "Osmium",
+    "protocols": [
+      {
+        "name": "Osmium Sync Link",
+        "schemes": [
+          "osmium"
+        ]
+      }
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "build/icon.png",
+      "build/icon.ico",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/models",
+        "to": "models"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable",
+        "dir"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "dir"
+      ],
+      "icon": "build/icon.png",
+      "category": "Office",
+      "executableName": "osmium",
+      "mimeTypes": [
+        "x-scheme-handler/osmium"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Dzolver",
+        "repo": "Osmium"
+      }
+    ]
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6.18.4",
+    "@codemirror/commands": "^6.8.0",
+    "@codemirror/lang-markdown": "^6.3.2",
+    "@codemirror/lang-yaml": "^6.1.1",
+    "@codemirror/language": "^6.10.8",
+    "@codemirror/language-data": "^6.5.1",
+    "@codemirror/search": "^6.5.9",
+    "@codemirror/state": "^6.5.2",
+    "@codemirror/view": "^6.36.4",
+    "@huggingface/transformers": "^4.3.2",
+    "@lezer/highlight": "^1.2.1",
+    "@lezer/markdown": "^1.4.2",
+    "adm-zip": "^0.6.1",
+    "chokidar": "^4.0.3",
+    "codemirror": "^6.0.1",
+    "d3-force": "^3.0.0",
+    "electron-updater": "^6.8.11",
+    "lib0": "^0.2.120",
+    "lucide-react": "^0.475.0",
+    "marked": "^15.0.7",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "ws": "^8.23.1",
+    "y-codemirror.next": "^0.3.6",
+    "y-protocols": "^1.0.7",
+    "yaml": "^2.7.0",
+    "yjs": "^13.6.33"
+  },
+  "devDependencies": {
+    "@types/adm-zip": "^0.5.8",
+    "@types/d3-force": "^3.0.10",
+    "@types/node": "^22.13.4",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^34.2.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.1",
+    "vitest": "^3.0.7"
+  }
+}

@@ -1,0 +1,541 @@
+export type FileKind = 'markdown' | 'canvas' | 'kanban' | 'attachment' | 'folder';
+
+export type AttachmentCategory = 'image' | 'audio' | 'pdf' | 'other';
+
+export interface VaultEntry {
+  path: string; // POSIX relative path, e.g. "World/Factions/Iron Pact.md"
+  name: string;
+  basename: string;
+  extension: string;
+  kind: FileKind;
+  attachmentCategory?: AttachmentCategory;
+  createdAt: number;
+  modifiedAt: number;
+  size: number;
+  children?: VaultEntry[];
+}
+
+export interface HeadingInfo {
+  level: number;
+  text: string;
+  slug: string;
+  line: number;
+}
+
+export interface WikiLinkRef {
+  raw: string;
+  target: string; // Note or attachment name/path without #section or |alias
+  heading?: string; // Section after #
+  alias?: string; // Display text after |
+  isEmbed: boolean; // ![[...]]
+  line: number;
+  startOffset: number;
+  endOffset: number;
+}
+
+export interface ParsedNote {
+  path: string;
+  title: string;
+  aliases: string[];
+  frontmatter: Record<string, unknown>;
+  frontmatterError: string | null;
+  tags: string[]; // Normalized without '#', e.g. ['world/faction', 'npc']
+  inlineTags: string[];
+  frontmatterTags: string[];
+  headings: HeadingInfo[];
+  links: WikiLinkRef[];
+  excerpt: string;
+  wordCount: number;
+  charCount: number;
+  contentWithoutFrontmatter: string;
+  modifiedAt: number;
+  createdAt: number;
+}
+
+export interface ResolvedLink {
+  sourcePath: string;
+  targetPath: string; // Vault file path if resolved, or virtual unresolved id if unresolved
+  targetName: string;
+  heading?: string;
+  alias?: string;
+  isEmbed: boolean;
+  isResolved: boolean;
+  line: number;
+  snippet: string;
+  raw: string;
+  startOffset: number;
+  endOffset: number;
+}
+
+export interface UnlinkedMention {
+  sourcePath: string;
+  sourceTitle: string;
+  targetPath: string;
+  matchedText: string;
+  line: number;
+  snippet: string;
+  startOffset: number;
+  endOffset: number;
+}
+
+export interface VaultSearchHit {
+  path: string;
+  title: string;
+  score: number;
+  tags: string[];
+  frontmatter: Record<string, unknown>;
+  matches: Array<{
+    line: number;
+    text: string;
+    matchStart: number;
+    matchEnd: number;
+  }>;
+}
+
+export type GraphNodeKind = 'note' | 'unresolved' | 'tag' | 'attachment';
+
+export interface GraphNode {
+  id: string;
+  label: string;
+  kind: GraphNodeKind;
+  path?: string;
+  tags: string[];
+  frontmatter: Record<string, unknown>;
+  degree: number;
+  inDegree: number;
+  outDegree: number;
+  isOrphan: boolean;
+  createdAt: number;
+  color?: string;
+}
+
+export interface GraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  kind: 'link' | 'embed' | 'tag';
+  isResolved: boolean;
+}
+
+export interface GraphGroupRule {
+  id: string;
+  query: string; // e.g. "tag:#character", "path:Locations", "prop:type=faction"
+  color: string;
+  enabled: boolean;
+}
+
+export interface GraphSettings {
+  searchQuery: string;
+  showTags: boolean;
+  showAttachments: boolean;
+  showOrphans: boolean;
+  showUnresolved: boolean;
+  showArrows: boolean;
+  centerStrength: number; // 0.0 - 1.0
+  repelStrength: number; // 20 - 800
+  linkDistance: number; // 30 - 300
+  linkThickness: number; // 0.5 - 5
+  nodeSize: number; // 3 - 18
+  textFadeThreshold: number; // 0.2 - 3.0
+  nodeColor: string;
+  edgeColor: string;
+  unresolvedColor: string;
+  tagColor: string;
+  attachmentColor: string;
+  localDepth: number; // 1 - 3
+  localIncludeIncoming: boolean;
+  localIncludeOutgoing: boolean;
+  groups: GraphGroupRule[];
+}
+
+export type ThemeMode = 'dark' | 'light';
+
+export interface ThemeColors {
+  bgPrimary: string;
+  bgEditor: string;
+  bgElevated: string;
+  bgSurface: string;
+  bgHover: string;
+  bgActive: string;
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+  borderSubtle: string;
+  borderStrong: string;
+  accentTeal: string;
+  accentBlue: string;
+  accentAmber: string;
+  accentSage: string;
+  accentRose: string;
+  accentPlum: string;
+  cursorColor: string;
+}
+
+export interface ThemePreset {
+  id: string;
+  name: string;
+  mode: ThemeMode;
+  colors: ThemeColors;
+}
+
+export interface ThemeSettings {
+  presetId: string;
+  customColors: Partial<ThemeColors>;
+}
+
+export interface UserProfile {
+  id: string;
+  displayName: string;
+  handle: string;
+  avatarColor: string;
+  initials: string;
+  publicKey: string;
+}
+
+export interface VaultOwnership {
+  vaultId: string;
+  ownerProfileId: string;
+  ownerDisplayName: string;
+  ownerHandle: string;
+  ownerPublicKey: string;
+  claimedAt: number;
+  signature: string;
+}
+
+export interface SyncPreferences {
+  excludePatterns: string[];
+  syncAttachments: boolean;
+  syncPreferences: boolean;
+  maxAttachmentSizeMb: number;
+}
+
+export interface SyncedOriginMetadata {
+  vaultId: string;
+  ownerProfileId: string;
+  ownerName: string;
+  ownerPublicKey: string;
+  lastShareUrl?: string;
+}
+
+export interface SyncPeerInfo {
+  profile: UserProfile;
+  role: 'owner' | 'editor';
+  connectedAt: number;
+  activeNotePath?: string | null;
+}
+
+export interface TextSelectionLock {
+  lockId: string;
+  notePath: string;
+  startRelBase64: string;
+  endRelBase64: string;
+  resolvedFrom: number;
+  resolvedTo: number;
+  snippetPreview: string;
+  ownerProfileId: string;
+  ownerName: string;
+  ownerColor: string;
+  createdAt: number;
+}
+
+export interface NoteRevisionMeta {
+  revisionId: string;
+  notePath: string;
+  timestamp: number;
+  authorProfileId: string;
+  authorName: string;
+  authorColor: string;
+  deltaSummary: string;
+  linesAdded: number;
+  linesRemoved: number;
+  charLength: number;
+  isRestore?: boolean;
+}
+
+export interface NoteRevisionDetail extends NoteRevisionMeta {
+  content: string;
+  diffLines: Array<{ type: 'context' | 'add' | 'remove'; text: string }>;
+}
+
+export interface SyncDivergenceFile {
+  path: string;
+  status: 'modified-locally' | 'only-local' | 'only-remote' | 'conflict';
+}
+
+export type SyncLogEventType =
+  | 'SESSION_START'
+  | 'SESSION_STOP'
+  | 'SESSION_ENDED'
+  | 'WS_OPEN'
+  | 'WS_CLOSE'
+  | 'HELLO_AUTH'
+  | 'TUNNEL_UP'
+  | 'TUNNEL_ERR'
+  | 'IPC_ERROR'
+  | 'NOTE_JOIN'
+  | 'Y_UPDATE_LOCAL'
+  | 'Y_UPDATE_RX'
+  | 'Y_UPDATE_BROADCAST'
+  | 'EDIT_APPLIED'
+  | 'LOCK_ACQUIRE'
+  | 'LOCK_RELEASE'
+  | 'LOCK_REJECT'
+  | 'FILE_OP';
+
+export interface SyncLogEntry {
+  timestamp: number;
+  event: SyncLogEventType;
+  actorId?: string;
+  actorName?: string;
+  role?: 'owner' | 'master' | 'editor' | 'collaborator';
+  notePath?: string;
+  rev?: number;
+  beforeLen?: number;
+  afterLen?: number;
+  bytes?: number;
+  summary?: string;
+  detail?: string;
+}
+
+export interface SyncLogSnapshot {
+  logPath: string;
+  logsDir: string;
+  text: string;
+  lineCount: number;
+}
+
+export interface PendingSyncJoin {
+  linkUrl: string;
+  vaultId: string;
+  vaultName: string;
+  ownerProfileId: string;
+  ownerName: string;
+  minAppVersion: string;
+  wsUrl: string;
+  sessionToken: string;
+  secretKeyBase64: string;
+  stage:
+    | 'needs-profile'
+    | 'needs-folder'
+    | 'upgrade-required'
+    | 'diverged'
+    | 'ready'
+    | 'error';
+  suggestedFolder?: string;
+  existingVaultPath?: string;
+  divergedFiles?: SyncDivergenceFile[];
+  snapshot?: VaultSnapshot;
+  errorMessage?: string;
+  requiredMinVersion?: string;
+}
+
+export type SyncRole = 'none' | 'master' | 'collaborator';
+export type SyncConnectionMode =
+  | 'idle'
+  | 'hosting'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'offline'
+  | 'error';
+
+export interface SyncSessionState {
+  mode: SyncConnectionMode;
+  role: SyncRole;
+  sessionId: string | null;
+  vaultId: string | null;
+  vaultName: string | null;
+  port: number | null;
+  lanUrls: string[];
+  tunnelUrl: string | null;
+  tunnelStatus: 'off' | 'starting' | 'active' | 'downloading-binary' | 'error';
+  tunnelError?: string | null;
+  shareUrl: string | null;
+  lanShareUrl: string | null;
+  tunnelShareUrl: string | null;
+  minAppVersion: string;
+  peers: SyncPeerInfo[];
+  locksByNote: Record<string, TextSelectionLock[]>;
+  syncPrefs: SyncPreferences;
+  isMasterOfVault: boolean;
+  needsOwnershipClaim: boolean;
+  vaultOwnerName: string | null;
+  errorMessage?: string | null;
+}
+
+export interface VaultColumnSession {
+  id: string;
+  tabs: string[];
+  activeTabId: string | null;
+}
+
+export interface VaultConfig {
+  name: string;
+  graph: GraphSettings;
+  starredPaths: string[];
+  lastOpenTabs: string[];
+  activeTabPath: string | null;
+  columns?: VaultColumnSession[];
+  activeColumnId?: string | null;
+  editorViewMode?: EditorViewMode;
+  ownership?: VaultOwnership;
+  syncPrefs?: SyncPreferences;
+  syncedOrigin?: SyncedOriginMetadata;
+}
+
+export interface AppConfig {
+  recentVaults: Array<{
+    path: string;
+    name: string;
+    lastOpenedAt: number;
+  }>;
+  lastVaultPath: string | null;
+  theme?: ThemeSettings;
+  editorZoom?: number;
+  graphNodeHoverPreview?: boolean;
+  updateFeedUrl?: string;
+  lastSeenVersion?: string;
+  userProfile?: UserProfile;
+  userProfilePrivateKey?: string;
+  syncedVaultFolders?: Record<string, string>;
+}
+
+export interface DictationEvent {
+  type: 'status' | 'interim' | 'final' | 'error';
+  text?: string;
+  listening?: boolean;
+  message?: string;
+}
+
+export interface UpdaterStatus {
+  state: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'up-to-date' | 'error';
+  currentVersion: string;
+  availableVersion?: string;
+  progress?: number;
+  message?: string;
+}
+
+export interface VaultSnapshot {
+  vaultPath: string;
+  vaultName: string;
+  config: VaultConfig;
+  tree: VaultEntry[];
+  entries: VaultEntry[];
+  notes: Record<string, ParsedNote>;
+  resolvedLinksBySource: Record<string, ResolvedLink[]>;
+  backlinksByTarget: Record<string, ResolvedLink[]>;
+  allTags: Array<{ tag: string; count: number }>;
+}
+
+export type CanvasSide = 'top' | 'right' | 'bottom' | 'left';
+export type CanvasEdgeEnd = 'none' | 'arrow';
+
+export interface CanvasNode {
+  id: string;
+  type: 'text' | 'file' | 'image';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color?: string;
+  text?: string;
+  file?: string;
+  subpath?: string;
+}
+
+export interface CanvasEdge {
+  id: string;
+  fromNode: string;
+  fromSide: CanvasSide;
+  toNode: string;
+  toSide: CanvasSide;
+  fromEnd?: CanvasEdgeEnd;
+  toEnd?: CanvasEdgeEnd;
+  color?: string;
+  label?: string;
+}
+
+export interface CanvasDocument {
+  nodes: CanvasNode[];
+  edges: CanvasEdge[];
+  viewport?: {
+    x: number;
+    y: number;
+    zoom: number;
+  };
+}
+
+export type KanbanCardColor =
+  | 'default'
+  | 'teal'
+  | 'blue'
+  | 'amber'
+  | 'sage'
+  | 'rose'
+  | 'plum';
+
+export interface KanbanComment {
+  id: string;
+  authorProfileId: string;
+  authorName: string;
+  authorInitials: string;
+  authorColor: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface KanbanCard {
+  id: string;
+  title: string;
+  basicDescription: string;
+  detailedDescription: string;
+  color: KanbanCardColor;
+  linkedNotes: string[];
+  comments: KanbanComment[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface KanbanArchivedEntry {
+  id: string;
+  title: string;
+  basicDescription: string;
+  detailedDescription: string;
+  color: KanbanCardColor;
+  linkedNotes: string[];
+  comments: KanbanComment[];
+  originalColumnTitle: string;
+  originalColumnId: string;
+  archivedAt: number;
+  createdAt: number;
+}
+
+export interface KanbanColumn {
+  id: string;
+  title: string;
+  color: KanbanCardColor;
+  cards: KanbanCard[];
+}
+
+export interface KanbanBoardDocument {
+  version: 1;
+  displayMode: 'simple' | 'detailed';
+  columns: KanbanColumn[];
+  archived: KanbanArchivedEntry[];
+}
+
+export type SortMode =
+  | 'name-asc'
+  | 'name-desc'
+  | 'modified-desc'
+  | 'modified-asc'
+  | 'created-desc'
+  | 'created-asc';
+
+export type EditorViewMode = 'live' | 'source' | 'reading' | 'book';
+
+export interface VaultFsChangeEvent {
+  eventType: 'add' | 'change' | 'unlink' | 'addDir' | 'unlinkDir';
+  path: string;
+  external: boolean;
+}

@@ -1,0 +1,1983 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Columns2,
+  Download,
+  FilePlus,
+  FileText,
+  FolderOpen,
+  FolderTree,
+  GitFork,
+  Hash,
+  KanbanSquare,
+  LayoutGrid,
+  Link2,
+  Mic,
+  PanelLeft,
+  PanelRight,
+  Search,
+  Settings,
+  Star,
+  UserCheck,
+  X,
+} from 'lucide-react';
+import { getReleaseNoteForVersion } from '../shared/changelog';
+import {
+  DEFAULT_SYNC_PREFERENCES,
+  getPosixBasename,
+  getPosixDirname,
+  stripMdExtension,
+} from '../shared/constants';
+import { MIN_SYNC_APP_VERSION } from '../shared/sync/syncProtocol';
+import { DEFAULT_THEME_SETTINGS, resolveTheme } from '../shared/themes';
+import type {
+  AppConfig,
+  EditorViewMode,
+  GraphNode,
+  GraphSettings,
+  SortMode,
+  SyncPreferences,
+  SyncSessionState,
+  ThemeSettings,
+  UnlinkedMention,
+  UpdaterStatus,
+  VaultColumnSession,
+  VaultConfig,
+  VaultEntry,
+  VaultSnapshot,
+} from '../shared/types';
+import { MoodboardCanvas } from './components/Canvas/MoodboardCanvas';
+import { AttachmentViewer } from './components/Editor/AttachmentViewer';
+import { NoteWorkspace } from './components/Editor/NoteWorkspace';
+import { GraphView } from './components/Graph/GraphView';
+import { RightInspector } from './components/Inspector/RightInspector';
+import { KanbanBoard } from './components/Kanban/KanbanBoard';
+import { QuickSwitcherModal } from './components/Modals/QuickSwitcherModal';
+import { ProfileModal } from './components/Modals/ProfileModal';
+import { RenameModal } from './components/Modals/RenameModal';
+import { SettingsModal } from './components/Modals/SettingsModal';
+import { StartupSplash } from './components/Modals/StartupSplash';
+import { VaultPickerModal } from './components/Modals/VaultPickerModal';
+import { WhatsNewModal } from './components/Modals/WhatsNewModal';
+import { JoinSyncModal } from './components/Sync/JoinSyncModal';
+import { NoteHistoryModal } from './components/Sync/NoteHistoryModal';
+import { SyncSessionModal } from './components/Sync/SyncSessionModal';
+import { FileExplorer } from './components/Sidebar/FileExplorer';
+import { SearchPanel } from './components/Sidebar/SearchPanel';
+import { TagsPanel } from './components/Sidebar/TagsPanel';
+
+type LeftTab = 'files' | 'search' | 'tags' | 'starred';
+
+interface OpenTab {
+  id: string;
+  kind: 'file' | 'graph';
+  path?: string;
+  title: string;
+}
+
+interface WorkspaceColumn {
+  id: string;
+  tabs: OpenTab[];
+  activeTabId: string | null;
+}
+
+const GRAPH_TAB_ID = '__osmium_global_graph__';
+
+function createTabFromId(tabId: string, entries: VaultEntry[]): OpenTab | null {
+  if (tabId === GRAPH_TAB_ID) {
+    return { id: GRAPH_TAB_ID, kind: 'graph', title: 'Graph View' };
+  }
+  const entry = entries.find((e) => e.path === tabId);
+  if (!entry || entry.kind === 'folder') return null;
+  return {
+    id: entry.path,
+    kind: 'file',
+    path: entry.path,
+    title: entry.kind === 'markdown' ? entry.basename : entry.name,
+  };
+}
+
+export const App: React.FC = () => {
+  const [appConfig, setAppConfig] = useState<AppConfig>({
+    recentVaults: [],
+    lastVaultPath: null,
+    theme: DEFAULT_THEME_SETTINGS,
+    editorZoom: 1,
+  });
+  const [booting, setBooting] = useState(true);
+  const [bootPhase, setBootPhase] = useState('Checking for updates...');
+  const [updaterStatus, setUpdaterStatus] = useState<UpdaterStatus>({
+    state: 'idle',
+    currentVersion: '0.1.0',
+  });
+
+  const [snapshot, setSnapshot] = useState<VaultSnapshot | null>(null);
+  const [showVaultPicker, setShowVaultPicker] = useState(false);
+  const [showQuickSwitcher, setShowQuickSwitcher] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showWhatsNew, setShowWhatsNew] = useState(false);
+  const [showSyncModal, setShowSyncModal] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [profilePromptReason, setProfilePromptReason] = useState<string | undefined>(undefined);
+  const [showJoinSyncModal, setShowJoinSyncModal] = useState(false);
+  const [pendingSyncLinkUrl, setPendingSyncLinkUrl] = useState<string | null>(null);
+  const [historyNotePath, setHistoryNotePath] = useState<string | null>(null);
+  const [pendingDictatePath, setPendingDictatePath] = useState<string | null>(null);
+  const [renameTarget, setRenameTarget] = useState<VaultEntry | null>(null);
+  const [syncState, setSyncState] = useState<SyncSessionState>({
+    mode: 'idle',
+    role: 'none',
+    sessionId: null,
+    vaultId: null,
+    vaultName: null,
+    port: null,
+    lanUrls: [],
+    tunnelUrl: null,
+    tunnelStatus: 'off',
+    shareUrl: null,
+    lanShareUrl: null,
+    tunnelShareUrl: null,
+    minAppVersion: MIN_SYNC_APP_VERSION,
+    peers: [],
+    locksByNote: {},
+    syncPrefs: { ...DEFAULT_SYNC_PREFERENCES },
+    isMasterOfVault: false,
+    needsOwnershipClaim: false,
+    vaultOwnerName: null,
+  });
+
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
+  const [leftWidth, setLeftWidth] = useState(268);
+  const [rightWidth, setRightWidth] = useState(300);
+  const [leftTab, setLeftTab] = useState<LeftTab>('files');
+  const [sortMode, setSortMode] = useState<SortMode>('name-asc');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [columns, setColumns] = useState<WorkspaceColumn[]>([
+    { id: 'col-1', tabs: [], activeTabId: null },
+  ]);
+  const [activeColumnId, setActiveColumnId] = useState<string>('col-1');
+
+  const [fileContents, setFileContents] = useState<Record<string, string>>({});
+  const [viewMode, setViewMode] = useState<EditorViewMode>('live');
+  const [scrollToLine, setScrollToLine] = useState<number | null>(null);
+  const [refreshToken, setRefreshToken] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const saveTimersRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
+  const sessionTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const restoringSessionRef = useRef(false);
+
+  const themeSettings = appConfig.theme ?? DEFAULT_THEME_SETTINGS;
+  const editorZoom = appConfig.editorZoom ?? 1;
+  const graphNodeHoverPreview = appConfig.graphNodeHoverPreview ?? true;
+  const updateFeedUrl = appConfig.updateFeedUrl ?? '';
+  const resolvedTheme = useMemo(() => resolveTheme(themeSettings), [themeSettings]);
+
+  // Apply live CSS variables for selected theme & custom overrides
+  useEffect(() => {
+    const root = document.documentElement.style;
+    const c = resolvedTheme.colors;
+    root.setProperty('--bg-primary', c.bgPrimary);
+    root.setProperty('--bg-editor', c.bgEditor);
+    root.setProperty('--bg-elevated', c.bgElevated);
+    root.setProperty('--bg-surface', c.bgSurface);
+    root.setProperty('--bg-hover', c.bgHover);
+    root.setProperty('--bg-active', c.bgActive);
+    root.setProperty('--text-primary', c.textPrimary);
+    root.setProperty('--text-secondary', c.textSecondary);
+    root.setProperty('--text-muted', c.textMuted);
+    root.setProperty('--border-subtle', c.borderSubtle);
+    root.setProperty('--border-strong', c.borderStrong);
+    root.setProperty('--accent-teal', c.accentTeal);
+    root.setProperty('--accent-blue', c.accentBlue);
+    root.setProperty('--accent-amber', c.accentAmber);
+    root.setProperty('--accent-sage', c.accentSage);
+    root.setProperty('--accent-rose', c.accentRose);
+    root.setProperty('--accent-plum', c.accentPlum);
+    root.setProperty('--cursor-color', c.cursorColor);
+  }, [resolvedTheme]);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 2800);
+  }, []);
+
+  const activeColumn = useMemo(
+    () => columns.find((c) => c.id === activeColumnId) ?? columns[0],
+    [columns, activeColumnId]
+  );
+
+  const activeTab = useMemo(
+    () => activeColumn?.tabs.find((t) => t.id === activeColumn.activeTabId) ?? null,
+    [activeColumn]
+  );
+
+  const activeFilePath = activeTab?.kind === 'file' ? activeTab.path ?? null : null;
+
+  const loadFileContent = useCallback(async (relPath: string) => {
+    try {
+      const text = await window.osmium.readFile(relPath);
+      setFileContents((prev) => ({ ...prev, [relPath]: text }));
+    } catch {
+      // Ignore missing/unreadable
+    }
+  }, []);
+
+  // Persist open tabs, active column, and view mode to vault config for seamless session restore
+  useEffect(() => {
+    if (!snapshot || restoringSessionRef.current) return;
+    if (sessionTimerRef.current) clearTimeout(sessionTimerRef.current);
+
+    sessionTimerRef.current = setTimeout(() => {
+      const colSessions: VaultColumnSession[] = columns.map((col) => ({
+        id: col.id,
+        tabs: col.tabs.map((t) => t.id),
+        activeTabId: col.activeTabId,
+      }));
+      const flatTabs = Array.from(
+        new Set(columns.flatMap((col) => col.tabs.map((t) => t.id)))
+      );
+      const nextConfig: VaultConfig = {
+        ...snapshot.config,
+        lastOpenTabs: flatTabs,
+        activeTabPath: activeColumn?.activeTabId ?? null,
+        columns: colSessions,
+        activeColumnId,
+        editorViewMode: viewMode,
+      };
+      setSnapshot((prev) => (prev ? { ...prev, config: nextConfig } : prev));
+      void window.osmium.saveVaultConfig(nextConfig);
+    }, 320);
+
+    return () => {
+      if (sessionTimerRef.current) clearTimeout(sessionTimerRef.current);
+    };
+  }, [columns, activeColumnId, viewMode, snapshot?.vaultPath]);
+
+  const openFileTab = useCallback(
+    async (relPath: string, line?: number, targetColumnId?: string) => {
+      const entry = snapshot?.entries.find((e) => e.path === relPath);
+      const title = entry
+        ? entry.kind === 'markdown'
+          ? entry.basename
+          : entry.name
+        : stripMdExtension(getPosixBasename(relPath));
+
+      if (
+        relPath.toLowerCase().endsWith('.md') ||
+        relPath.toLowerCase().endsWith('.canvas') ||
+        relPath.toLowerCase().endsWith('.kanban')
+      ) {
+        await loadFileContent(relPath);
+      }
+
+      const colId = targetColumnId ?? activeColumnId;
+      setColumns((prev) =>
+        prev.map((col) => {
+          if (col.id !== colId) return col;
+          const exists = col.tabs.some((t) => t.id === relPath);
+          return {
+            ...col,
+            tabs: exists
+              ? col.tabs
+              : [...col.tabs, { id: relPath, kind: 'file', path: relPath, title }],
+            activeTabId: relPath,
+          };
+        })
+      );
+      setActiveColumnId(colId);
+
+      if (line) {
+        setScrollToLine(null);
+        setTimeout(() => setScrollToLine(line), 20);
+      } else {
+        setScrollToLine(null);
+      }
+    },
+    [snapshot, loadFileContent, activeColumnId]
+  );
+
+  const openGlobalGraphTab = useCallback(() => {
+    setColumns((prev) =>
+      prev.map((col) => {
+        if (col.id !== activeColumnId) return col;
+        const exists = col.tabs.some((t) => t.id === GRAPH_TAB_ID);
+        return {
+          ...col,
+          tabs: exists
+            ? col.tabs
+            : [...col.tabs, { id: GRAPH_TAB_ID, kind: 'graph', title: 'Graph View' }],
+          activeTabId: GRAPH_TAB_ID,
+        };
+      })
+    );
+  }, [activeColumnId]);
+
+  const closeTab = useCallback((colId: string, tabId: string) => {
+    setColumns((prev) =>
+      prev.map((col) => {
+        if (col.id !== colId) return col;
+        const idx = col.tabs.findIndex((t) => t.id === tabId);
+        const nextTabs = col.tabs.filter((t) => t.id !== tabId);
+        let nextActive = col.activeTabId;
+        if (col.activeTabId === tabId) {
+          const fallback = nextTabs[Math.min(idx, nextTabs.length - 1)] ?? null;
+          nextActive = fallback?.id ?? null;
+        }
+        return { ...col, tabs: nextTabs, activeTabId: nextActive };
+      })
+    );
+  }, []);
+
+  const closeTabAcrossColumns = useCallback((tabId: string) => {
+    setColumns((prev) =>
+      prev.map((col) => {
+        if (!col.tabs.some((t) => t.id === tabId)) return col;
+        const idx = col.tabs.findIndex((t) => t.id === tabId);
+        const nextTabs = col.tabs.filter((t) => t.id !== tabId);
+        let nextActive = col.activeTabId;
+        if (col.activeTabId === tabId) {
+          const fallback = nextTabs[Math.min(idx, nextTabs.length - 1)] ?? null;
+          nextActive = fallback?.id ?? null;
+        }
+        return { ...col, tabs: nextTabs, activeTabId: nextActive };
+      })
+    );
+  }, []);
+
+  const addWorkspaceColumn = () => {
+    if (columns.length >= 3) {
+      showToast('Maximum 3 vertical columns reached');
+      return;
+    }
+    const newId = `col-${Date.now()}`;
+    const seedTab = activeTab ? [activeTab] : [];
+    setColumns((prev) => [
+      ...prev,
+      { id: newId, tabs: seedTab, activeTabId: seedTab[0]?.id ?? null },
+    ]);
+    setActiveColumnId(newId);
+  };
+
+  const removeWorkspaceColumn = (colId: string) => {
+    if (columns.length <= 1) return;
+    setColumns((prev) => {
+      const next = prev.filter((c) => c.id !== colId);
+      if (activeColumnId === colId && next[0]) {
+        setActiveColumnId(next[0].id);
+      }
+      return next;
+    });
+  };
+
+  const applyVaultOpened = useCallback(async (snap: VaultSnapshot) => {
+    restoringSessionRef.current = true;
+    setSnapshot(snap);
+    setFileContents({});
+    setShowVaultPicker(false);
+    setRefreshToken((n) => n + 1);
+
+    const cfg = await window.osmium.getAppConfig();
+    setAppConfig(cfg);
+
+    if (snap.config.editorViewMode) {
+      setViewMode(snap.config.editorViewMode);
+    }
+
+    // Restore saved columns & tabs if present
+    let restoredCols: WorkspaceColumn[] = [];
+    const filesToLoad = new Set<string>();
+
+    if (snap.config.columns && snap.config.columns.length > 0) {
+      for (const savedCol of snap.config.columns.slice(0, 3)) {
+        const tabs: OpenTab[] = [];
+        for (const tid of savedCol.tabs) {
+          const tab = createTabFromId(tid, snap.entries);
+          if (tab) {
+            tabs.push(tab);
+            if (
+              tab.path &&
+              (tab.path.toLowerCase().endsWith('.md') ||
+                tab.path.toLowerCase().endsWith('.canvas') ||
+                tab.path.toLowerCase().endsWith('.kanban'))
+            ) {
+              filesToLoad.add(tab.path);
+            }
+          }
+        }
+        const activeId =
+          savedCol.activeTabId && tabs.some((t) => t.id === savedCol.activeTabId)
+            ? savedCol.activeTabId
+            : tabs[0]?.id ?? null;
+        restoredCols.push({ id: savedCol.id, tabs, activeTabId: activeId });
+      }
+    } else if (snap.config.lastOpenTabs && snap.config.lastOpenTabs.length > 0) {
+      const tabs: OpenTab[] = [];
+      for (const tid of snap.config.lastOpenTabs) {
+        const tab = createTabFromId(tid, snap.entries);
+        if (tab) {
+          tabs.push(tab);
+          if (
+            tab.path &&
+            (tab.path.toLowerCase().endsWith('.md') ||
+              tab.path.toLowerCase().endsWith('.canvas') ||
+              tab.path.toLowerCase().endsWith('.kanban'))
+          ) {
+            filesToLoad.add(tab.path);
+          }
+        }
+      }
+      if (tabs.length > 0) {
+        const activeId =
+          snap.config.activeTabPath && tabs.some((t) => t.id === snap.config.activeTabPath)
+            ? snap.config.activeTabPath
+            : tabs[0].id;
+        restoredCols = [{ id: 'col-1', tabs, activeTabId: activeId }];
+      }
+    }
+
+    if (restoredCols.length === 0) {
+      const firstNote =
+        snap.entries.find((e) => e.path.endsWith('Aethelgard Index.md')) ??
+        snap.entries.find((e) => e.kind === 'markdown');
+      if (firstNote) {
+        filesToLoad.add(firstNote.path);
+        restoredCols = [
+          {
+            id: 'col-1',
+            tabs: [
+              {
+                id: firstNote.path,
+                kind: 'file',
+                path: firstNote.path,
+                title: firstNote.basename,
+              },
+            ],
+            activeTabId: firstNote.path,
+          },
+        ];
+      } else {
+        restoredCols = [{ id: 'col-1', tabs: [], activeTabId: null }];
+      }
+    }
+
+    const loadedContents: Record<string, string> = {};
+    await Promise.all(
+      Array.from(filesToLoad).map(async (p) => {
+        try {
+          loadedContents[p] = await window.osmium.readFile(p);
+        } catch {
+          // Ignore unreadable
+        }
+      })
+    );
+
+    setFileContents(loadedContents);
+    setColumns(restoredCols);
+    const desiredActiveCol =
+      snap.config.activeColumnId &&
+      restoredCols.some((c) => c.id === snap.config.activeColumnId)
+        ? snap.config.activeColumnId
+        : restoredCols[0].id;
+    setActiveColumnId(desiredActiveCol);
+
+    setTimeout(() => {
+      restoringSessionRef.current = false;
+    }, 50);
+  }, []);
+
+  // Startup sequence: check updates with Rubik's cube splash -> if no update, restore last vault session
+  useEffect(() => {
+    const unsubUpdater = window.osmium.onUpdaterStatus((status) => {
+      setUpdaterStatus(status);
+      if (status.message) setBootPhase(status.message);
+    });
+
+    (async () => {
+      try {
+        const cfg = await window.osmium.getAppConfig();
+        setAppConfig(cfg);
+        setBootPhase('Checking for Osmium updates...');
+        const updateRes = await window.osmium.checkForUpdates();
+        setUpdaterStatus(updateRes);
+        const shouldShowUpdateWindow = cfg.lastSeenVersion !== updateRes.currentVersion;
+
+        if (updateRes.state === 'up-to-date' || updateRes.state === 'error' || updateRes.state === 'idle') {
+          if (cfg.lastVaultPath) {
+            setBootPhase('Restoring your last local vault session...');
+            try {
+              const snap = await window.osmium.openVault(cfg.lastVaultPath);
+              await applyVaultOpened(snap);
+              setBooting(false);
+              if (shouldShowUpdateWindow) setShowWhatsNew(true);
+              return;
+            } catch {
+              // Fall back to vault picker
+            }
+          }
+        } else {
+          // Update downloading/ready — still restore vault so user can continue working seamlessly
+          if (cfg.lastVaultPath) {
+            try {
+              const snap = await window.osmium.openVault(cfg.lastVaultPath);
+              await applyVaultOpened(snap);
+              setBooting(false);
+              if (shouldShowUpdateWindow) setShowWhatsNew(true);
+              return;
+            } catch {
+              // Fall through
+            }
+          }
+        }
+        setShowVaultPicker(true);
+        if (shouldShowUpdateWindow) setShowWhatsNew(true);
+      } finally {
+        setBooting(false);
+      }
+    })();
+
+    return () => {
+      unsubUpdater();
+    };
+  }, [applyVaultOpened]);
+
+  // Real-time Sync & Deep Link Subscriptions
+  useEffect(() => {
+    void window.osmium.getSyncState().then(setSyncState).catch(() => {});
+    void window.osmium.getPendingSyncLink().then((url) => {
+      if (url) {
+        setPendingSyncLinkUrl(url);
+        setShowJoinSyncModal(true);
+      }
+    });
+
+    const unsubState = window.osmium.onSyncStateChanged((next) => setSyncState(next));
+    const unsubLink = window.osmium.onSyncLinkOpened((url) => {
+      setPendingSyncLinkUrl(url);
+      setShowJoinSyncModal(true);
+    });
+    const unsubToast = window.osmium.onSyncToast((msg) => showToast(msg));
+    const unsubNoteText = window.osmium.onSyncNoteTextUpdated(({ notePath, text }) => {
+      setFileContents((prev) => (prev[notePath] === text ? prev : { ...prev, [notePath]: text }));
+    });
+    const unsubPrefs = window.osmium.onSharedPrefsReceived(async ({ graph, theme }) => {
+      if (theme) {
+        setAppConfig((prev) => ({ ...prev, theme }));
+      }
+      if (graph) {
+        setSnapshot((prev) =>
+          prev ? { ...prev, config: { ...prev.config, graph } } : prev
+        );
+      }
+    });
+
+    return () => {
+      unsubState();
+      unsubLink();
+      unsubToast();
+      unsubNoteText();
+      unsubPrefs();
+    };
+  }, [showToast]);
+
+  // Listen to external filesystem watcher events
+  useEffect(() => {
+    const syncIsLive = syncState.mode === 'hosting' || syncState.mode === 'connected';
+    return window.osmium.onVaultUpdated(async ({ snapshot: nextSnap, events }) => {
+      setSnapshot(nextSnap);
+      setRefreshToken((n) => n + 1);
+
+      for (const ev of events) {
+        const isMd = ev.path.toLowerCase().endsWith('.md');
+        if (
+          ev.eventType === 'change' &&
+          fileContents[ev.path] !== undefined &&
+          !saveTimersRef.current.has(ev.path) &&
+          !(syncIsLive && isMd && !ev.external)
+        ) {
+          const latest = await window.osmium.readFile(ev.path).catch(() => null);
+          if (latest !== null) {
+            setFileContents((prev) => ({ ...prev, [ev.path]: latest }));
+          }
+        } else if (ev.eventType === 'unlink') {
+          closeTabAcrossColumns(ev.path);
+        }
+      }
+      if (events.some((e) => e.external)) {
+        showToast('Synced external vault changes');
+      }
+    });
+  }, [fileContents, syncState.mode, showToast, closeTabAcrossColumns]);
+
+  const handleUpdateTheme = async (nextTheme: ThemeSettings) => {
+    setAppConfig((prev) => ({ ...prev, theme: nextTheme }));
+    const nextCfg = await window.osmium.saveAppConfig({ theme: nextTheme });
+    setAppConfig(nextCfg);
+  };
+
+  const handleUpdateZoom = useCallback(async (nextZoom: number) => {
+    const clamped = Math.round(Math.min(2.2, Math.max(0.6, nextZoom)) * 100) / 100;
+    setAppConfig((prev) => ({ ...prev, editorZoom: clamped }));
+    const nextCfg = await window.osmium.saveAppConfig({ editorZoom: clamped });
+    setAppConfig(nextCfg);
+  }, []);
+
+  const handleUpdateHoverPreview = async (enabled: boolean) => {
+    setAppConfig((prev) => ({ ...prev, graphNodeHoverPreview: enabled }));
+    const nextCfg = await window.osmium.saveAppConfig({ graphNodeHoverPreview: enabled });
+    setAppConfig(nextCfg);
+  };
+
+  const handleUpdateFeedUrl = async (nextUrl: string) => {
+    setAppConfig((prev) => ({ ...prev, updateFeedUrl: nextUrl }));
+    const nextCfg = await window.osmium.saveAppConfig({ updateFeedUrl: nextUrl });
+    setAppConfig(nextCfg);
+  };
+
+  const handlePickUpdateFolder = async () => {
+    const folder = await window.osmium.pickUpdateFolder();
+    if (!folder) return;
+    await handleUpdateFeedUrl(folder);
+    showToast('Update patch folder selected');
+  };
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && (e.key.toLowerCase() === 'o' || e.key.toLowerCase() === 'p')) {
+        e.preventDefault();
+        if (snapshot) setShowQuickSwitcher(true);
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setLeftOpen(true);
+        setLeftTab('search');
+      } else if (mod && e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        if (snapshot) openGlobalGraphTab();
+      } else if (mod && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        setViewMode((m) => (m === 'reading' ? 'live' : 'reading'));
+      } else if (mod && e.key === ',') {
+        e.preventDefault();
+        setShowSettings((v) => !v);
+      } else if (mod && (e.key === '=' || e.key === '+')) {
+        e.preventDefault();
+        void handleUpdateZoom(editorZoom + 0.1);
+      } else if (mod && e.key === '-') {
+        e.preventDefault();
+        void handleUpdateZoom(editorZoom - 0.1);
+      } else if (mod && e.key === '0') {
+        e.preventDefault();
+        void handleUpdateZoom(1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [snapshot, openGlobalGraphTab, editorZoom, handleUpdateZoom]);
+
+  const handleOpenExistingVault = async () => {
+    const folder = await window.osmium.pickVaultFolder();
+    if (!folder) return;
+    const snap = await window.osmium.openVault(folder);
+    await applyVaultOpened(snap);
+  };
+
+  const handleCreateVault = async (withSample: boolean) => {
+    const folder = await window.osmium.pickVaultFolder();
+    if (!folder) return;
+    const snap = await window.osmium.createVault(folder, withSample);
+    await applyVaultOpened(snap);
+  };
+
+  const handleOpenRecentVault = async (vaultPath: string) => {
+    try {
+      const snap = await window.osmium.openVault(vaultPath);
+      await applyVaultOpened(snap);
+    } catch {
+      showToast('Could not open vault folder');
+    }
+  };
+
+  const handleCreateNote = async (folderPath = '', title = 'Untitled') => {
+    const rel = folderPath ? `${folderPath}/${title}.md` : `${title}.md`;
+    const res = await window.osmium.createNote(rel);
+    setSnapshot(res.snapshot);
+    setRefreshToken((n) => n + 1);
+    const content = await window.osmium.readFile(res.path);
+    setFileContents((prev) => ({ ...prev, [res.path]: content }));
+    const newTab: OpenTab = {
+      id: res.path,
+      kind: 'file',
+      path: res.path,
+      title: stripMdExtension(getPosixBasename(res.path)),
+    };
+    setColumns((prev) =>
+      prev.map((col) =>
+        col.id === activeColumnId
+          ? { ...col, tabs: [...col.tabs, newTab], activeTabId: res.path }
+          : col
+      )
+    );
+  };
+
+  const handleCreateVoiceNote = async () => {
+    if (!snapshot) return;
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(
+      now.getHours()
+    )}-${pad(now.getMinutes())}`;
+    const res = await window.osmium.createNote(`Voice Note ${stamp}.md`);
+    setSnapshot(res.snapshot);
+    setRefreshToken((n) => n + 1);
+    const content = await window.osmium.readFile(res.path);
+    setFileContents((prev) => ({ ...prev, [res.path]: content }));
+    const newTab: OpenTab = {
+      id: res.path,
+      kind: 'file',
+      path: res.path,
+      title: stripMdExtension(getPosixBasename(res.path)),
+    };
+    setColumns((prev) =>
+      prev.map((col) =>
+        col.id === activeColumnId
+          ? { ...col, tabs: [...col.tabs, newTab], activeTabId: res.path }
+          : col
+      )
+    );
+    setViewMode('live');
+    setPendingDictatePath(res.path);
+  };
+
+  const handleCloseWhatsNew = async () => {
+    setShowWhatsNew(false);
+    const nextCfg = await window.osmium.saveAppConfig({
+      lastSeenVersion: updaterStatus.currentVersion,
+    });
+    setAppConfig(nextCfg);
+  };
+
+  const handleCreateFolder = async (parentFolder = '') => {
+    const rel = parentFolder ? `${parentFolder}/New Folder` : 'New Folder';
+    const snap = await window.osmium.createFolder(rel);
+    setSnapshot(snap);
+  };
+
+  const handleCreateCanvas = async (folderPath = '') => {
+    const rel = folderPath ? `${folderPath}/Moodboard.canvas` : 'Moodboard.canvas';
+    const res = await window.osmium.createCanvas(rel);
+    setSnapshot(res.snapshot);
+    setRefreshToken((n) => n + 1);
+    const content = await window.osmium.readFile(res.path);
+    setFileContents((prev) => ({ ...prev, [res.path]: content }));
+    const newTab: OpenTab = {
+      id: res.path,
+      kind: 'file',
+      path: res.path,
+      title: getPosixBasename(res.path),
+    };
+    setColumns((prev) =>
+      prev.map((col) =>
+        col.id === activeColumnId
+          ? { ...col, tabs: [...col.tabs, newTab], activeTabId: res.path }
+          : col
+      )
+    );
+  };
+
+  const handleCreateKanban = async (folderPath = '') => {
+    const rel = folderPath ? `${folderPath}/Board.kanban` : 'Board.kanban';
+    const res = await window.osmium.createKanban(rel);
+    setSnapshot(res.snapshot);
+    setRefreshToken((n) => n + 1);
+    const content = await window.osmium.readFile(res.path);
+    setFileContents((prev) => ({ ...prev, [res.path]: content }));
+    const newTab: OpenTab = {
+      id: res.path,
+      kind: 'file',
+      path: res.path,
+      title: getPosixBasename(res.path),
+    };
+    setColumns((prev) =>
+      prev.map((col) =>
+        col.id === activeColumnId
+          ? { ...col, tabs: [...col.tabs, newTab], activeTabId: res.path }
+          : col
+      )
+    );
+  };
+
+  const syncIsLive = syncState.mode === 'hosting' || syncState.mode === 'connected';
+
+  const handleSaveUserProfile = async (input: {
+    displayName: string;
+    handle: string;
+    avatarColor: string;
+  }) => {
+    const nextCfg = await window.osmium.saveUserProfile(input);
+    setAppConfig(nextCfg);
+    setProfilePromptReason(undefined);
+    showToast('Profile saved');
+  };
+
+  const handleClickSSS = async () => {
+    if (!snapshot) return;
+    if (!appConfig.userProfile) {
+      setProfilePromptReason(
+        'Set up your local profile before hosting or joining a Sync Session.'
+      );
+      setShowProfileModal(true);
+      return;
+    }
+    if ((syncState.mode === 'idle' || syncState.mode === 'offline' || syncState.mode === 'error') && syncState.isMasterOfVault) {
+      // Flush any pending unsaved local typing before loading virtual MasterDocStore
+      for (const [relPath, timer] of Array.from(saveTimersRef.current.entries())) {
+        clearTimeout(timer);
+        saveTimersRef.current.delete(relPath);
+        const pendingText = fileContents[relPath];
+        if (pendingText !== undefined) {
+          await window.osmium.writeFile(relPath, pendingText).catch(() => {});
+        }
+      }
+      try {
+        await window.osmium.startSyncSession({ enableTunnel: false });
+        showToast('Sync Session started (SSS) — Share invite link from panel');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Could not start sync session');
+      }
+    }
+    setShowSyncModal(true);
+  };
+
+  const handleClaimOwnership = async () => {
+    try {
+      const snap = await window.osmium.claimVaultOwnership();
+      setSnapshot(snap);
+      showToast('Claimed Master Ownership of vault');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not claim ownership');
+    }
+  };
+
+  const handleForkAsOwner = async () => {
+    const targetFolder = await window.osmium.pickVaultFolder();
+    if (!targetFolder) return;
+    try {
+      const snap = await window.osmium.forkVaultAsNewOwner(targetFolder);
+      await applyVaultOpened(snap);
+      setShowSyncModal(false);
+      showToast('Forked vault as your own Master vault');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Fork failed');
+    }
+  };
+
+  const handleContentChange = (relPath: string, nextContent: string) => {
+    setFileContents((prev) => ({ ...prev, [relPath]: nextContent }));
+    if (syncIsLive && relPath.toLowerCase().endsWith('.md')) {
+      return; // Handled cleanly via Yjs CRDT delta channel with zero duplicate disk bounce
+    }
+    const existingTimer = saveTimersRef.current.get(relPath);
+    if (existingTimer) clearTimeout(existingTimer);
+
+    const timer = setTimeout(async () => {
+      saveTimersRef.current.delete(relPath);
+      const nextSnap = await window.osmium.writeFile(relPath, nextContent);
+      setSnapshot(nextSnap);
+      setRefreshToken((n) => n + 1);
+    }, 220);
+
+    saveTimersRef.current.set(relPath, timer);
+  };
+
+  const handleNavigateLink = async (target: string, heading?: string) => {
+    if (!snapshot) return;
+    const clean = target.trim().toLowerCase();
+    const match = snapshot.entries.find((e) => {
+      if (e.kind === 'folder') return false;
+      return (
+        e.path.toLowerCase() === clean ||
+        e.path.toLowerCase() === `${clean}.md` ||
+        e.name.toLowerCase() === clean ||
+        (e.kind === 'markdown' && e.basename.toLowerCase() === clean)
+      );
+    });
+
+    if (match) {
+      let targetLine: number | undefined;
+      if (heading && match.kind === 'markdown') {
+        const note = snapshot.notes[match.path];
+        const foundH = note?.headings.find(
+          (h) => h.text.toLowerCase() === heading.toLowerCase()
+        );
+        if (foundH) targetLine = foundH.line;
+      }
+      await openFileTab(match.path, targetLine);
+    } else {
+      const folder = activeFilePath ? getPosixDirname(activeFilePath) : '';
+      await handleCreateNote(folder, target.trim());
+      showToast(`Created note "${target.trim()}"`);
+    }
+  };
+
+  const remapTabsPath = (oldPath: string, newPath: string) => {
+    setColumns((prev) =>
+      prev.map((col) => {
+        const nextTabs = col.tabs.map((t) => {
+          if (t.path === oldPath) {
+            return {
+              ...t,
+              id: newPath,
+              path: newPath,
+              title: newPath.toLowerCase().endsWith('.md')
+                ? stripMdExtension(getPosixBasename(newPath))
+                : getPosixBasename(newPath),
+            };
+          }
+          if (t.path && t.path.startsWith(`${oldPath}/`)) {
+            const remapped = `${newPath}/${t.path.slice(oldPath.length + 1)}`;
+            return { ...t, id: remapped, path: remapped };
+          }
+          return t;
+        });
+        let nextActive = col.activeTabId;
+        if (nextActive === oldPath) nextActive = newPath;
+        else if (nextActive && nextActive.startsWith(`${oldPath}/`)) {
+          nextActive = `${newPath}/${nextActive.slice(oldPath.length + 1)}`;
+        }
+        return { ...col, tabs: nextTabs, activeTabId: nextActive };
+      })
+    );
+  };
+
+  const handleRenameEntry = async (
+    oldPath: string,
+    newPath: string,
+    updateLinks: boolean
+  ) => {
+    try {
+      const nextSnap = await window.osmium.renameEntry(oldPath, newPath, updateLinks);
+      setSnapshot(nextSnap);
+      setRenameTarget(null);
+      setRefreshToken((n) => n + 1);
+      remapTabsPath(oldPath, newPath);
+
+      const nextContents: Record<string, string> = {};
+      for (const tabPath of Object.keys(fileContents)) {
+        const mapped =
+          tabPath === oldPath
+            ? newPath
+            : tabPath.startsWith(`${oldPath}/`)
+              ? `${newPath}/${tabPath.slice(oldPath.length + 1)}`
+              : tabPath;
+        const text = await window.osmium.readFile(mapped).catch(() => null);
+        if (text !== null) nextContents[mapped] = text;
+      }
+      setFileContents(nextContents);
+      showToast(updateLinks ? 'Renamed & updated vault links' : 'Renamed');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Rename failed');
+    }
+  };
+
+  const handleRenameTitleInline = async (oldPath: string, newTitle: string) => {
+    const dir = getPosixDirname(oldPath);
+    const newPath = dir ? `${dir}/${newTitle}.md` : `${newTitle}.md`;
+    await handleRenameEntry(oldPath, newPath, true);
+  };
+
+  const handleMoveEntry = async (oldPath: string, targetFolder: string) => {
+    try {
+      const nextSnap = await window.osmium.moveEntry(oldPath, targetFolder, true);
+      setSnapshot(nextSnap);
+      setRefreshToken((n) => n + 1);
+
+      const fileName = getPosixBasename(oldPath);
+      const newPath = targetFolder ? `${targetFolder}/${fileName}` : fileName;
+      remapTabsPath(oldPath, newPath);
+
+      const nextContents: Record<string, string> = {};
+      for (const tabPath of Object.keys(fileContents)) {
+        const mapped =
+          tabPath === oldPath
+            ? newPath
+            : tabPath.startsWith(`${oldPath}/`)
+              ? `${newPath}/${tabPath.slice(oldPath.length + 1)}`
+              : tabPath;
+        const text = await window.osmium.readFile(mapped).catch(() => null);
+        if (text !== null) nextContents[mapped] = text;
+      }
+      setFileContents(nextContents);
+      showToast('Moved & updated links');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Move failed');
+    }
+  };
+
+  const handleDeleteEntry = async (entry: VaultEntry) => {
+    const nextSnap = await window.osmium.deleteEntry(entry.path);
+    setSnapshot(nextSnap);
+    setRefreshToken((n) => n + 1);
+    closeTabAcrossColumns(entry.path);
+    showToast(`Moved "${entry.name}" to Trash`);
+  };
+
+  const handleUpdateGraphSettings = async (nextGraph: GraphSettings) => {
+    if (!snapshot) return;
+    const nextConfig: VaultConfig = {
+      ...snapshot.config,
+      graph: nextGraph,
+    };
+    setSnapshot({ ...snapshot, config: nextConfig });
+    await window.osmium.saveVaultConfig(nextConfig);
+  };
+
+  const handleToggleStar = async (relPath: string) => {
+    if (!snapshot) return;
+    const exists = snapshot.config.starredPaths.includes(relPath);
+    const nextStarred = exists
+      ? snapshot.config.starredPaths.filter((p) => p !== relPath)
+      : [...snapshot.config.starredPaths, relPath];
+    const nextConfig: VaultConfig = { ...snapshot.config, starredPaths: nextStarred };
+    setSnapshot({ ...snapshot, config: nextConfig });
+    await window.osmium.saveVaultConfig(nextConfig);
+  };
+
+  const handleLinkUnlinkedMention = async (mention: UnlinkedMention) => {
+    if (!snapshot) return;
+    const targetNote = snapshot.notes[mention.targetPath];
+    if (!targetNote) return;
+    const nextSnap = await window.osmium.linkUnlinkedMention(
+      mention.sourcePath,
+      mention.startOffset,
+      mention.endOffset,
+      targetNote.title
+    );
+    setSnapshot(nextSnap);
+    setRefreshToken((n) => n + 1);
+    if (fileContents[mention.sourcePath] !== undefined) {
+      await loadFileContent(mention.sourcePath);
+    }
+    showToast(`Linked mention in "${mention.sourceTitle}"`);
+  };
+
+  const handleSelectGraphNode = async (node: GraphNode) => {
+    if (node.kind === 'note' || node.kind === 'attachment') {
+      if (node.path) await openFileTab(node.path);
+    } else if (node.kind === 'unresolved') {
+      await handleNavigateLink(node.label);
+    } else if (node.kind === 'tag') {
+      setLeftOpen(true);
+      setLeftTab('search');
+      setSearchQuery(`tag:${node.label}`);
+    }
+  };
+
+  const startResize = (side: 'left' | 'right', e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = side === 'left' ? leftWidth : rightWidth;
+    const onMove = (ev: MouseEvent) => {
+      const delta = ev.clientX - startX;
+      if (side === 'left') {
+        setLeftWidth(Math.max(200, Math.min(460, startW + delta)));
+      } else {
+        setRightWidth(Math.max(220, Math.min(480, startW - delta)));
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const activeParsedNote = activeFilePath ? snapshot?.notes[activeFilePath] : undefined;
+
+  return (
+    <div className="app-shell">
+      {booting && <StartupSplash status={updaterStatus} phaseText={bootPhase} />}
+
+      {/* Titlebar */}
+      <div className="titlebar">
+        <button
+          className="icon-btn titlebar-interactive"
+          onClick={() => setLeftOpen((v) => !v)}
+          title="Toggle Left Sidebar"
+        >
+          <PanelLeft size={15} />
+        </button>
+
+        <div
+          className="titlebar-interactive"
+          onClick={() => setShowVaultPicker(true)}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 7,
+            cursor: 'pointer',
+            padding: '3px 8px',
+            borderRadius: 4,
+            fontSize: 12.5,
+            fontWeight: 600,
+            color: 'var(--text-primary)',
+          }}
+          title="Switch Vault"
+        >
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: '50%',
+              background: 'var(--accent-teal)',
+            }}
+          />
+          <span>{snapshot ? snapshot.vaultName : 'Osmium'}</span>
+        </div>
+
+        {toast && (
+          <div
+            style={{
+              marginLeft: 12,
+              fontSize: 11.5,
+              color: 'var(--accent-teal)',
+              background: 'color-mix(in srgb, var(--accent-teal) 14%, transparent)',
+              padding: '2px 9px',
+              borderRadius: 999,
+              border: '1px solid color-mix(in srgb, var(--accent-teal) 35%, transparent)',
+            }}
+          >
+            {toast}
+          </div>
+        )}
+
+        {updaterStatus.state === 'downloaded' && (
+          <button
+            className="low-btn primary titlebar-interactive"
+            style={{ padding: '2px 9px', fontSize: 11.5, marginLeft: 8 }}
+            onClick={() => void window.osmium.installUpdateNow()}
+          >
+            <Download size={12} /> Restart to install v{updaterStatus.availableVersion}
+          </button>
+        )}
+
+        <div style={{ flex: 1 }} />
+
+        {snapshot && syncState.mode !== 'idle' && (
+          <button
+            className={`sync-status-pill titlebar-interactive ${
+              syncState.mode === 'hosting' || syncState.mode === 'connected'
+                ? 'live'
+                : syncState.mode === 'connecting' || syncState.mode === 'reconnecting'
+                  ? 'warn'
+                  : 'danger'
+            }`}
+            style={{ marginRight: 6 }}
+            onClick={() => setShowSyncModal(true)}
+            title={syncState.errorMessage || 'Inspect Sync Session, Collaborators & Audit Log'}
+          >
+            <span
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: '50%',
+                background: 'currentColor',
+              }}
+            />
+            <span>
+              {syncState.mode === 'hosting'
+                ? `Hosting • ${syncState.peers.length} peer${syncState.peers.length === 1 ? '' : 's'}`
+                : syncState.mode === 'connected'
+                  ? `Synced • Live (${syncState.peers.length})`
+                  : syncState.mode === 'connecting'
+                    ? 'Connecting Sync...'
+                    : syncState.mode === 'offline'
+                      ? 'Sync Stopped / Offline'
+                      : 'Sync Error'}
+            </span>
+          </button>
+        )}
+
+        <button
+          className="icon-btn titlebar-interactive"
+          onClick={() => setShowSettings(true)}
+          title="Settings & Themes (Ctrl+,)"
+        >
+          <Settings size={15} />
+        </button>
+
+        <button
+          className="icon-btn titlebar-interactive"
+          onClick={() => setRightOpen((v) => !v)}
+          title="Toggle Right Inspector"
+        >
+          <PanelRight size={15} />
+        </button>
+      </div>
+
+      {/* Main Body */}
+      <div className="workspace-body">
+        {/* Left Ribbon */}
+        <div className="ribbon">
+          <button
+            className="ribbon-btn"
+            title="Quick Switcher (Ctrl+O)"
+            onClick={() => snapshot && setShowQuickSwitcher(true)}
+          >
+            <Search size={17} />
+          </button>
+          <button
+            className={`ribbon-btn ${activeTab?.kind === 'graph' ? 'active' : ''}`}
+            title="Global Graph View (Ctrl+G)"
+            onClick={() => snapshot && openGlobalGraphTab()}
+          >
+            <GitFork size={17} />
+          </button>
+          <button
+            className="ribbon-btn"
+            title="New Note"
+            onClick={() => snapshot && handleCreateNote('')}
+          >
+            <FilePlus size={17} />
+          </button>
+          <button
+            className="ribbon-btn"
+            title="New Voice Dictation Note"
+            onClick={() => snapshot && void handleCreateVoiceNote()}
+          >
+            <Mic size={17} />
+          </button>
+          <button
+            className="ribbon-btn"
+            title="New Moodboard Canvas"
+            onClick={() => snapshot && handleCreateCanvas('')}
+          >
+            <LayoutGrid size={17} />
+          </button>
+          <button
+            className="ribbon-btn"
+            title="New Kanban Board"
+            onClick={() => snapshot && handleCreateKanban('')}
+          >
+            <KanbanSquare size={17} />
+          </button>
+
+          {/* Left Overlay Sync Controls (SSS) */}
+          <div
+            style={{
+              width: 24,
+              height: 1,
+              background: 'var(--border-subtle)',
+              margin: '4px 0',
+            }}
+          />
+          <button
+            className={`sss-ribbon-btn ${
+              syncState.mode === 'hosting'
+                ? 'hosting'
+                : syncState.mode === 'connected'
+                  ? 'connected'
+                  : syncState.mode === 'connecting' || syncState.mode === 'reconnecting'
+                    ? 'connecting'
+                    : syncState.mode === 'offline'
+                      ? 'offline'
+                      : syncState.mode === 'error'
+                        ? 'error'
+                        : ''
+            }`}
+            title={
+              syncState.mode === 'hosting'
+                ? `Sync Hosting (${syncState.peers.length} members) — Click for links & controls`
+                : syncState.mode === 'connected'
+                  ? `Connected to ${syncState.vaultOwnerName}'s Sync Session`
+                  : syncState.isMasterOfVault
+                    ? 'Start Sync Session (SSS)'
+                    : syncState.needsOwnershipClaim
+                      ? 'Sync Setup (Claim Vault Ownership)'
+                      : 'Shared Vault Sync Info (SSS restricted to Master)'
+            }
+            onClick={() => void handleClickSSS()}
+          >
+            SSS
+          </button>
+          <button
+            className="ribbon-btn"
+            title="Join Shared Vault via Invite Link..."
+            onClick={() => {
+              setPendingSyncLinkUrl(null);
+              setShowJoinSyncModal(true);
+            }}
+          >
+            <Link2 size={16} />
+          </button>
+
+          <div style={{ flex: 1 }} />
+          <button
+            className="ribbon-btn"
+            title={
+              appConfig.userProfile
+                ? `Profile: ${appConfig.userProfile.displayName}`
+                : 'Set Up User Profile'
+            }
+            onClick={() => {
+              setProfilePromptReason(undefined);
+              setShowProfileModal(true);
+            }}
+          >
+            {appConfig.userProfile ? (
+              <span
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: '50%',
+                  background: appConfig.userProfile.avatarColor,
+                  color: '#fff',
+                  fontSize: 9.5,
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {appConfig.userProfile.initials}
+              </span>
+            ) : (
+              <UserCheck size={17} />
+            )}
+          </button>
+          <button
+            className="ribbon-btn"
+            title="Settings & Themes (Ctrl+,)"
+            onClick={() => setShowSettings(true)}
+          >
+            <Settings size={17} />
+          </button>
+          <button
+            className="ribbon-btn"
+            title="Switch / Open Vault"
+            onClick={() => setShowVaultPicker(true)}
+          >
+            <FolderOpen size={17} />
+          </button>
+        </div>
+
+        {/* Left Sidebar */}
+        {leftOpen && snapshot && (
+          <>
+            <aside className="sidebar" style={{ width: leftWidth }}>
+              <div className="sidebar-tabs">
+                <button
+                  className={`sidebar-tab ${leftTab === 'files' ? 'active' : ''}`}
+                  onClick={() => setLeftTab('files')}
+                  title="File Explorer"
+                >
+                  <FolderTree size={14} />
+                </button>
+                <button
+                  className={`sidebar-tab ${leftTab === 'search' ? 'active' : ''}`}
+                  onClick={() => setLeftTab('search')}
+                  title="Search Vault"
+                >
+                  <Search size={14} />
+                </button>
+                <button
+                  className={`sidebar-tab ${leftTab === 'tags' ? 'active' : ''}`}
+                  onClick={() => setLeftTab('tags')}
+                  title="Tags"
+                >
+                  <Hash size={14} />
+                </button>
+                <button
+                  className={`sidebar-tab ${leftTab === 'starred' ? 'active' : ''}`}
+                  onClick={() => setLeftTab('starred')}
+                  title="Starred Notes"
+                >
+                  <Star size={14} />
+                </button>
+              </div>
+
+              {leftTab === 'files' && (
+                <FileExplorer
+                  tree={snapshot.tree}
+                  activePath={activeFilePath}
+                  sortMode={sortMode}
+                  onSortChange={setSortMode}
+                  onOpenFile={(p) => void openFileTab(p)}
+                  onCreateNote={(dir) => void handleCreateNote(dir)}
+                  onCreateFolder={(dir) => void handleCreateFolder(dir)}
+                  onCreateCanvas={(dir) => void handleCreateCanvas(dir)}
+                  onCreateKanban={(dir) => void handleCreateKanban(dir)}
+                  onRenameRequest={(entry) => setRenameTarget(entry)}
+                  onMoveEntry={(oldP, dir) => void handleMoveEntry(oldP, dir)}
+                  onDeleteEntry={(entry) => void handleDeleteEntry(entry)}
+                  onRevealEntry={(entry) => void window.osmium.revealInExplorer(entry.path)}
+                />
+              )}
+
+              {leftTab === 'search' && (
+                <SearchPanel
+                  query={searchQuery}
+                  entries={snapshot.entries}
+                  allTags={snapshot.allTags}
+                  notes={snapshot.notes}
+                  onQueryChange={setSearchQuery}
+                  onOpenNote={(p) => void openFileTab(p)}
+                />
+              )}
+
+              {leftTab === 'tags' && (
+                <TagsPanel
+                  tags={snapshot.allTags}
+                  onSelectTag={(tag) => {
+                    setLeftTab('search');
+                    setSearchQuery(`tag:#${tag}`);
+                  }}
+                />
+              )}
+
+              {leftTab === 'starred' && (
+                <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color: 'var(--text-muted)',
+                      padding: '4px 6px 8px',
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    Starred ({snapshot.config.starredPaths.length})
+                  </div>
+                  {snapshot.config.starredPaths.length === 0 ? (
+                    <div style={{ padding: 12, color: 'var(--text-muted)', fontSize: 12.5 }}>
+                      Click the star icon on any note to bookmark it here.
+                    </div>
+                  ) : (
+                    snapshot.config.starredPaths.map((p) => (
+                      <button
+                        key={p}
+                        className="tree-row"
+                        style={{ margin: 0, width: '100%' }}
+                        onClick={() => void openFileTab(p)}
+                      >
+                        <Star
+                          size={13}
+                          color="var(--accent-amber)"
+                          fill="var(--accent-amber)"
+                        />
+                        <span>{stripMdExtension(getPosixBasename(p))}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+              {/* Left Overlay Start Sync Session (SSS) Bar */}
+              <div
+                style={{
+                  borderTop: '1px solid var(--border-subtle)',
+                  padding: '8px 10px',
+                  background: 'var(--bg-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 6,
+                }}
+              >
+                <button
+                  className={`low-btn ${syncIsLive ? 'primary' : ''}`}
+                  style={{ flex: 1, fontSize: 11.5, padding: '5px 8px' }}
+                  onClick={() => void handleClickSSS()}
+                >
+                  <span
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      background: syncIsLive
+                        ? 'var(--accent-sage)'
+                        : syncState.mode === 'connecting' || syncState.mode === 'reconnecting'
+                          ? 'var(--accent-amber)'
+                          : syncState.mode === 'offline' || syncState.mode === 'error'
+                            ? 'var(--accent-rose)'
+                            : syncState.isMasterOfVault
+                              ? 'var(--accent-teal)'
+                              : 'var(--text-muted)',
+                    }}
+                  />
+                  <span>
+                    {syncState.mode === 'hosting'
+                      ? `Sync Live (${syncState.peers.length})`
+                      : syncState.mode === 'connected'
+                        ? `Synced (${syncState.peers.length})`
+                        : syncState.mode === 'connecting'
+                          ? 'Connecting Sync...'
+                          : syncState.mode === 'offline'
+                            ? 'Sync Offline / Ended'
+                            : syncState.mode === 'error'
+                              ? 'Sync Error'
+                              : syncState.isMasterOfVault
+                                ? 'Start Sync Session (SSS)'
+                                : syncState.needsOwnershipClaim
+                                  ? 'Setup Vault Sync'
+                                  : 'Shared Vault Sync'}
+                  </span>
+                </button>
+              </div>
+            </aside>
+            <div className="resize-handle" onMouseDown={(e) => startResize('left', e)} />
+          </>
+        )}
+
+        {/* Center Workspace (up to 3 vertical split columns) */}
+        <main
+          className="center-pane"
+          style={{ flexDirection: 'row', minWidth: 0, minHeight: 0 }}
+        >
+          {!snapshot ? (
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--text-muted)',
+              }}
+            >
+              Open or create a local vault to begin.
+            </div>
+          ) : (
+            columns.map((col, colIdx) => {
+              const colTab = col.tabs.find((t) => t.id === col.activeTabId) ?? null;
+              const colFilePath = colTab?.kind === 'file' ? colTab.path ?? null : null;
+              const colEntry = colFilePath
+                ? snapshot.entries.find((e) => e.path === colFilePath)
+                : undefined;
+              const colParsedNote = colFilePath ? snapshot.notes[colFilePath] : undefined;
+              const isFocusedCol = col.id === activeColumnId;
+
+              return (
+                <div
+                  key={col.id}
+                  onMouseDown={() => setActiveColumnId(col.id)}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    minHeight: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    borderLeft: colIdx > 0 ? '1px solid var(--border-subtle)' : 'none',
+                    outline:
+                      columns.length > 1 && isFocusedCol
+                        ? '1px solid color-mix(in srgb, var(--accent-teal) 28%, transparent)'
+                        : 'none',
+                  }}
+                >
+                  {/* Column Tab Bar */}
+                  <div className="tab-bar">
+                    {col.tabs.map((tab) => {
+                      const isActive = tab.id === col.activeTabId;
+                      return (
+                        <div
+                          key={tab.id}
+                          className={`tab-item ${isActive ? 'active' : ''}`}
+                          onClick={() => {
+                            setActiveColumnId(col.id);
+                            setColumns((prev) =>
+                              prev.map((c) =>
+                                c.id === col.id ? { ...c, activeTabId: tab.id } : c
+                              )
+                            );
+                          }}
+                        >
+                          {tab.kind === 'graph' ? (
+                            <GitFork size={13} color="var(--accent-teal)" />
+                          ) : tab.path?.endsWith('.kanban') ? (
+                            <KanbanSquare size={13} color="var(--accent-plum)" />
+                          ) : tab.path?.endsWith('.canvas') ? (
+                            <LayoutGrid size={13} color="var(--accent-amber)" />
+                          ) : (
+                            <FileText size={13} color="var(--accent-blue)" />
+                          )}
+                          <span className="tab-title">{tab.title}</span>
+                          <span
+                            className="tab-close"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              closeTab(col.id, tab.id);
+                            }}
+                          >
+                            <X size={12} />
+                          </span>
+                        </div>
+                      );
+                    })}
+                    <div style={{ flex: 1 }} />
+                    {columns.length < 3 && (
+                      <button
+                        className="icon-btn"
+                        title="Add Vertical Column (max 3)"
+                        onClick={addWorkspaceColumn}
+                      >
+                        <Columns2 size={13} />
+                      </button>
+                    )}
+                    {columns.length > 1 && (
+                      <button
+                        className="icon-btn"
+                        title="Close Column"
+                        onClick={() => removeWorkspaceColumn(col.id)}
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Column Active Content */}
+                  {!colTab ? (
+                    <div
+                      style={{
+                        flex: 1,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 14,
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: 16,
+                          fontWeight: 500,
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        {snapshot.vaultName}
+                      </div>
+                      <div style={{ display: 'flex', gap: 10 }}>
+                        <button
+                          className="low-btn primary"
+                          onClick={() => void handleCreateNote('')}
+                        >
+                          <FilePlus size={14} /> New Note
+                        </button>
+                        <button
+                          className="low-btn"
+                          onClick={() => setShowQuickSwitcher(true)}
+                        >
+                          <Search size={14} /> Quick Switcher (Ctrl+O)
+                        </button>
+                        <button className="low-btn" onClick={openGlobalGraphTab}>
+                          <GitFork size={14} /> Graph View
+                        </button>
+                      </div>
+                    </div>
+                  ) : colTab.kind === 'graph' ? (
+                    <GraphView
+                      settings={snapshot.config.graph}
+                      activeNotePath={activeFilePath}
+                      entries={snapshot.entries}
+                      allTags={snapshot.allTags}
+                      notes={snapshot.notes}
+                      themeColors={resolvedTheme.colors}
+                      hoverPreviewEnabled={graphNodeHoverPreview}
+                      refreshToken={refreshToken}
+                      onUpdateSettings={(next) => void handleUpdateGraphSettings(next)}
+                      onSelectNode={(node) => void handleSelectGraphNode(node)}
+                    />
+                  ) : colTab.path && colTab.path.toLowerCase().endsWith('.kanban') ? (
+                    <KanbanBoard
+                      boardPath={colTab.path}
+                      rawContent={fileContents[colTab.path] ?? '{}'}
+                      entries={snapshot.entries}
+                      localProfile={appConfig.userProfile ?? null}
+                      onSaveBoard={(json) => handleContentChange(colTab.path!, json)}
+                      onCreateNoteForCard={async (initialTitle) => {
+                        const dir = getPosixDirname(colTab.path!);
+                        const rel = dir ? `${dir}/${initialTitle}.md` : `${initialTitle}.md`;
+                        const res = await window.osmium.createNote(rel, `# ${initialTitle}\n\n`);
+                        setSnapshot(res.snapshot);
+                        setRefreshToken((n) => n + 1);
+                        return res.path;
+                      }}
+                      onRenameVaultFile={async (oldPath, newPath) => {
+                        await handleRenameEntry(oldPath, newPath, true);
+                        return newPath;
+                      }}
+                      onOpenFile={(p) => void openFileTab(p, undefined, col.id)}
+                    />
+                  ) : colTab.path && colTab.path.toLowerCase().endsWith('.canvas') ? (
+                    <MoodboardCanvas
+                      canvasPath={colTab.path}
+                      rawContent={fileContents[colTab.path] ?? '{}'}
+                      entries={snapshot.entries}
+                      notes={snapshot.notes}
+                      onSaveCanvas={(json) => handleContentChange(colTab.path!, json)}
+                      onImportImage={async (absPath) => {
+                        const res = await window.osmium.importExternalFile(absPath, 'Assets');
+                        setSnapshot(res.snapshot);
+                        return res.path;
+                      }}
+                      onOpenNote={(p) => void openFileTab(p, undefined, col.id)}
+                    />
+                  ) : colTab.path && colEntry?.kind === 'attachment' ? (
+                    <AttachmentViewer
+                      entry={colEntry}
+                      onReveal={(p) => void window.osmium.revealInExplorer(p)}
+                    />
+                  ) : colTab.path ? (
+                    <NoteWorkspace
+                      notePath={colTab.path}
+                      content={fileContents[colTab.path] ?? ''}
+                      parsedNote={colParsedNote}
+                      entries={snapshot.entries}
+                      notes={snapshot.notes}
+                      allTags={snapshot.allTags}
+                      viewMode={viewMode}
+                      themeMode={resolvedTheme.mode}
+                      editorZoom={editorZoom}
+                      isStarred={snapshot.config.starredPaths.includes(colTab.path)}
+                      scrollToLine={isFocusedCol ? scrollToLine : null}
+                      autoStartDictation={pendingDictatePath === colTab.path}
+                      syncActive={syncIsLive}
+                      localProfile={appConfig.userProfile ?? null}
+                      isMasterOfVault={syncState.isMasterOfVault}
+                      activeLocks={syncState.locksByNote[colTab.path] ?? []}
+                      onLockSelection={(from, to) => {
+                        void window.osmium
+                          .lockSelection(colTab.path!, from, to)
+                          .then(() => showToast('Selection locked for this session'))
+                          .catch((err) =>
+                            showToast(err instanceof Error ? err.message : 'Lock failed')
+                          );
+                      }}
+                      onUnlockSelection={(lockId) => {
+                        void window.osmium
+                          .unlockSelection(colTab.path!, lockId)
+                          .then(() => showToast('Selection unlocked'))
+                          .catch((err) =>
+                            showToast(err instanceof Error ? err.message : 'Unlock failed')
+                          );
+                      }}
+                      onLockedEditBlocked={(lock) =>
+                        showToast(`Selection locked by ${lock.ownerName}`)
+                      }
+                      onSyncError={(msg) => showToast(msg)}
+                      onOpenHistory={(p) => setHistoryNotePath(p)}
+                      onDictationStarted={() => setPendingDictatePath(null)}
+                      onViewModeChange={setViewMode}
+                      onZoomChange={(z) => void handleUpdateZoom(z)}
+                      onToggleStar={(p) => void handleToggleStar(p)}
+                      onRenameTitle={(oldP, newTitle) =>
+                        void handleRenameTitleInline(oldP, newTitle)
+                      }
+                      onChangeContent={(next) => handleContentChange(colTab.path!, next)}
+                      onNavigateLink={(t, h) => void handleNavigateLink(t, h)}
+                      onOpenLocalGraph={() => setRightOpen(true)}
+                      onTagClick={(tag) => {
+                        setLeftOpen(true);
+                        setLeftTab('search');
+                        setSearchQuery(`tag:#${tag}`);
+                      }}
+                    />
+                  ) : null}
+                </div>
+              );
+            })
+          )}
+        </main>
+
+        {/* Right Inspector */}
+        {rightOpen && snapshot && (
+          <>
+            <div className="resize-handle" onMouseDown={(e) => startResize('right', e)} />
+            <aside className="right-sidebar" style={{ width: rightWidth }}>
+              <RightInspector
+                activeNotePath={activeFilePath}
+                activeNote={activeParsedNote}
+                entries={snapshot.entries}
+                allTags={snapshot.allTags}
+                notes={snapshot.notes}
+                themeColors={resolvedTheme.colors}
+                hoverPreviewEnabled={graphNodeHoverPreview}
+                backlinks={
+                  activeFilePath ? snapshot.backlinksByTarget[activeFilePath] ?? [] : []
+                }
+                outgoingLinks={
+                  activeFilePath ? snapshot.resolvedLinksBySource[activeFilePath] ?? [] : []
+                }
+                graphSettings={snapshot.config.graph}
+                refreshToken={refreshToken}
+                onUpdateGraphSettings={(next) => void handleUpdateGraphSettings(next)}
+                onOpenNote={(p, line) => void openFileTab(p, line)}
+                onNavigateLink={(t, h) => void handleNavigateLink(t, h)}
+                onLinkUnlinkedMention={(u) => void handleLinkUnlinkedMention(u)}
+                onSelectGraphNode={(node) => void handleSelectGraphNode(node)}
+                onOpenFullGraph={openGlobalGraphTab}
+              />
+            </aside>
+          </>
+        )}
+      </div>
+
+      {/* Modals */}
+      {showQuickSwitcher && snapshot && (
+        <QuickSwitcherModal
+          entries={snapshot.entries}
+          onClose={() => setShowQuickSwitcher(false)}
+          onOpenEntry={(p) => void openFileTab(p)}
+          onCreateNote={(title) => void handleCreateNote('', title)}
+        />
+      )}
+
+      {renameTarget && (
+        <RenameModal
+          entry={renameTarget}
+          onClose={() => setRenameTarget(null)}
+          onConfirm={(newPath, updateLinks) =>
+            void handleRenameEntry(renameTarget.path, newPath, updateLinks)
+          }
+        />
+      )}
+
+      {showSettings && (
+        <SettingsModal
+          themeSettings={themeSettings}
+          editorZoom={editorZoom}
+          graphNodeHoverPreview={graphNodeHoverPreview}
+          updateFeedUrl={updateFeedUrl}
+          updaterStatus={updaterStatus}
+          onUpdateTheme={(next) => void handleUpdateTheme(next)}
+          onUpdateZoom={(z) => void handleUpdateZoom(z)}
+          onUpdateHoverPreview={(enabled) => void handleUpdateHoverPreview(enabled)}
+          onUpdateFeedUrl={(url) => void handleUpdateFeedUrl(url)}
+          onPickUpdateFolder={() => void handlePickUpdateFolder()}
+          onCheckForUpdates={() => void window.osmium.checkForUpdates()}
+          onInstallUpdate={() => void window.osmium.installUpdateNow()}
+          onShowReleaseNotes={() => {
+            setShowSettings(false);
+            setShowWhatsNew(true);
+          }}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {showWhatsNew && (
+        <WhatsNewModal
+          release={getReleaseNoteForVersion(updaterStatus.currentVersion)}
+          onClose={() => void handleCloseWhatsNew()}
+        />
+      )}
+
+      {showVaultPicker && (
+        <VaultPickerModal
+          appConfig={appConfig}
+          canClose={Boolean(snapshot)}
+          onClose={() => setShowVaultPicker(false)}
+          onOpenExisting={() => void handleOpenExistingVault()}
+          onCreateVault={(withSample) => void handleCreateVault(withSample)}
+          onJoinSync={() => {
+            setShowVaultPicker(false);
+            setPendingSyncLinkUrl(null);
+            setShowJoinSyncModal(true);
+          }}
+          onOpenRecent={(p) => void handleOpenRecentVault(p)}
+        />
+      )}
+
+      {showProfileModal && (
+        <ProfileModal
+          existingProfile={appConfig.userProfile ?? null}
+          requiredMessage={profilePromptReason}
+          onSave={handleSaveUserProfile}
+          onClose={() => {
+            setShowProfileModal(false);
+            setProfilePromptReason(undefined);
+          }}
+        />
+      )}
+
+      {showSyncModal && (
+        <SyncSessionModal
+          syncState={syncState}
+          userProfile={appConfig.userProfile ?? null}
+          onClose={() => setShowSyncModal(false)}
+          onOpenProfileModal={() => {
+            setProfilePromptReason(undefined);
+            setShowProfileModal(true);
+          }}
+          onOpenJoinModal={() => {
+            setShowSyncModal(false);
+            setPendingSyncLinkUrl(null);
+            setShowJoinSyncModal(true);
+          }}
+          onClaimOwnership={handleClaimOwnership}
+          onForkAsOwner={handleForkAsOwner}
+          onStartSession={async (enableTunnel) => {
+            await window.osmium.startSyncSession({ enableTunnel });
+            showToast('Sync Session started (SSS)');
+          }}
+          onStopSession={async () => {
+            await window.osmium.stopSyncSession();
+            showToast('Sync Session stopped');
+          }}
+          onDisconnect={async () => {
+            await window.osmium.disconnectSyncSession();
+            showToast('Disconnected from Sync Session');
+          }}
+          onEnableTunnel={async () => {
+            await window.osmium.enableSyncTunnel();
+          }}
+          onDisableTunnel={async () => {
+            await window.osmium.disableSyncTunnel();
+          }}
+          onUpdateSyncPrefs={async (prefs: SyncPreferences) => {
+            const snap = await window.osmium.updateSyncPreferences(prefs);
+            setSnapshot(snap);
+          }}
+          onUnlockSelection={async (notePath, lockId) => {
+            await window.osmium.unlockSelection(notePath, lockId);
+            showToast('Selection unlocked');
+          }}
+          onShowToast={showToast}
+        />
+      )}
+
+      {showJoinSyncModal && (
+        <JoinSyncModal
+          initialLink={pendingSyncLinkUrl}
+          userProfile={appConfig.userProfile ?? null}
+          onSaveProfile={handleSaveUserProfile}
+          onCheckForUpdates={() => {
+            setShowJoinSyncModal(false);
+            setShowSettings(true);
+            void window.osmium.checkForUpdates();
+          }}
+          onClose={() => {
+            setShowJoinSyncModal(false);
+            setPendingSyncLinkUrl(null);
+          }}
+          onConnected={async (snap) => {
+            await applyVaultOpened(snap);
+          }}
+          onShowToast={showToast}
+        />
+      )}
+
+      {historyNotePath && (
+        <NoteHistoryModal
+          notePath={historyNotePath}
+          onClose={() => setHistoryNotePath(null)}
+          onRestored={(nextContent) => {
+            setFileContents((prev) => ({ ...prev, [historyNotePath]: nextContent }));
+            showToast('Note restored from version history');
+          }}
+        />
+      )}
+    </div>
+  );
+};

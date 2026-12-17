@@ -1,0 +1,338 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { CanvasDocument } from '../../shared/types';
+
+const CREST_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" width="320" height="220">
+  <rect width="320" height="220" rx="12" fill="#1B1E24" stroke="#2E3440" stroke-width="2"/>
+  <circle cx="160" cy="96" r="56" fill="none" stroke="#5E9EA0" stroke-width="2" stroke-dasharray="6 4"/>
+  <polygon points="160,44 196,112 160,148 124,112" fill="#232730" stroke="#C49A6C" stroke-width="2"/>
+  <circle cx="160" cy="96" r="14" fill="#5E9EA0" fill-opacity="0.35" stroke="#C8CDD6" stroke-width="1.5"/>
+  <text x="160" y="185" text-anchor="middle" fill="#8B92A0" font-family="Georgia, serif" font-size="14" letter-spacing="2">AETHELGARD ARCHIVE</text>
+</svg>
+`;
+
+const MAP_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 260" width="420" height="260">
+  <rect width="420" height="260" rx="10" fill="#181A1F" stroke="#2E3440" stroke-width="2"/>
+  <path d="M40 200 Q110 130 185 155 T340 85" fill="none" stroke="#5E9EA0" stroke-width="2.5" stroke-dasharray="5 4"/>
+  <path d="M90 60 Q175 110 245 95 T375 180" fill="none" stroke="#6B8CAE" stroke-width="1.8"/>
+  <circle cx="105" cy="145" r="7" fill="#7A9E7E"/>
+  <text x="118" y="149" fill="#C8CDD6" font-family="sans-serif" font-size="12">Ashen Bastion</text>
+  <circle cx="245" cy="110" r="7" fill="#C49A6C"/>
+  <text x="258" y="114" fill="#C8CDD6" font-family="sans-serif" font-size="12">Virelia Spire</text>
+  <circle cx="325" cy="175" r="6" fill="#967BB6"/>
+  <text x="255" y="198" fill="#8B92A0" font-family="sans-serif" font-size="11">Rift of Cinders</text>
+  <text x="20" y="28" fill="#8B92A0" font-family="monospace" font-size="11">SECTOR CHART // NORTHERN REACH</text>
+</svg>
+`;
+
+const SAMPLE_NOTES: Record<string, string> = {
+  '00 - Overview/Aethelgard Index.md': `---
+type: overview
+region: Northern Reach
+status: active
+tags:
+  - lore/chronicle
+  - world/hub
+---
+# Aethelgard Archive
+
+Welcome to the **Aethelgard Archive**, a local-first world-building vault.
+
+This chronicle tracks the fragile truce following the [[Glass Eclipse]] across the [[Northern Reach]].
+
+## Key Pillars
+- **Factions:** [[Iron Lantern Guild]] and the [[Order of Vellum]]
+- **Major Figures:** [[Lyra Vance]], [[Archivist Corvus]]
+- **Strongholds:** [[Ashen Bastion]], [[Virelia Spire]]
+- **Rumored Places:** [[Sunken Citadel]] *(unresolved — click to create!)*
+
+![[Aethelgard-Crest.svg]]
+
+> [!note] Explorer Tip
+> Open the **Graph View** or **Northern Reach Moodboard** to inspect relationships across characters, locations, and factions.
+`,
+
+  '01 - Characters/Lyra Vance.md': `---
+type: character
+faction: Iron Lantern Guild
+region: Ashen Bastion
+status: alive
+aliases:
+  - Lantern Warden
+  - Lady Vance
+tags:
+  - character
+  - world/faction/lantern
+---
+# Lyra Vance
+
+Former cartographer turned commander of the [[Iron Lantern Guild]] stationed at [[Ashen Bastion]].
+
+## Background
+During the [[Glass Eclipse]], Lyra recovered an intact shard of [[Aether Quartz]] from the [[Rift of Cinders]]. She maintains an uneasy correspondence with [[Archivist Corvus]] at [[Virelia Spire]].
+
+## Relationships
+- Reports to the council of [[Iron Lantern Guild#Command Structure]]
+- Investigates sightings near the [[Sunken Citadel]]
+
+#character/protagonist #lore/eclipse
+`,
+
+  '01 - Characters/Archivist Corvus.md': `---
+type: character
+faction: Order of Vellum
+region: Virelia Spire
+status: alive
+aliases:
+  - Keeper Corvus
+tags:
+  - character
+  - world/faction/vellum
+---
+# Archivist Corvus
+
+Senior cataloger of forbidden celestial charts inside [[Virelia Spire]].
+
+Corvus suspects the [[Glass Eclipse]] was not a natural alignment, and quietly shares encrypted folios with [[Lyra Vance|Lantern Warden]].
+
+## Obsessions
+- Mapping the resonance lines of [[Aether Quartz]]
+- Tracing survivors from the [[Sunken Citadel]]
+
+#character/scholar
+`,
+
+  '02 - Factions/Iron Lantern Guild.md': `---
+type: faction
+region: Ashen Bastion
+status: active
+tags:
+  - faction
+  - world/faction/lantern
+---
+# Iron Lantern Guild
+
+A chartered expeditionary order guarding the frontier passes of the [[Northern Reach]].
+
+## Command Structure
+1. **Warden-Commander:** [[Lyra Vance]]
+2. **Quartermaster:** Oversees [[Aether Quartz]] lantern reserves.
+
+## Rivalries
+Frequently clashes with the [[Order of Vellum]] over excavation rights near the [[Rift of Cinders]].
+`,
+
+  '02 - Factions/Order of Vellum.md': `---
+type: faction
+region: Virelia Spire
+status: active
+tags:
+  - faction
+  - world/faction/vellum
+---
+# Order of Vellum
+
+Monastic historians preserving pre-eclipse manuscripts in [[Virelia Spire]]. Led in the field by [[Archivist Corvus]].
+
+They seek to seal [[Aether Quartz]] veins rather than burn them as fuel, putting them at odds with the [[Iron Lantern Guild]].
+`,
+
+  '03 - Locations/Northern Reach.md': `---
+type: region
+status: active
+tags:
+  - location
+  - world/geography
+---
+# Northern Reach
+
+Cold highland marches stretching between [[Ashen Bastion]] and [[Virelia Spire]], scarred by the [[Rift of Cinders]].
+
+![[Northern-Reach-Chart.svg]]
+`,
+
+  '03 - Locations/Ashen Bastion.md': `---
+type: location
+region: Northern Reach
+status: fortified
+tags:
+  - location
+  - world/settlement
+---
+# Ashen Bastion
+
+Basalt fortress anchoring the western ridge of the [[Northern Reach]]. Serves as headquarters for the [[Iron Lantern Guild]] and [[Lyra Vance]].
+
+Notice how Lyra Vance or Order of Vellum might also appear as plain text in field logs—check the **Unlinked Mentions** panel on notes to link them in one click.
+`,
+
+  '03 - Locations/Virelia Spire.md': `---
+type: location
+region: Northern Reach
+status: active
+tags:
+  - location
+  - world/settlement
+---
+# Virelia Spire
+
+An obsidian library-tower overlooking the eastern cliffs of the [[Northern Reach]], home to the [[Order of Vellum]] and [[Archivist Corvus]].
+`,
+
+  '03 - Locations/Rift of Cinders.md': `---
+type: location
+region: Northern Reach
+status: hazardous
+tags:
+  - location
+  - lore/anomaly
+---
+# Rift of Cinders
+
+A fractured canyon formed during the [[Glass Eclipse]] where raw [[Aether Quartz]] crystals still hum beneath volcanic ash.
+`,
+
+  '04 - Lore & Magic/Glass Eclipse.md': `---
+type: event
+era: Third Cycle
+tags:
+  - lore
+  - lore/eclipse
+---
+# Glass Eclipse
+
+The cataclysmic twilight that shattered the northern observatory and split open the [[Rift of Cinders]].
+
+Both [[Lyra Vance]] and [[Archivist Corvus]] believe the eclipse left echoes inside [[Aether Quartz]] deposits.
+`,
+
+  '04 - Lore & Magic/Aether Quartz.md': `---
+type: artifact
+tags:
+  - lore
+  - magic/mineral
+---
+# Aether Quartz
+
+Translucent slate-blue mineral mined around the [[Rift of Cinders]]. Used by the [[Iron Lantern Guild]] to ward off mist, and studied by the [[Order of Vellum]].
+`,
+
+  '04 - Lore & Magic/Field Journal Draft.md': `---
+type: note
+status: draft
+tags:
+  - lore/fragment
+---
+# Field Journal Draft
+
+Unconnected scratchpad note (orphan in the graph until linked!).
+
+Mentions Keeper Corvus and Ashen Bastion in plain prose so you can test **Unlinked Mentions** detection.
+`,
+};
+
+const SAMPLE_CANVAS: CanvasDocument = {
+  nodes: [
+    {
+      id: 'node-crest',
+      type: 'image',
+      x: 40,
+      y: 40,
+      width: 280,
+      height: 210,
+      file: 'Assets/Aethelgard-Crest.svg',
+      color: 'teal',
+    },
+    {
+      id: 'node-lyra',
+      type: 'file',
+      x: 380,
+      y: 40,
+      width: 280,
+      height: 170,
+      file: '01 - Characters/Lyra Vance.md',
+      color: 'teal',
+    },
+    {
+      id: 'node-corvus',
+      type: 'file',
+      x: 380,
+      y: 260,
+      width: 280,
+      height: 170,
+      file: '01 - Characters/Archivist Corvus.md',
+      color: 'plum',
+    },
+    {
+      id: 'node-theme',
+      type: 'text',
+      x: 40,
+      y: 290,
+      width: 280,
+      height: 140,
+      color: 'amber',
+      text: '## Visual Tone\n- Muted basalt & fog\n- Pale teal lantern glow\n- Aged vellum ink & charcoal',
+    },
+    {
+      id: 'node-map',
+      type: 'image',
+      x: 720,
+      y: 90,
+      width: 340,
+      height: 230,
+      file: 'Assets/Northern-Reach-Chart.svg',
+      color: 'blue',
+    },
+  ],
+  edges: [
+    {
+      id: 'edge-1',
+      fromNode: 'node-lyra',
+      fromSide: 'bottom',
+      toNode: 'node-corvus',
+      toSide: 'top',
+      fromEnd: 'none',
+      toEnd: 'arrow',
+      label: 'encrypted letters',
+      color: 'teal',
+    },
+    {
+      id: 'edge-2',
+      fromNode: 'node-lyra',
+      fromSide: 'right',
+      toNode: 'node-map',
+      toSide: 'left',
+      fromEnd: 'none',
+      toEnd: 'arrow',
+      label: 'patrol route',
+      color: 'blue',
+    },
+  ],
+  viewport: { x: 40, y: 40, zoom: 0.9 },
+};
+
+export async function createSampleWorldbuildingVault(targetDir: string): Promise<void> {
+  await fs.mkdir(targetDir, { recursive: true });
+  await fs.mkdir(path.join(targetDir, 'Assets'), { recursive: true });
+  await fs.mkdir(path.join(targetDir, '05 - Moodboards'), { recursive: true });
+
+  await fs.writeFile(path.join(targetDir, 'Assets', 'Aethelgard-Crest.svg'), CREST_SVG, 'utf-8');
+  await fs.writeFile(
+    path.join(targetDir, 'Assets', 'Northern-Reach-Chart.svg'),
+    MAP_SVG,
+    'utf-8'
+  );
+
+  for (const [relPath, content] of Object.entries(SAMPLE_NOTES)) {
+    const abs = path.join(targetDir, ...relPath.split('/'));
+    await fs.mkdir(path.dirname(abs), { recursive: true });
+    await fs.writeFile(abs, content, 'utf-8');
+  }
+
+  const canvasAbs = path.join(
+    targetDir,
+    '05 - Moodboards',
+    'Northern Reach Moodboard.canvas'
+  );
+  await fs.writeFile(canvasAbs, JSON.stringify(SAMPLE_CANVAS, null, 2), 'utf-8');
+}

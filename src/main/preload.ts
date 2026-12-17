@@ -1,0 +1,165 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { OsmiumAPI } from '../shared/ipc';
+
+const api: OsmiumAPI = {
+  getAppConfig: () => ipcRenderer.invoke('osmium:getAppConfig'),
+  saveAppConfig: (partial) => ipcRenderer.invoke('osmium:saveAppConfig', partial),
+  checkForUpdates: () => ipcRenderer.invoke('osmium:checkForUpdates'),
+  installUpdateNow: () => ipcRenderer.invoke('osmium:installUpdateNow'),
+  onUpdaterStatus: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, status: any) => callback(status);
+    ipcRenderer.on('osmium:updaterStatus', handler);
+    return () => {
+      ipcRenderer.removeListener('osmium:updaterStatus', handler);
+    };
+  },
+  startDictation: () => ipcRenderer.invoke('osmium:startDictation'),
+  transcribeAudio: (pcm16k) => ipcRenderer.invoke('osmium:transcribeAudio', pcm16k),
+  stopDictation: () => ipcRenderer.invoke('osmium:stopDictation'),
+  onDictationEvent: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, ev: any) => callback(ev);
+    ipcRenderer.on('osmium:dictationEvent', handler);
+    return () => {
+      ipcRenderer.removeListener('osmium:dictationEvent', handler);
+    };
+  },
+  pickVaultFolder: () => ipcRenderer.invoke('osmium:pickVaultFolder'),
+  pickUpdateFolder: () => ipcRenderer.invoke('osmium:pickUpdateFolder'),
+  pickImageFiles: () => ipcRenderer.invoke('osmium:pickImageFiles'),
+  openVault: (vaultPath) => ipcRenderer.invoke('osmium:openVault', vaultPath),
+  createVault: (vaultPath, withSample) =>
+    ipcRenderer.invoke('osmium:createVault', vaultPath, withSample),
+  saveVaultConfig: (config) => ipcRenderer.invoke('osmium:saveVaultConfig', config),
+  readFile: (relativePath) => ipcRenderer.invoke('osmium:readFile', relativePath),
+  writeFile: (relativePath, content) =>
+    ipcRenderer.invoke('osmium:writeFile', relativePath, content),
+  createNote: (relativePath, content) =>
+    ipcRenderer.invoke('osmium:createNote', relativePath, content),
+  createFolder: (relativePath) => ipcRenderer.invoke('osmium:createFolder', relativePath),
+  createCanvas: (relativePath) => ipcRenderer.invoke('osmium:createCanvas', relativePath),
+  createKanban: (relativePath) => ipcRenderer.invoke('osmium:createKanban', relativePath),
+  renameEntry: (oldPath, newPath, updateLinks) =>
+    ipcRenderer.invoke('osmium:renameEntry', oldPath, newPath, updateLinks),
+  moveEntry: (oldPath, targetFolder, updateLinks) =>
+    ipcRenderer.invoke('osmium:moveEntry', oldPath, targetFolder, updateLinks),
+  deleteEntry: (relativePath) => ipcRenderer.invoke('osmium:deleteEntry', relativePath),
+  importExternalFile: (sourceAbsPath, targetFolder) =>
+    ipcRenderer.invoke('osmium:importExternalFile', sourceAbsPath, targetFolder),
+  revealInExplorer: (relativePath) => ipcRenderer.invoke('osmium:revealInExplorer', relativePath),
+  searchVault: (query) => ipcRenderer.invoke('osmium:searchVault', query),
+  getUnlinkedMentions: (targetPath) =>
+    ipcRenderer.invoke('osmium:getUnlinkedMentions', targetPath),
+  linkUnlinkedMention: (sourcePath, startOffset, endOffset, targetTitle) =>
+    ipcRenderer.invoke(
+      'osmium:linkUnlinkedMention',
+      sourcePath,
+      startOffset,
+      endOffset,
+      targetTitle
+    ),
+  getGraphData: (settings, localCenterPath) =>
+    ipcRenderer.invoke('osmium:getGraphData', settings, localCenterPath),
+  onVaultUpdated: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: any) => callback(payload);
+    ipcRenderer.on('osmium:vaultUpdated', handler);
+    return () => {
+      ipcRenderer.removeListener('osmium:vaultUpdated', handler);
+    };
+  },
+  getAssetUrl: (relativePath) => {
+    const encoded = relativePath
+      .replace(/\\/g, '/')
+      .split('/')
+      .map((seg) => encodeURIComponent(seg))
+      .join('/');
+    return `osmium-vault://vault/${encoded}`;
+  },
+
+  // ---- Real-Time Collaboration & Syncing (v0.2.0+) ----
+  saveUserProfile: (input) => ipcRenderer.invoke('osmium:saveUserProfile', input),
+  getLocalUserProfile: () => ipcRenderer.invoke('osmium:getLocalUserProfile'),
+  getSyncState: () => ipcRenderer.invoke('osmium:getSyncState'),
+  claimVaultOwnership: () => ipcRenderer.invoke('osmium:claimVaultOwnership'),
+  forkVaultAsNewOwner: (targetFolderPath) =>
+    ipcRenderer.invoke('osmium:forkVaultAsNewOwner', targetFolderPath),
+  startSyncSession: (options) => ipcRenderer.invoke('osmium:startSyncSession', options),
+  stopSyncSession: () => ipcRenderer.invoke('osmium:stopSyncSession'),
+  enableSyncTunnel: () => ipcRenderer.invoke('osmium:enableSyncTunnel'),
+  disableSyncTunnel: () => ipcRenderer.invoke('osmium:disableSyncTunnel'),
+  updateSyncPreferences: (prefs) => ipcRenderer.invoke('osmium:updateSyncPreferences', prefs),
+  inspectSyncLink: (linkUrl) => ipcRenderer.invoke('osmium:inspectSyncLink', linkUrl),
+  finalizeSyncJoin: (params) => ipcRenderer.invoke('osmium:finalizeSyncJoin', params),
+  disconnectSyncSession: () => ipcRenderer.invoke('osmium:disconnectSyncSession'),
+  getPendingSyncLink: () => ipcRenderer.invoke('osmium:getPendingSyncLink'),
+
+  joinSyncNote: (notePath) => ipcRenderer.invoke('osmium:joinSyncNote', notePath),
+  sendSyncNoteUpdate: (notePath, updateBase64) =>
+    ipcRenderer.invoke('osmium:sendSyncNoteUpdate', notePath, updateBase64),
+  sendSyncAwareness: (notePath, awarenessBase64) =>
+    ipcRenderer.invoke('osmium:sendSyncAwareness', notePath, awarenessBase64),
+  lockSelection: (notePath, from, to) =>
+    ipcRenderer.invoke('osmium:lockSelection', notePath, from, to),
+  unlockSelection: (notePath, lockId) =>
+    ipcRenderer.invoke('osmium:unlockSelection', notePath, lockId),
+
+  getLastSyncLog: () => ipcRenderer.invoke('osmium:getLastSyncLog'),
+  openSyncLogsFolder: () => ipcRenderer.invoke('osmium:openSyncLogsFolder'),
+
+  getNoteHistory: (notePath) => ipcRenderer.invoke('osmium:getNoteHistory', notePath),
+  getRevisionDiff: (notePath, revisionId) =>
+    ipcRenderer.invoke('osmium:getRevisionDiff', notePath, revisionId),
+  restoreRevision: (notePath, revisionId) =>
+    ipcRenderer.invoke('osmium:restoreRevision', notePath, revisionId),
+
+  onSyncStateChanged: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: any) => callback(state);
+    ipcRenderer.on('osmium:syncStateChanged', handler);
+    return () => {
+      ipcRenderer.removeListener('osmium:syncStateChanged', handler);
+    };
+  },
+  onSyncLinkOpened: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, linkUrl: string) => callback(linkUrl);
+    ipcRenderer.on('osmium:syncLinkOpened', handler);
+    return () => {
+      ipcRenderer.removeListener('osmium:syncLinkOpened', handler);
+    };
+  },
+  onSyncNoteUpdate: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: any) => callback(payload);
+    ipcRenderer.on('osmium:syncNoteUpdate', handler);
+    return () => {
+      ipcRenderer.removeListener('osmium:syncNoteUpdate', handler);
+    };
+  },
+  onSyncNoteTextUpdated: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: any) => callback(payload);
+    ipcRenderer.on('osmium:syncNoteTextUpdated', handler);
+    return () => {
+      ipcRenderer.removeListener('osmium:syncNoteTextUpdated', handler);
+    };
+  },
+  onSyncAwareness: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: any) => callback(payload);
+    ipcRenderer.on('osmium:syncAwareness', handler);
+    return () => {
+      ipcRenderer.removeListener('osmium:syncAwareness', handler);
+    };
+  },
+  onSyncToast: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, message: string) => callback(message);
+    ipcRenderer.on('osmium:syncToast', handler);
+    return () => {
+      ipcRenderer.removeListener('osmium:syncToast', handler);
+    };
+  },
+  onSharedPrefsReceived: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: any) => callback(payload);
+    ipcRenderer.on('osmium:sharedPrefsReceived', handler);
+    return () => {
+      ipcRenderer.removeListener('osmium:sharedPrefsReceived', handler);
+    };
+  },
+};
+
+contextBridge.exposeInMainWorld('osmium', api);

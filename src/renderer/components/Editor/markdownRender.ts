@@ -1,0 +1,153 @@
+import { marked } from 'marked';
+import { classifyAttachment, getPosixBasename, stripMdExtension } from '../../../shared/constants';
+import { extractFrontmatter, parseWikiLinkContent } from '../../../shared/parser/markdownParser';
+import type { ParsedNote, VaultEntry } from '../../../shared/types';
+
+export function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function createTargetResolver(entries: VaultEntry[]) {
+  const byPath = new Map<string, VaultEntry>();
+  const byTitle = new Map<string, VaultEntry>();
+  const byName = new Map<string, VaultEntry>();
+
+  for (const e of entries) {
+    if (e.kind === 'folder') continue;
+    byPath.set(e.path.toLowerCase(), e);
+    byName.set(e.name.toLowerCase(), e);
+    if (e.kind === 'markdown') {
+      byTitle.set(stripMdExtension(e.name).toLowerCase(), e);
+    }
+  }
+
+  return (target: string): VaultEntry | null => {
+    const clean = target.trim().toLowerCase();
+    if (!clean) return null;
+    return (
+      byPath.get(clean) ??
+      byPath.get(`${clean}.md`) ??
+      byTitle.get(stripMdExtension(getPosixBasename(clean))) ??
+      byName.get(getPosixBasename(clean)) ??
+      null
+    );
+  };
+}
+
+function renderInlineMarkdownFragment(
+  body: string,
+  resolveEntry: (target: string) => VaultEntry | null,
+  notes: Record<string, ParsedNote>
+): string {
+  let processed = body.replace(/!\[\[([^\[\]\r\n]+?)\]\]/g, (_m, inner: string) => {
+    const parsed = parseWikiLinkContent(inner);
+    const resolved = resolveEntry(parsed.target);
+
+    if (resolved && resolved.kind === 'attachment') {
+      const cat = classifyAttachment(resolved.extension);
+      const url = window.osmium.getAssetUrl(resolved.path);
+      if (cat === 'image') {
+        return `<img class="embed-image" src="${escapeHtml(url)}" alt="${escapeHtml(resolved.name)}" />`;
+      }
+      if (cat === 'audio') {
+        return `<audio controls src="${escapeHtml(url)}"></audio>`;
+      }
+    }
+
+    const note = resolved ? notes[resolved.path] : undefined;
+    const snippet = note?.excerpt
+      ? escapeHtml(note.excerpt)
+      : `Embedded note: ${escapeHtml(parsed.target)}`;
+    return `<div class="embed-card"><div style="font-weight:600;margin-bottom:4px;"><a class="wikilink ${
+      resolved ? '' : 'unresolved'
+    }" data-target="${escapeHtml(parsed.target)}" data-heading="${escapeHtml(
+      parsed.heading ?? ''
+    )}">${escapeHtml(note ? note.title : parsed.target)}</a></div><div style="color:var(--text-secondary);font-size:13px;">${snippet}</div></div>`;
+  });
+
+  processed = processed.replace(/\[\[([^\[\]\r\n]+?)\]\]/g, (_m, inner: string) => {
+    const parsed = parseWikiLinkContent(inner);
+    const resolved = resolveEntry(parsed.target);
+    const display =
+      parsed.alias ||
+      (parsed.heading ? `${parsed.target} › ${parsed.heading}` : parsed.target);
+    return `<a class="wikilink ${resolved ? '' : 'unresolved'}" data-target="${escapeHtml(
+      parsed.target
+    )}" data-heading="${escapeHtml(parsed.heading ?? '')}">${escapeHtml(display)}</a>`;
+  });
+
+  processed = processed.replace(
+    /(^|[\s([{"'])#([A-Za-z_][\w\-/]*)/g,
+    (full, prefix: string, tag: string) => {
+      if (/^[0-9a-fA-F]{6}$/.test(tag)) return full;
+      return `${prefix}<span class="tag-pill">#${escapeHtml(tag)}</span>`;
+    }
+  );
+
+  return marked.parse(processed, { gfm: true, breaks: true }) as string;
+}
+
+export function renderColumnsHtml(
+  columnCount: number,
+  innerBlock: string,
+  resolveEntry: (target: string) => VaultEntry | null,
+  notes: Record<string, ParsedNote>
+): string {
+  const clampedCount = Math.max(1, Math.min(3, columnCount));
+  const rawCols = innerBlock.split(/^\|\|\|[ \t]*$/m).slice(0, clampedCount);
+  while (rawCols.length < clampedCount) rawCols.push('');
+
+  const cellsHtml = rawCols
+    .map(
+      (colText) =>
+        `<div class="osmium-column-cell">${renderInlineMarkdownFragment(
+          colText.trim(),
+          resolveEntry,
+          notes
+        )}</div>`
+    )
+    .join('');
+
+  return `<div class="osmium-columns-grid" style="grid-template-columns: repeat(${clampedCount}, minmax(0, 1fr));">${cellsHtml}</div>`;
+}
+
+export function renderMarkdownToHtml(
+  content: string,
+  entries: VaultEntry[],
+  notes: Record<string, ParsedNote>
+): string {
+  const resolveEntry = createTargetResolver(entries);
+  const fm = extractFrontmatter(content);
+  let body = content.slice(fm.bodyStartOffset);
+
+  // Replace page breaks with visual page-break dividers
+  const pageBreakToken = '<div class="osmium-pagebreak-divider"><span>Page Break</span></div>';
+  body = body.replace(
+    /^[ \t]*(?:---pagebreak---|<!--\s*pagebreak\s*-->|\\pagebreak)[ \t]*$/gim,
+    `\n\n${pageBreakToken}\n\n`
+  );
+
+  // Split out :::columns [2|3] ... ::: blocks safely before marked runs
+  const columnPlaceholders: string[] = [];
+  const withPlaceholders = body.replace(
+    /^:::columns(?:\s+(\d+))?[ \t]*\r?\n([\s\S]*?)^:::[ \t]*$/gm,
+    (_full, countStr: string | undefined, inner: string) => {
+      const count = countStr ? Number(countStr) : 2;
+      const html = renderColumnsHtml(count, inner, resolveEntry, notes);
+      const token = `\n\n<div data-osmium-col-placeholder="${columnPlaceholders.length}"></div>\n\n`;
+      columnPlaceholders.push(html);
+      return token;
+    }
+  );
+
+  let html = renderInlineMarkdownFragment(withPlaceholders, resolveEntry, notes);
+  columnPlaceholders.forEach((colHtml, idx) => {
+    html = html.replace(`<div data-osmium-col-placeholder="${idx}"></div>`, colHtml);
+  });
+
+  return html;
+}
