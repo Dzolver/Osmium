@@ -2,7 +2,19 @@
   "name": "osmium",
   "version": "0.8.0",
   "description": "Local-first desktop Markdown knowledge and world-building workspace",
-  "repository": "https://github.com/Dzolver/Osmium",
+  "license": "AGPL-3.0-only",
+  "author": {
+    "name": "Dzolver",
+    "url": "https://github.com/Dzolver"
+  },
+  "homepage": "https://github.com/Dzolver/Osmium",
+  "bugs": {
+    "url": "https://github.com/Dzolver/Osmium/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Dzolver/Osmium.git"
+  },
   "private": true,
   "main": "dist-electron/main.js",
   "scripts": {
@@ -10,15 +22,17 @@
     "build:electron": "node scripts/build-electron.mjs",
     "build:renderer": "vite build",
     "build": "node scripts/generate-icon.mjs && npm run build:renderer && npm run build:electron",
-    "package:win": "npm run build && electron-builder --win nsis portable dir && node scripts/create-live-patch.mjs",
-    "package:linux": "npm run build && electron-builder --linux AppImage deb dir && node scripts/create-live-patch.mjs",
+    "package:win": "npm run build && electron-builder --win nsis portable dir && node scripts/create-live-patch.mjs && npm run build:mcpb",
+    "package:linux": "npm run build && electron-builder --linux AppImage deb dir && node scripts/create-live-patch.mjs && npm run build:mcpb",
     "package:linux:dir": "npm run build && electron-builder --linux dir && node scripts/create-live-patch.mjs",
-    "package:mac": "npm run build && electron-builder --mac dmg zip && node scripts/create-live-patch.mjs",
+    "package:mac": "npm run build && electron-builder --mac dmg zip && node scripts/create-live-patch.mjs && npm run build:mcpb",
     "serve:update": "node scripts/serve-update.mjs",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "build:mcpb": "node scripts/build-mcpb.mjs",
+    "secrets:scan": "node scripts/scan-secrets.mjs"
   },
   "build": {
     "appId": "com.osmium.desktop",
@@ -58,7 +72,8 @@
     },
     "nsis": {
       "oneClick": true,
-      "perMachine": false
+      "perMachine": false,
+      "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "linux": {
       "target": [
@@ -85,9 +100,14 @@
       {
         "provider": "github",
         "owner": "Dzolver",
-        "repo": "Osmium"
+        "repo": "Osmium",
+        "releaseType": "draft"
       }
-    ]
+    ],
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "portable": {
+      "artifactName": "${productName}-${version}-portable.${ext}"
+    }
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.18.4",

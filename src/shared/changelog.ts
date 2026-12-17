@@ -10,6 +10,33 @@ export interface ReleaseNoteEntry {
 
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.8.0',
+    title: 'Claude Plugin (MCP), Plugins Tab & Security Hardening',
+    date: '2026-12-17',
+    highlights: [
+      {
+        category: 'Claude (MCP) Plugin',
+        description:
+          'Connect Claude Desktop or Claude Code to your vault from Settings → Plugins. Claude can search and read notes, follow links and the graph, create and edit notes, properties, tables, canvases and kanban boards, and open things in the Osmium window — locally, over a private connection.',
+      },
+      {
+        category: 'You Stay in Control',
+        description:
+          'Choose “Ask me first” to preview every change as a diff and approve or deny it, or let changes apply automatically. Grant read, write, rename/delete and window control separately. Every change is saved to note history as “Claude (MCP)” and can be undone from the activity log.',
+      },
+      {
+        category: 'Security Hardening',
+        description:
+          'Notes can no longer run scripts when rendered, the app window is sandboxed with a strict content policy, updates must be signed by the Osmium release key, and your identity key is encrypted with your operating system’s keychain.',
+      },
+      {
+        category: 'Now on GitHub',
+        description:
+          'Osmium is open source under AGPL-3.0 at github.com/Dzolver/Osmium, and updates are delivered from its GitHub Releases.',
+      },
+    ],
+  },
+  {
     version: '0.3.0',
     title: 'Scalable Kanban Project Management & GitHub Auto-Updates (Dzolver/Osmium)',
     date: '2026-12-11',

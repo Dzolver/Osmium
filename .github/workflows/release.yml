@@ -1,0 +1,106 @@
+name: Release
+
+# Push a tag like v0.8.1 (matching package.json "version") to build and publish a release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  draft:
+    name: Create draft release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Check tag matches package.json
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $VERSION"; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Extract release notes
+        run: |
+          awk -v v="${{ steps.v.outputs.version }}" '
+            $0 ~ "^## "v" " {on=1; next}
+            on && /^## / {exit}
+            on {print}
+          ' CHANGELOG.md > notes.md
+          echo "" >> notes.md
+          echo "Verify downloads: every live patch is Ed25519-signed; installers are checked by the built-in updater." >> notes.md
+      - name: Create draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --draft --title "Osmium ${{ steps.v.outputs.version }}" --notes-file notes.md
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: draft
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+            args: --win nsis portable --x64
+          - os: macos-latest
+            name: macOS
+            args: --mac dmg zip --x64 --arm64
+          - os: ubuntu-latest
+            name: Linux
+            args: --linux AppImage deb --x64
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Package & upload to draft
+        run: npx electron-builder ${{ matrix.args }} --publish always
+
+  finalize:
+    name: Sign live patch, attach .mcpb, publish
+    needs: [draft, build]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Build signed live patch
+        env:
+          OSMIUM_PATCH_SIGNING_KEY: ${{ secrets.OSMIUM_PATCH_SIGNING_KEY }}
+        run: |
+          if [ -z "$OSMIUM_PATCH_SIGNING_KEY" ]; then
+            echo "::error::Repository secret OSMIUM_PATCH_SIGNING_KEY is not set (see docs/RELEASING.md)"; exit 1
+          fi
+          node scripts/create-live-patch.mjs
+          node -e "const m=require('./release/patch-${{ needs.draft.outputs.version }}/live-patch.json'); if(!m.signature){process.exit(1)}"
+      - run: npm run build:mcpb
+      - name: Attach assets & publish
+        run: |
+          V=${{ needs.draft.outputs.version }}
+          gh release upload "$GITHUB_REF_NAME" \
+            "release/patch-$V/live-patch.json" \
+            "release/patch-$V/live-patch-$V.zip" \
+            "release/Osmium-$V.mcpb" --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

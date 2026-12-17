@@ -1,7 +1,33 @@
+# Dependencies & build output
 node_modules/
 dist/
 dist-electron/
 release/
+coverage/
+*.tsbuildinfo
+
+# Local update feed staging (published via GitHub Releases instead)
+updates/
+
+# SECRETS — never commit. The live-patch signing key lives in .secrets/
+.secrets/
+*.key
+*.pem
+*.p12
+*.pfx
+.env
+.env.*
+!.env.example
+osmium-app.json
+mcp-endpoint.json
+
+# Generated bundles
+*.mcpb
+
+# OS / editor noise
 *.log
 .DS_Store
 Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/

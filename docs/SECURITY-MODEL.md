@@ -1,0 +1,37 @@
+# Osmium security model
+
+Osmium is a desktop app that renders untrusted text (vaults from other people, SSS collaborators, Claude), updates itself from the internet, and runs a local collaboration server and MCP bridge. This document lists what we defend against and how.
+
+## Assets
+
+1. Files in the user's vault and the rest of their disk.
+2. The user's machine (code execution).
+3. The user's Ed25519 identity key (vault ownership, SSS identity).
+4. The live-patch signing key (held only by the maintainer / CI).
+
+## Threats and controls
+
+| Threat | Control | Where |
+| --- | --- | --- |
+| A note contains HTML/JS (`<img onerror>`, `<script>`, `javascript:` links) that runs when rendered | All rendered note HTML passes through DOMPurify with a strict allow-list; CSP `script-src 'self'` blocks inline script even if sanitising failed | `markdownRender.ts`, `index.html` |
+| Script in the renderer abuses the privileged `window.osmium` API | Renderer is `sandbox: true`, `contextIsolation`, no Node; every IPC handler checks the sender is the top-level Osmium page | `security.ts` (`secureHandle`) |
+| Renderer navigates/pops up to an attacker page | `will-navigate` / `setWindowOpenHandler` deny; http(s) links open in the system browser; `<webview>` blocked; permission requests limited to microphone (audio only) and clipboard write | `security.ts` |
+| Malicious update (compromised GitHub account, feed redirection, tampered download) | Live patches are **Ed25519-signed** over `{version, file, sha256, treeHash}`. The updater verifies before downloading, re-hashes after extraction, rejects zip-slip entries; the bootstrap re-verifies signature **and** every file before loading. The public key is compiled into the installer | `livePatchSignature.ts`, `updaterService.ts`, `bootstrap.ts` |
+| Script/collaborator silently changes the update source | Changing the feed requires a native confirmation dialog (unreachable from page script); only `https://` or local folders accepted; signature still required | `security.ts`, `main.ts` |
+| Theft of identity key from config file | Encrypted at rest with Electron `safeStorage` (DPAPI / Keychain / libsecret); never sent to the renderer | `main.ts` |
+| Brute-forcing / timing the SSS invite token | 144-bit token, constant-time comparison, frames capped at 256 MB | `syncHostService.ts` |
+| Path traversal via vault paths or revision ids | `resolveSafePath` confinement; revision ids validated; MCP paths additionally blocked from `.osmium/`, `.git/`, `..` | `vaultService.ts`, `syncHistoryService.ts`, `mcpRuntime.ts` |
+| Another local process drives Osmium through the MCP bridge | No TCP port. Random per-launch pipe/socket name stored in a user-only file with a 256-bit token; constant-time auth; 5 s auth timeout; max 8 clients; rotate token from Settings | `mcpHost.ts` |
+| Prompt injection — note content tells Claude to do something harmful | Claude's capabilities are limited by per-tier permissions (destructive off by default), *Ask me first* shows a diff for every change, all edits are versioned and undoable, and Claude can't touch `.osmium/` or settings. The server instructions tell Claude that note text is content, not instructions | `mcpRuntime.ts`, `mcpTools.ts` |
+| Secrets committed to the public repo | `.gitignore` covers `.secrets/`, keys, `.env*`; `npm run secrets:scan` and gitleaks in CI; GitHub push protection recommended | `scripts/scan-secrets.mjs`, `.github/workflows/ci.yml` |
+
+## Out of scope / known gaps
+
+- **Same-user malware.** Anything running as you can already read your vault and Osmium's files.
+- **Installer code signing.** Windows/macOS installers are not yet Authenticode/Developer-ID signed, so SmartScreen/Gatekeeper will warn. Planned.
+- **cloudflared** is downloaded over HTTPS from Cloudflare's official GitHub releases but not pinned to a checksum yet.
+- **SSS peer identity** is self-asserted inside an authenticated (token) session; collaborators you invite are trusted not to impersonate each other. A signed challenge using each peer's Ed25519 key is planned.
+
+## Rotating the live-patch signing key
+
+If the private key leaks: generate a new pair (see `docs/RELEASING.md`), put the new public key in `src/main/livePatchSignature.ts`, and ship a **full installer** release. Old installers will (correctly) reject patches signed with the new key, so they upgrade via the installer path.

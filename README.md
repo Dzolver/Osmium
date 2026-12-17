@@ -1,37 +1,65 @@
 # Osmium
 
-A local-first desktop Markdown knowledge, world-building, and real-time collaboration application modeled after Obsidian, operating directly on local folders ("Vaults") with zero third-party cloud lock-in.
+**A local-first Markdown knowledge and world-building workspace** — notes, a living relationship graph, moodboard canvases and kanban boards, all stored as plain files in a folder on your own disk. Real-time collaboration and a built-in Claude plugin, with no cloud lock-in.
 
-## What's New in v0.2.1
-- **Cross-Platform Linux & macOS Readiness:** Native Linux packaging targets (`AppImage`, `.deb`, zipped runnable bundle), native Linux window frame handling, ARM64/x64 Cloudflare Quick Tunnel support, pure-JS `AdmZip` in-place live patching (zero external `powershell.exe` / `unzip` dependencies), and cross-OS case-collision protection during Sync Sessions.
-- **Real-Time Master-Hosted Syncing (`SSS`):** Vault creators can click **Start Sync Session (`SSS`)** on the left overlay to host a live E2EE (`AES-256-GCM`) Yjs CRDT collaboration server with zero local latency for the Master, shareable `osmium://sync?...` invite links (LAN/VPN or 1-click Cloudflare Internet Tunnel), Collaborator Profiles, right-click **Selection Locking**, per-note **Version History & Diff Restore**, fine-grained sync exclusions, and safe **Override vs. Separate Copy** divergence handling.
+[![CI](https://github.com/Dzolver/Osmium/actions/workflows/ci.yml/badge.svg)](https://github.com/Dzolver/Osmium/actions/workflows/ci.yml)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
-## Documentation & Platform Setup Tutorials
+## Download
 
-- **Cross-Platform Collaboration (Windows ↔ Linux ↔ macOS):** [docs/CROSS-PLATFORM-SYNC.md](docs/CROSS-PLATFORM-SYNC.md)
-- **Windows Setup & Commands:** [docs/SETUP-WINDOWS.md](docs/SETUP-WINDOWS.md)
-- **Linux Setup & Commands:** [docs/SETUP-LINUX.md](docs/SETUP-LINUX.md)
-- **macOS Setup & Commands:** [docs/SETUP-MACOS.md](docs/SETUP-MACOS.md)
+Get the latest installer from **[Releases](https://github.com/Dzolver/Osmium/releases/latest)** (Windows, macOS, Linux). Osmium updates itself from this repository's releases — every update is signed and verified before it runs.
 
-## Core Features
+## What's new in 0.8.0
 
-- **Local-First Vaults & File CRUD:** Hierarchical file tree, drag-and-drop moves, rename with automatic `[[wikilink]]` and `.canvas` link rewriting, safe Trash deletion, and `chokidar` live filesystem watching.
-- **CodeMirror 6 Authoring:** **Live Preview**, **Source**, **Reading**, and **Dual Page Book Reading** modes; zoom (`Ctrl++`/`Ctrl+-`/`Ctrl+0`); tables with row/column drag operations; page breaks (`---pagebreak---`); vertical columns (`:::columns 2/3`); colored text; and right-click context menu (`Fix Grammar`, `Summarize`, `Lock Selection`).
-- **Offline Neural Voice Dictation:** Bundled local `onnx-community/moonshine-tiny-ONNX` speech recognition running completely offline.
-- **Fluid 60 FPS Node Graph:** Chronological creation-order animation, Global & Local Neighborhood views, hover note previews, `folder:`/`path:`/`tag:`/`prop:` filtering with live suggestions, color groups, and buoyant drag physics.
-- **Infinite Moodboard Canvas (`.canvas`):** Pan/zoom 2D workspace with sticky cards, image cards, linked vault note cards, and directional/labeled edges.
-- **Zero-Reinstall Live Updater & Rubik's Cube Splash:** Checks for in-place `live-patch.zip` updates automatically and restores your previous local vault session, tabs, and split columns.
+- **Claude plugin (MCP).** Connect Claude Desktop or Claude Code from **Settings → Plugins**. Claude can search and read your vault, follow links and the graph, create and edit notes, properties, tables, canvases and kanban boards, and open things in the Osmium window. You choose what it may do, and can preview and approve every change. → [docs/MCP.md](docs/MCP.md)
+- **Security hardening.** Sanitised rendering, sandboxed window with a strict content policy, signed updates, and OS-keychain storage for your identity key. → [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md)
 
-## Quick Commands
+Full history: [CHANGELOG.md](CHANGELOG.md)
+
+## Features
+
+- **Local-first vaults** — a vault is just a folder. File tree with drag-and-drop, rename with automatic `[[wikilink]]` / canvas / kanban link rewriting, safe trash deletion, live filesystem watching.
+- **CodeMirror 6 editor** — Live Preview, Source, Reading and two-page Book modes; tables with drag-to-reorder rows/columns; page breaks (`---pagebreak---`); columns (`:::columns 2`); colored text; Fix Grammar / Summarize context actions.
+- **Relationship graph** — fluid force-directed graph with global and local views, hover previews, `folder:` / `path:` / `tag:` / `prop:` filters and color groups.
+- **Moodboard canvas** (`.canvas`) — infinite pan/zoom board with text, image and linked-note cards and labelled edges.
+- **Kanban boards** (`.kanban`) — multiple boards, custom columns, simple/detailed cards, comments, linked notes and an archive.
+- **Real-time collaboration (SSS)** — host an end-to-end encrypted (AES-256-GCM) Yjs session over LAN/VPN or a Cloudflare tunnel; selection locking, per-note version history with diff & restore, divergence handling.
+- **Offline voice dictation** — bundled Moonshine-tiny ONNX model, runs entirely on-device.
+- **Claude plugin** — see above.
+
+## Development
+
+Requires Node.js 20+.
 
 ```bash
-npm install               # Install dependencies (includes bundled cross-platform binaries)
-npm run typecheck         # TypeScript static verification
-npm test                  # Run full Vitest suite (protocol, CRDT sync, indexer, CRUD, dictation)
-npm run dev               # Start Vite + Electron dev mode
-npm start                 # Build and launch production bundle
-npm run package:win       # Windows NSIS Setup, Portable .exe, win-unpacked & live-patch
-npm run package:linux     # Linux AppImage, .deb, runnable linux-unpacked & live-patch (run on Linux or via cross-target)
-npm run package:linux:dir # Zippable unpacked Linux runnable bundle & live-patch
-npm run package:mac       # macOS .dmg, .zip & live-patch (run on macOS)
+npm install              # dependencies
+npm run dev              # Vite + Electron with hot reload
+npm run typecheck        # TypeScript
+npm test                 # Vitest (sync protocol, CRDT, indexer, MCP end-to-end, security)
+npm start                # production build + launch
+npm run secrets:scan     # check the working tree for accidentally committed secrets
 ```
+
+Packaging: `npm run package:win`, `package:linux`, `package:mac` (each also builds the signed live patch and the Claude Desktop `.mcpb`). Releases are normally produced by CI — see [docs/RELEASING.md](docs/RELEASING.md).
+
+Platform notes: [Windows](docs/SETUP-WINDOWS.md) · [Linux](docs/SETUP-LINUX.md) · [macOS](docs/SETUP-MACOS.md) · [Cross-platform sync](docs/CROSS-PLATFORM-SYNC.md)
+
+### Project layout
+
+```
+src/main/            Electron main process (vault, sync, updater, security, MCP)
+  mcp/               Claude plugin: tools, policy runtime, local transport, .mcpb builder
+src/mcp-shim/        Dependency-free stdio bridge launched by MCP clients
+src/renderer/        React UI (editor, graph, canvas, kanban, settings/plugins)
+src/shared/          Types and pure logic shared by both sides (parser, indexer, sync protocol)
+tests/               Vitest suites
+scripts/             Build, live-patch signing, .mcpb and secret-scan scripts
+```
+
+## Contributing & security
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+Osmium is free software under the **GNU Affero General Public License v3.0** ([LICENSE](LICENSE)). If you distribute a modified version — or let people use one over a network — you must make your source code available under the same license.

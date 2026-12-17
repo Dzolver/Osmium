@@ -1,0 +1,88 @@
+# Claude plugin (MCP)
+
+Osmium includes a local [Model Context Protocol](https://modelcontextprotocol.io) server so Claude — in **Claude Desktop**, **Claude Code**, or any MCP client — can work directly in the vault you have open.
+
+## Setup
+
+1. In Osmium open **Settings → Plugins** and switch **Claude (MCP)** on.
+2. Connect a client:
+   - **Claude Desktop:** click **Install in Claude Desktop**. Osmium builds a one-click extension (`Osmium.mcpb`) and opens it; confirm **Install** in Claude Desktop.
+   - **Claude Code:** copy the command shown in the panel, e.g.
+     `claude mcp add osmium --scope user -- node "~/.osmium/osmium-mcp-shim.js"`
+     (no Node.js? use the "without Node.js" variant, which runs the shim with Osmium's own runtime).
+   - **Other clients:** use the JSON snippet under *Show other options*.
+3. Ask Claude something like *"Look through my vault and list every faction that has no leader yet."*
+
+If Osmium isn't running when Claude needs it, the bridge starts it automatically.
+
+## You stay in control
+
+| Setting | What it does |
+| --- | --- |
+| **Ask me first** (default) | Every change appears in Osmium as a diff. Approve, deny, or *Allow for this session*. |
+| **Apply automatically** | Changes apply immediately; each one is still logged and undoable. |
+| **Read** | Search, read notes, links, graph, history, and your current selection. |
+| **Write** | Create/edit notes, properties, tables, canvases, kanban boards. |
+| **Rename, move & delete** | Off by default. Renames update links; deletes go to the system trash. |
+| **Control the window** | Open notes, show the graph, switch view mode, edit your selection. |
+
+Permissions are checked on **every call**, so turning one off takes effect immediately. Every edit is saved in the note's history as **Claude (MCP)** and listed under *Recent activity* with an **Undo** button. **Reset access key** disconnects all sessions.
+
+Claude can never modify the hidden `.osmium/` folder (vault config, ownership, history) or files outside the vault.
+
+## Tools
+
+| Tool | Tier | Purpose |
+| --- | --- | --- |
+| `osmium_vault_info` | read | Vault overview, counts, top tags, syntax conventions |
+| `osmium_list_files` | read | Files/folders, filter by folder or kind |
+| `osmium_read_note` | read | Content + frontmatter, tags, headings, outgoing links, backlinks |
+| `osmium_search` | read | Full-text search with `tag:` `folder:` `path:` `prop:` filters |
+| `osmium_get_graph` | read | Relationship graph (global, local neighbourhood, or filtered) |
+| `osmium_unlinked_mentions` | read | Places a note is mentioned without a link |
+| `osmium_note_history` | read | Revisions, or the full text of one revision |
+| `osmium_get_active_context` | read | Open note, tabs, view mode, selection and cursor |
+| `osmium_create_note` | write | New note (folders created as needed) |
+| `osmium_write_note` | write | Replace a note's content |
+| `osmium_edit_note` | write | Exact find-and-replace edits (atomic, must be unambiguous) |
+| `osmium_insert_text` | write | Insert at start/end, around a heading, end of section, or line |
+| `osmium_replace_section` | write | Replace everything under a heading |
+| `osmium_set_properties` | write | Set/remove YAML frontmatter properties |
+| `osmium_format_text` | write | Bold, italic, strikethrough, highlight, code, wikilink, color |
+| `osmium_table` | write | Create tables; add/delete/move rows & columns; set cells |
+| `osmium_canvas` | write | Read/create/edit `.canvas` cards and labelled edges |
+| `osmium_kanban` | write | Read/create boards; columns, cards, moves, archive, comments |
+| `osmium_create_folder` | write | New folder |
+| `osmium_link_mention` | write | Turn an unlinked mention into a `[[link]]` |
+| `osmium_restore_revision` | write | Restore a note to an earlier revision |
+| `osmium_rename` / `osmium_move` | destructive | Rename/move with link rewriting |
+| `osmium_delete` | destructive | Move to system trash |
+| `osmium_open` | ui | Open a note/canvas/board in Osmium |
+| `osmium_show_graph` | ui | Show global or local graph, optionally with a filter |
+| `osmium_set_view_mode` | ui | Live / source / reading / book |
+| `osmium_edit_selection` | ui + write | Replace the user's selection or insert at the cursor (undoable with Ctrl+Z) |
+
+## How it works
+
+```
+Claude Desktop / Claude Code
+        │ stdio (JSON-RPC)
+        ▼
+osmium-mcp-shim.js  ──reads──▶ ~/.osmium/mcp-endpoint.json (random pipe name + 256-bit token, user-only)
+        │ private named pipe (Windows) / Unix socket (0600) — never a TCP port
+        ▼
+Osmium main process ─ McpHost (token auth, ≤8 clients)
+        ▼
+McpRuntime  — permission check → approval (renderer diff dialog) → history + activity log
+        ▼
+Same sync-aware handlers the UI uses (VaultService, SSS host/client broadcast, link rewriting)
+```
+
+- The pipe name is random per launch so another local process can't pre-create ("squat") it.
+- The `.mcpb` and shim contain no secrets; the token is read at runtime and can be rotated.
+- During an SSS session Claude's edits flow through the same path as yours, so collaborators receive them live.
+
+### Known limitations
+
+- Claude edits saved files. If you are mid-typing in the same note (unsaved changes) when an edit is approved in *automatic* mode, your next autosave can overwrite it — the activity log will still show it and it can be re-applied. *Ask me first* mode avoids this.
+- Reading attachments (images, audio) is not exposed yet.

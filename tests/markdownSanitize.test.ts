@@ -43,6 +43,8 @@ describe('markdown HTML sanitization (stored XSS protection)', () => {
     expect(html).toContain('data-target="Aria Stormwind"');
     expect(html).toContain('tag-pill');
     expect(html).toContain('href="https://example.com"');
+    const colored = render('A <span style="color: #E06C75">red</span> word');
+    expect(colored).toContain('<span style="color: #E06C75">red</span>');
     const asset = sanitizeRenderedHtml('<img src="osmium-vault://vault/map.png">');
     expect(asset).toContain('src="osmium-vault://vault/map.png"');
   });

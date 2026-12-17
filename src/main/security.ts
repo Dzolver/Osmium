@@ -25,19 +25,34 @@ function trustedRendererUrlPrefixes(): string[] {
   return prefixes;
 }
 
+/** Normalise file:// URLs so drive-letter case / percent-encoding differences can't cause mismatches. */
+function normalizeAppUrl(raw: string): string {
+  let u = raw.split('#')[0].split('?')[0];
+  try {
+    u = decodeURI(u);
+  } catch {
+    // keep as-is
+  }
+  u = u.replace(/\\/g, '/');
+  return process.platform === 'win32' || process.platform === 'darwin' ? u.toLowerCase() : u;
+}
+
+export function isAppUrl(url: string): boolean {
+  const target = normalizeAppUrl(url);
+  return trustedRendererUrlPrefixes().some((p) => {
+    const prefix = normalizeAppUrl(p);
+    return target === prefix.slice(0, -1) || target.startsWith(prefix);
+  });
+}
+
 export function isTrustedSender(event: IpcMainInvokeEvent): boolean {
   const frame = event.senderFrame;
   if (!frame) return false;
   // Only the top-level app document — never a sub-frame (none should exist, CSP frame-src 'none').
   if (frame.parent) return false;
-  const url = frame.url;
-  return trustedRendererUrlPrefixes().some((p) => url === p.slice(0, -1) || url.startsWith(p));
+  return isAppUrl(frame.url);
 }
 
-/**
- * Drop-in replacement for ipcMain.handle that rejects calls from any frame other than the
- * Osmium UI itself (defence in depth if a page is ever navigated / framed unexpectedly).
- */
 const internalHandlers = new Map<string, (event: IpcMainInvokeEvent, ...args: any[]) => any>();
 
 /**
@@ -80,8 +95,7 @@ export function installWebContentsGuards(): void {
       return { action: 'deny' };
     });
     contents.on('will-navigate', (event, url) => {
-      const allowed = trustedRendererUrlPrefixes().some((p) => url.startsWith(p));
-      if (!allowed) {
+      if (!isAppUrl(url)) {
         event.preventDefault();
         if (isSafeExternalUrl(url)) void shell.openExternal(url);
       }
