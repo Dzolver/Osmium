@@ -10,6 +10,28 @@ export interface ReleaseNoteEntry {
 
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.8.1',
+    title: 'Soul Render Studios Publisher Details & Smaller Downloads',
+    date: '2026-12-17',
+    highlights: [
+      {
+        category: 'Publisher Details',
+        description:
+          'Osmium now identifies Soul Render Studios as its publisher — in the installer, in Windows “Apps & features”, in the app’s file properties, and in Linux package information.',
+      },
+      {
+        category: 'Much Smaller Installers',
+        description:
+          'Each installer now carries only what its own operating system needs, instead of the offline speech engine for every platform and libraries already built into the app. Downloads and installs are faster and use less disk space.',
+      },
+      {
+        category: 'About Osmium',
+        description:
+          'Settings → General now shows your Osmium version and links to Soul Render Studios and the source code.',
+      },
+    ],
+  },
+  {
     version: '0.8.0',
     title: 'Claude Plugin (MCP), Plugins Tab & Security Hardening',
     date: '2026-12-17',

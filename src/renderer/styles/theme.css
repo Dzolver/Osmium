@@ -1420,3 +1420,41 @@ input[type='range'] {
   padding: 12px 18px;
   border-top: 1px solid var(--border-subtle);
 }
+
+/* ---------- About (Settings → General) ---------- */
+.settings-about {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+.settings-about-mark {
+  width: 30px;
+  height: 36px;
+  flex-shrink: 0;
+  background-color: var(--text-primary);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+.settings-about-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+.settings-about-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+.settings-about-sub a {
+  color: var(--accent-teal);
+  text-decoration: none;
+}
+.settings-about-sub a:hover {
+  text-decoration: underline;
+}

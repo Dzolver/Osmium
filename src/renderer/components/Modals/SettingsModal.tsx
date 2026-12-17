@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check, FolderOpen, Moon, Puzzle, RotateCcw, Settings2, Sun, X } from 'lucide-react';
 import { McpPluginPanel } from '../Plugins/McpPluginPanel';
+import soulRenderMark from '../../assets/soulrender-mark.svg';
 import { resolveTheme, THEME_PRESETS } from '../../../shared/themes';
 import type { ThemeColors, ThemeSettings, UpdaterStatus } from '../../../shared/types';
 
@@ -379,6 +380,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             </div>
           </section>
+
+          <footer className="settings-about">
+            <span
+              className="settings-about-mark"
+              aria-hidden="true"
+              style={{ WebkitMaskImage: `url(${soulRenderMark})`, maskImage: `url(${soulRenderMark})` }}
+            />
+            <div>
+              <div className="settings-about-title">Osmium {updaterStatus.currentVersion}</div>
+              <div className="settings-about-sub">
+                Made by{' '}
+                <a href="https://soulrenderstudios.framer.ai" target="_blank" rel="noreferrer">
+                  Soul Render Studios
+                </a>{' '}
+                ·{' '}
+                <a href="https://github.com/Dzolver/Osmium" target="_blank" rel="noreferrer">
+                  Source code
+                </a>{' '}
+                · AGPL-3.0
+              </div>
+            </div>
+          </footer>
           </>
           )}
         </div>

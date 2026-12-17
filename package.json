@@ -1,12 +1,12 @@
 {
   "name": "osmium",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Local-first desktop Markdown knowledge and world-building workspace",
   "license": "AGPL-3.0-only",
   "author": {
-    "name": "Dzolver",
+    "name": "Soul Render Studios",
     "email": "Dzolver@users.noreply.github.com",
-    "url": "https://github.com/Dzolver"
+    "url": "https://soulrenderstudios.framer.ai"
   },
   "homepage": "https://github.com/Dzolver/Osmium",
   "bugs": {
@@ -56,7 +56,8 @@
       "build/icon.png",
       "build/icon.ico",
       "package.json",
-      "build/icon-512.png"
+      "build/icon-512.png",
+      "!**/node_modules/onnxruntime-web/**"
     ],
     "extraResources": [
       {
@@ -70,12 +71,29 @@
         "portable",
         "dir"
       ],
-      "icon": "build/icon.ico"
+      "icon": "build/icon.ico",
+      "files": [
+        "dist/**/*",
+        "dist-electron/**/*",
+        "build/icon.png",
+        "build/icon.ico",
+        "package.json",
+        "build/icon-512.png",
+        "!**/node_modules/onnxruntime-web/**",
+        "!**/node_modules/onnxruntime-node/bin/napi-v*/darwin/**",
+        "!**/node_modules/onnxruntime-node/bin/napi-v*/linux/**",
+        "!**/node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**"
+      ],
+      "signtoolOptions": {
+        "sign": "./scripts/sign-windows.cjs"
+      }
     },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "artifactName": "${productName}-Setup-${version}.${ext}"
+      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "shortcutName": "Osmium",
+      "uninstallDisplayName": "Osmium"
     },
     "linux": {
       "target": [
@@ -89,7 +107,29 @@
       "mimeTypes": [
         "x-scheme-handler/osmium"
       ],
-      "maintainer": "Dzolver <Dzolver@users.noreply.github.com>"
+      "maintainer": "Soul Render Studios <Dzolver@users.noreply.github.com>",
+      "files": [
+        "dist/**/*",
+        "dist-electron/**/*",
+        "build/icon.png",
+        "build/icon.ico",
+        "package.json",
+        "build/icon-512.png",
+        "!**/node_modules/onnxruntime-web/**",
+        "!**/node_modules/onnxruntime-node/bin/napi-v*/darwin/**",
+        "!**/node_modules/onnxruntime-node/bin/napi-v*/win32/**",
+        "!**/node_modules/onnxruntime-node/bin/napi-v*/linux/arm64/**",
+        "!**/libonnxruntime_providers_cuda*",
+        "!**/libonnxruntime_providers_tensorrt*",
+        "!**/node_modules/@img/*linuxmusl*/**"
+      ],
+      "vendor": "Soul Render Studios",
+      "synopsis": "Local-first Markdown knowledge & world-building workspace",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "Osmium"
+        }
+      }
     },
     "mac": {
       "target": [
@@ -97,7 +137,18 @@
         "zip"
       ],
       "icon": "build/icon-512.png",
-      "category": "public.app-category.productivity"
+      "category": "public.app-category.productivity",
+      "files": [
+        "dist/**/*",
+        "dist-electron/**/*",
+        "build/icon.png",
+        "build/icon.ico",
+        "package.json",
+        "build/icon-512.png",
+        "!**/node_modules/onnxruntime-web/**",
+        "!**/node_modules/onnxruntime-node/bin/napi-v*/win32/**",
+        "!**/node_modules/onnxruntime-node/bin/napi-v*/linux/**"
+      ]
     },
     "publish": [
       {
@@ -110,9 +161,19 @@
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "portable": {
       "artifactName": "${productName}-${version}-portable.${ext}"
-    }
+    },
+    "copyright": "Copyright \u00a9 2026 Soul Render Studios",
+    "asarUnpack": [
+      "**/node_modules/@img/**",
+      "**/node_modules/sharp/**",
+      "**/node_modules/onnxruntime-node/**"
+    ]
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
     "@codemirror/autocomplete": "^6.18.4",
     "@codemirror/commands": "^6.8.0",
     "@codemirror/lang-markdown": "^6.3.2",
@@ -122,29 +183,9 @@
     "@codemirror/search": "^6.5.9",
     "@codemirror/state": "^6.5.2",
     "@codemirror/view": "^6.36.4",
-    "@huggingface/transformers": "^4.3.2",
     "@lezer/highlight": "^1.2.1",
     "@lezer/markdown": "^1.4.2",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "adm-zip": "^0.6.1",
-    "chokidar": "^4.0.3",
-    "codemirror": "^6.0.1",
-    "d3-force": "^3.0.0",
-    "dompurify": "^3.5.1",
-    "electron-updater": "^6.8.11",
-    "lib0": "^0.2.120",
-    "lucide-react": "^0.475.0",
-    "marked": "^15.0.7",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "ws": "^8.23.1",
-    "y-codemirror.next": "^0.3.6",
-    "y-protocols": "^1.0.7",
-    "yaml": "^2.7.0",
-    "yjs": "^13.6.33",
-    "zod": "^3.25.76"
-  },
-  "devDependencies": {
     "@types/adm-zip": "^0.5.8",
     "@types/d3-force": "^3.0.10",
     "@types/node": "^22.13.4",
@@ -152,12 +193,28 @@
     "@types/react-dom": "^19.0.4",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.3.4",
+    "adm-zip": "^0.6.1",
+    "chokidar": "^4.0.3",
+    "codemirror": "^6.0.1",
+    "d3-force": "^3.0.0",
+    "dompurify": "^3.5.1",
     "electron": "^34.2.0",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.25.0",
     "jsdom": "^25.0.1",
+    "lib0": "^0.2.120",
+    "lucide-react": "^0.475.0",
+    "marked": "^15.0.7",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
     "typescript": "^5.7.3",
     "vite": "^6.1.1",
-    "vitest": "^3.0.7"
+    "vitest": "^3.0.7",
+    "ws": "^8.23.1",
+    "y-codemirror.next": "^0.3.6",
+    "y-protocols": "^1.0.7",
+    "yaml": "^2.7.0",
+    "yjs": "^13.6.33",
+    "zod": "^3.25.76"
   }
 }

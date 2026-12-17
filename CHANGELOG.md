@@ -2,6 +2,12 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.8.1 — Soul Render Studios Publisher Details & Smaller Downloads (2026-12-17)
+
+- **Publisher Details:** Osmium now identifies Soul Render Studios as its publisher — in the installer, in Windows “Apps & features”, in the app’s file properties, and in Linux package information.
+- **Much Smaller Installers:** Each installer now carries only what its own operating system needs, instead of the offline speech engine for every platform and libraries already built into the app. Downloads and installs are faster and use less disk space.
+- **About Osmium:** Settings → General now shows your Osmium version and links to Soul Render Studios and the source code.
+
 ## 0.8.0 — Claude Plugin (MCP), Plugins Tab & Security Hardening (2026-12-17)
 
 - **Claude (MCP) Plugin:** Connect Claude Desktop or Claude Code to your vault from Settings → Plugins. Claude can search and read notes, follow links and the graph, create and edit notes, properties, tables, canvases and kanban boards, and open things in the Osmium window — locally, over a private connection.
