@@ -34,7 +34,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       matrix: ${{ steps.m.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
       - id: v
@@ -90,7 +90,7 @@ jobs:
       # Optional Authenticode signing for Windows (scripts/sign-windows.cjs). Empty = unsigned.
       WINDOWS_SIGN_COMMAND: ${{ secrets.WINDOWS_SIGN_COMMAND }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
       - uses: actions/setup-node@v4
@@ -125,7 +125,7 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       ONNXRUNTIME_NODE_INSTALL: skip
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
           fetch-depth: 0
