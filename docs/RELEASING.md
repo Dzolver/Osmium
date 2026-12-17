@@ -24,10 +24,30 @@ Paste the printed public key into `LIVE_PATCH_PUBLIC_KEY_PEM` in `src/main/liveP
 2. `npm run typecheck && npm test && npm run secrets:scan`
 3. Commit, then tag and push:
    ```bash
+   git push origin main
    git tag v0.8.1
-   git push origin main --tags
+   git push origin v0.8.1
    ```
+   Push `main` **before** creating the tag. A tag made on an older local commit starts a release of the wrong code; the workflow refuses it when the version doesn't match `package.json`.
 4. The **Release** workflow writes friendly release notes (download guide + the changelog entry, via `scripts/release-notes.mjs` — preview with `node scripts/release-notes.mjs <version>`), builds Windows, macOS and Linux installers into a draft release, then signs and attaches the live patch (`live-patch.json` + zip) and `Osmium-<version>.mcpb`, and publishes the release.
+
+### When a release adds or changes a native module
+
+A live patch only replaces Osmium's JavaScript (`dist/`, `dist-electron/`). If a release adds or upgrades a **native module** (for example `node-pty` in 0.9.0) or changes the Electron version, a live patch would run the new code on an old install that lacks those binaries. It would also report the install as up to date, so the full installer would never be offered.
+
+For such a release, publish **without** a live patch: in a manual run (below) untick *Attach a signed live patch*. Existing installs then fall back to the full installer.
+
+Installs older than the native change will still accept *later* live patches, because old versions don't check for this. Before attaching a live patch again (e.g. 0.9.1 after 0.9.0 added `node-pty`), make sure new features degrade gracefully when the native module is missing. The terminal already shows an error instead of crashing.
+
+### Manual runs (finish or repair a release)
+
+**Actions → Release → Run workflow**, from `main`:
+
+- **tag**: an existing tag, e.g. `v0.9.0`. The code is always built from the tag.
+- **platforms**: `windows,macos,linux`, a subset, or `none` (only sign/attach and publish what the draft already has).
+- **live patch**: see above.
+
+Example: when GitHub has no macOS runners free, cancel the tag run, then run `platforms: none` to publish Windows + Linux. Later, run it again with `platforms: macos` and the live patch unticked. Builds for an already-published release are uploaded to it directly.
 
 ## What clients do
 
