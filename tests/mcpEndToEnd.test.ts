@@ -1,0 +1,271 @@
+/**
+ * End-to-end: real MCP SDK client → built stdio shim (spawned with node) → private pipe/socket
+ * with token auth → McpHost → McpRuntime policy → real VaultService on a temp vault.
+ */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpHost, generateMcpToken } from '../src/main/mcp/mcpHost';
+import { McpRuntime } from '../src/main/mcp/mcpRuntime';
+import { createOsmiumMcpServer, type McpVaultReader } from '../src/main/mcp/mcpTools';
+import { buildMcpb, buildMcpbManifest } from '../src/main/mcp/mcpBundle';
+import { VaultService } from '../src/main/services/vaultService';
+import { DEFAULT_MCP_SETTINGS, type McpApprovalRequest, type McpSettings } from '../src/shared/mcp';
+import { DEFAULT_GRAPH_SETTINGS } from '../src/shared/constants';
+
+const root = path.resolve(__dirname, '..');
+let tmp: string;
+let vaultDir: string;
+let stateDir: string;
+let shimPath: string;
+let vault: VaultService;
+let host: McpHost;
+let runtime: McpRuntime;
+let token = generateMcpToken();
+let settings: McpSettings = { ...DEFAULT_MCP_SETTINGS, enabled: true, approvalMode: 'auto' };
+const approvals: McpApprovalRequest[] = [];
+let approveNext = true;
+
+async function connect(env: Record<string, string> = {}) {
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [shimPath],
+    env: {
+      ...(process.env as Record<string, string>),
+      OSMIUM_MCP_ENDPOINT: path.join(stateDir, 'mcp-endpoint.json'),
+      OSMIUM_MCP_NO_LAUNCH: '1',
+      ...env,
+    },
+    stderr: 'pipe',
+  });
+  const client = new Client({ name: 'vitest-client', version: '1.0.0' });
+  await client.connect(transport);
+  return client;
+}
+
+function textOf(res: any): string {
+  return (res.content as Array<{ text: string }>).map((c) => c.text).join('\n');
+}
+
+beforeAll(async () => {
+  tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'osm-mcp-'));
+  vaultDir = path.join(tmp, 'vault');
+  stateDir = path.join(tmp, 'state');
+  await fs.mkdir(path.join(vaultDir, 'Characters'), { recursive: true });
+  await fs.writeFile(
+    path.join(vaultDir, 'Characters', 'Aria.md'),
+    '---\nrole: captain\n---\n# Aria\n\nAria leads the [[Iron Pact]].\n\n## Allies\n\n- Bren\n\n## Secrets\n\nNone yet.\n'
+  );
+  await fs.writeFile(path.join(vaultDir, 'Iron Pact.md'), '# Iron Pact\n\nA faction. Aria is its captain.\n');
+
+  shimPath = path.join(tmp, 'osmium-mcp-shim.js');
+  execFileSync(process.execPath, [
+    path.join(root, 'node_modules/esbuild/bin/esbuild'),
+    path.join(root, 'src/mcp-shim/osmium-mcp-shim.ts'),
+    '--bundle', '--platform=node', '--format=cjs', `--outfile=${shimPath}`, '--log-level=error',
+  ]);
+
+  vault = new VaultService({ enableWatcher: false, trashItem: async (p) => fs.rm(p, { recursive: true, force: true }) });
+  await vault.openVault(vaultDir);
+
+  runtime = new McpRuntime({
+    getSettings: () => settings,
+    hasVault: () => !!vault.getVaultPath(),
+    fileExists: (p) => vault.getSnapshot().entries.some((e) => e.path === p),
+    readFile: (p) => vault.readFile(p),
+    writeFile: async (p, c) => void (await vault.writeFile(p, c)),
+    createFile: async (p, c) => {
+      if (p.endsWith('.md')) return (await vault.createNote(p, c)).path;
+      await vault.writeFile(p, c);
+      return p;
+    },
+    trashFile: async (p) => void (await vault.deleteEntry(p)),
+    requestApproval: async (req) => {
+      approvals.push(req);
+      return { approved: approveNext };
+    },
+    runUi: async (cmd) => (cmd.kind === 'getActiveContext'
+      ? { activePath: 'Characters/Aria.md', viewMode: 'live', openTabs: [], selection: null, cursor: null }
+      : { ok: true }),
+  });
+
+  const reader: McpVaultReader = {
+    snapshot: () => vault.getSnapshot(),
+    readFile: (p) => vault.readFile(p),
+    search: (q) => vault.searchVault(q),
+    unlinkedMentions: (p) => vault.getUnlinkedMentions(p),
+    graph: (s, c) => vault.getGraphData({ ...DEFAULT_GRAPH_SETTINGS, ...s }, c),
+    history: async () => [],
+    revisionContent: async () => '',
+    ops: {
+      createFolder: async (p) => void (await vault.createFolder(p)),
+      rename: async (a, b, u) => void (await vault.renameEntry(a, b, u)),
+      move: async (a, f, u) => void (await vault.moveEntry(a, f, u)),
+      trash: async (p) => void (await vault.deleteEntry(p)),
+      linkUnlinkedMention: async () => undefined,
+      saveGraphSettings: async () => undefined,
+    },
+  };
+
+  host = new McpHost({
+    stateDir,
+    appVersion: '0.8.0-test',
+    getToken: () => token,
+    createServer: (c) => createOsmiumMcpServer({ runtime, reader, clientId: () => c.id }, '0.8.0-test', McpServer),
+  });
+  await host.start();
+}, 60_000);
+
+afterAll(async () => {
+  await host?.stop();
+  await vault?.close();
+  await fs.rm(tmp, { recursive: true, force: true });
+});
+
+describe('Osmium MCP bridge (end-to-end)', () => {
+  it('rejects connections with a wrong token', async () => {
+    const ep = JSON.parse(await fs.readFile(path.join(stateDir, 'mcp-endpoint.json'), 'utf-8'));
+    const reply = await new Promise<string>((resolve) => {
+      const s = net.connect(ep.pipe, () => s.write(`${JSON.stringify({ type: 'osmium-mcp-hello', token: 'nope' })}\n`));
+      let buf = '';
+      s.on('data', (d) => (buf += d.toString()));
+      s.on('close', () => resolve(buf));
+    });
+    expect(reply).toContain('osmium-mcp-error');
+  });
+
+  it('lists tools and reads notes with links/backlinks', async () => {
+    const client = await connect();
+    const tools = (await client.listTools()).tools.map((t) => t.name);
+    expect(tools).toEqual(expect.arrayContaining(['osmium_read_note', 'osmium_edit_note', 'osmium_kanban', 'osmium_delete']));
+    const res = await client.callTool({ name: 'osmium_read_note', arguments: { path: 'Aria' } });
+    const out = textOf(res);
+    expect(out).toContain('"role": "captain"');
+    expect(out).toContain('Iron Pact');
+    expect(out).toContain('Aria leads the [[Iron Pact]].');
+    const info = textOf(await client.callTool({ name: 'osmium_vault_info', arguments: {} }));
+    expect(info).toContain('"markdown": 2');
+    await client.close();
+  }, 30_000);
+
+  it('edits, inserts into sections, sets properties, builds tables — and can undo', async () => {
+    const client = await connect();
+    let r = await client.callTool({
+      name: 'osmium_edit_note',
+      arguments: { path: 'Characters/Aria.md', edits: [{ find: 'None yet.', replace: 'She is the lost heir of Valmora.' }] },
+    });
+    expect(r.isError).toBeFalsy();
+    r = await client.callTool({ name: 'osmium_insert_text', arguments: { path: 'Aria', position: 'end_of_section', heading: 'Allies', text: '- Kestrel' } });
+    expect(r.isError).toBeFalsy();
+    r = await client.callTool({ name: 'osmium_set_properties', arguments: { path: 'Aria', set: { status: 'alive', tags: ['npc'] }, remove: ['role'] } });
+    expect(r.isError).toBeFalsy();
+    r = await client.callTool({ name: 'osmium_table', arguments: { path: 'Aria', op: 'create', headers: ['Name', 'Rank'], data: [['Bren', 'Mate']], afterHeading: 'Allies' } });
+    expect(r.isError).toBeFalsy();
+    r = await client.callTool({ name: 'osmium_table', arguments: { path: 'Aria', op: 'set_cell', row: 0, col: 1, value: 'First Mate' } });
+    expect(r.isError).toBeFalsy();
+
+    const content = await vault.readFile('Characters/Aria.md');
+    expect(content).toContain('She is the lost heir of Valmora.');
+    expect(content).toMatch(/- Bren\n- Kestrel/);
+    expect(content).toContain('status: alive');
+    expect(content).not.toContain('role: captain');
+    expect(content).toMatch(/\| Bren\s*\| First Mate\s*\|/);
+    expect(content.indexOf('Kestrel')).toBeLessThan(content.indexOf('## Secrets'));
+
+    // Undo the most recent change (table cell) from the activity log
+    const latest = runtime.getActivity()[0];
+    expect(latest.undoable).toBe(true);
+    const undo = await runtime.undoActivity(latest.id);
+    expect(undo.ok).toBe(true);
+    expect(await vault.readFile('Characters/Aria.md')).toMatch(/\| Bren\s*\| Mate\s*\|/);
+
+    // Ambiguous / missing finds fail loudly instead of guessing
+    r = await client.callTool({ name: 'osmium_edit_note', arguments: { path: 'Aria', edits: [{ find: 'does not exist', replace: 'x' }] } });
+    expect(r.isError).toBe(true);
+    await client.close();
+  }, 30_000);
+
+  it('creates notes, canvases and kanban boards', async () => {
+    const client = await connect();
+    let r = await client.callTool({ name: 'osmium_create_note', arguments: { path: 'Places/Valmora', content: '# Valmora\n\nHome of [[Aria]].\n' } });
+    expect(r.isError).toBeFalsy();
+    expect(await vault.readFile('Places/Valmora.md')).toContain('[[Aria]]');
+    r = await client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/Board', op: 'create', addNodes: [{ id: 'a', type: 'text', x: 0, y: 0, text: 'Aria' }, { id: 'b', type: 'file', x: 300, y: 0, file: 'Iron Pact.md' }], addEdges: [{ fromNode: 'a', toNode: 'b', label: 'leads' }] } });
+    expect(r.isError).toBeFalsy();
+    const canvas = JSON.parse(await vault.readFile('Maps/Board.canvas'));
+    expect(canvas.edges[0].label).toBe('leads');
+    r = await client.callTool({ name: 'osmium_kanban', arguments: { path: 'Plot', op: 'create' } });
+    expect(r.isError).toBeFalsy();
+    const board = JSON.parse(textOf(await client.callTool({ name: 'osmium_kanban', arguments: { path: 'Plot', op: 'read' } })));
+    const col = board.columns[0].id;
+    r = await client.callTool({ name: 'osmium_kanban', arguments: { path: 'Plot', op: 'add_card', columnId: col, title: 'Reveal the heir', linkedNotes: ['Characters/Aria.md'] } });
+    expect(r.isError).toBeFalsy();
+    expect(await vault.readFile('Plot.kanban')).toContain('Reveal the heir');
+    await client.close();
+  }, 30_000);
+
+  it('enforces review mode, permissions, the enabled switch and protected paths', async () => {
+    const client = await connect();
+    settings = { ...settings, approvalMode: 'review' };
+    approveNext = false;
+    let r = await client.callTool({ name: 'osmium_insert_text', arguments: { path: 'Iron Pact', text: 'Denied text' } });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(/declined/);
+    expect(approvals.at(-1)?.after).toContain('Denied text');
+    expect(await vault.readFile('Iron Pact.md')).not.toContain('Denied text');
+
+    approveNext = true;
+    r = await client.callTool({ name: 'osmium_insert_text', arguments: { path: 'Iron Pact', text: 'Approved text' } });
+    expect(r.isError).toBeFalsy();
+    expect(await vault.readFile('Iron Pact.md')).toContain('Approved text');
+
+    r = await client.callTool({ name: 'osmium_delete', arguments: { path: 'Iron Pact' } });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(/destructive/);
+
+    r = await client.callTool({ name: 'osmium_create_note', arguments: { path: '.osmium/config.json', content: '{}' } });
+    expect(r.isError).toBe(true);
+    r = await client.callTool({ name: 'osmium_create_note', arguments: { path: '../escape.md', content: 'x' } });
+    expect(r.isError).toBe(true);
+
+    settings = { ...settings, enabled: false };
+    r = await client.callTool({ name: 'osmium_read_note', arguments: { path: 'Aria' } });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(/turned off/);
+    settings = { ...settings, enabled: true, approvalMode: 'auto' };
+    await client.close();
+  }, 30_000);
+
+  it('drops sessions on token rotation and serves an offline status when Osmium is unreachable', async () => {
+    token = generateMcpToken();
+    await host.refreshCredentials();
+    const ok = await connect();
+    expect((await ok.listTools()).tools.length).toBeGreaterThan(10);
+    await ok.close();
+
+    const offline = await connect({ OSMIUM_MCP_ENDPOINT: path.join(tmp, 'missing.json') });
+    const tools = (await offline.listTools()).tools.map((t) => t.name);
+    expect(tools).toEqual(['osmium_status']);
+    const r = await offline.callTool({ name: 'osmium_status', arguments: {} });
+    expect(textOf(r)).toMatch(/not reachable/);
+    await offline.close();
+  }, 30_000);
+
+  it('builds a valid .mcpb bundle without secrets', async () => {
+    const out = path.join(tmp, 'osmium.mcpb');
+    await buildMcpb({ shimSourcePath: shimPath, iconPath: path.join(root, 'build/icon.png'), version: '0.8.0', outPath: out });
+    const AdmZip = (await import('adm-zip')).default;
+    const zip = new AdmZip(out);
+    const names = zip.getEntries().map((e) => e.entryName).sort();
+    expect(names).toEqual(['icon.png', 'manifest.json', 'server/osmium-mcp-shim.js']);
+    const manifest = JSON.parse(zip.readAsText('manifest.json'));
+    expect(manifest).toMatchObject(buildMcpbManifest('0.8.0', true));
+    expect(zip.readAsText('server/osmium-mcp-shim.js')).not.toContain(token);
+  });
+});

@@ -1,0 +1,124 @@
+/**
+ * Shared types for the "Claude (MCP)" plugin — the local Model Context Protocol bridge that lets
+ * Claude Desktop / Claude Code read and operate an open Osmium vault.
+ */
+
+/** Capability tiers a user can grant independently in Settings → Plugins. */
+export type McpPermission = 'read' | 'write' | 'destructive' | 'ui';
+
+/**
+ * review: every change Claude proposes is shown in Osmium (with a diff) and waits for Approve/Deny.
+ * auto:   changes apply immediately (still logged, versioned and undoable).
+ */
+export type McpApprovalMode = 'review' | 'auto';
+
+export interface McpSettings {
+  enabled: boolean;
+  permissions: Record<McpPermission, boolean>;
+  approvalMode: McpApprovalMode;
+}
+
+export const DEFAULT_MCP_SETTINGS: McpSettings = {
+  enabled: false,
+  permissions: { read: true, write: true, destructive: false, ui: true },
+  approvalMode: 'review',
+};
+
+export function normalizeMcpSettings(raw: Partial<McpSettings> | undefined | null): McpSettings {
+  const perms = { ...DEFAULT_MCP_SETTINGS.permissions, ...(raw?.permissions ?? {}) };
+  return {
+    enabled: raw?.enabled === true,
+    permissions: {
+      read: perms.read !== false,
+      write: perms.write === true,
+      destructive: perms.destructive === true,
+      ui: perms.ui === true,
+    },
+    approvalMode: raw?.approvalMode === 'auto' ? 'auto' : 'review',
+  };
+}
+
+export interface McpConnectedClient {
+  id: string;
+  name: string;
+  version?: string;
+  connectedAt: number;
+}
+
+export interface McpStatus {
+  settings: McpSettings;
+  running: boolean;
+  endpoint: string | null;
+  clients: McpConnectedClient[];
+  /** Absolute path of the installed stdio shim (for Claude Code / other MCP clients). */
+  shimPath: string | null;
+  /** Ready-to-paste commands for MCP clients. */
+  clientCommands: { claudeCode: string; claudeCodeNoNode: string; genericJson: string } | null;
+  error?: string;
+}
+
+export type McpActivityStatus = 'applied' | 'denied' | 'failed' | 'undone';
+
+export interface McpActivityEntry {
+  id: string;
+  at: number;
+  tool: string;
+  summary: string;
+  permission: McpPermission;
+  status: McpActivityStatus;
+  path?: string;
+  /** Present for content edits so the change can be undone. */
+  undoable?: boolean;
+  error?: string;
+}
+
+/** A change waiting for the user's decision in review mode. */
+export interface McpApprovalRequest {
+  id: string;
+  tool: string;
+  summary: string;
+  permission: McpPermission;
+  path?: string;
+  /** For content edits: text before/after so the UI can show a diff. */
+  before?: string;
+  after?: string;
+  /** For non-content operations (rename, delete, move…), a human-readable detail line. */
+  detail?: string;
+}
+
+export interface McpApprovalDecision {
+  approved: boolean;
+  /** Approve this and every further request from the same client until the app restarts. */
+  trustSession?: boolean;
+}
+
+/** Commands Claude can ask the Osmium UI (renderer) to perform. */
+export type McpUiCommand =
+  | { kind: 'getActiveContext' }
+  | { kind: 'openNote'; path: string; newTab?: boolean }
+  | { kind: 'openGraph'; localPath?: string | null }
+  | { kind: 'setViewMode'; mode: 'live' | 'source' | 'reading' | 'book' }
+  | { kind: 'replaceSelection'; text: string }
+  | { kind: 'insertAtCursor'; text: string }
+  | { kind: 'toast'; message: string };
+
+export interface McpUiRequest {
+  id: string;
+  type: 'command' | 'approval';
+  command?: McpUiCommand;
+  approval?: McpApprovalRequest;
+}
+
+export interface McpActiveContext {
+  activePath: string | null;
+  viewMode: string;
+  openTabs: string[];
+  selection: { text: string; from: number; to: number } | null;
+  cursor: { line: number; column: number } | null;
+}
+
+export const MCP_CLAUDE_AUTHOR = {
+  id: 'claude-mcp',
+  displayName: 'Claude (MCP)',
+  avatarColor: '#D97757',
+} as const;

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Check, FolderOpen, Moon, RotateCcw, Sun, X } from 'lucide-react';
+import { Check, FolderOpen, Moon, Puzzle, RotateCcw, Settings2, Sun, X } from 'lucide-react';
+import { McpPluginPanel } from '../Plugins/McpPluginPanel';
 import { resolveTheme, THEME_PRESETS } from '../../../shared/themes';
 import type { ThemeColors, ThemeSettings, UpdaterStatus } from '../../../shared/types';
 
@@ -18,6 +19,7 @@ interface SettingsModalProps {
   onInstallUpdate: () => void;
   onShowReleaseNotes: () => void;
   onClose: () => void;
+  onToast?: (msg: string) => void;
 }
 
 const COLOR_FIELDS: Array<{ key: keyof ThemeColors; label: string }> = [
@@ -46,8 +48,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onInstallUpdate,
   onShowReleaseNotes,
   onClose,
+  onToast,
 }) => {
   const { preset, colors } = resolveTheme(themeSettings);
+  const [tab, setTab] = React.useState<'general' | 'plugins'>('general');
+  // Changing the update source requires a native confirmation, so commit on Enter/blur only.
+  const [feedDraft, setFeedDraft] = React.useState(updateFeedUrl);
+  React.useEffect(() => setFeedDraft(updateFeedUrl), [updateFeedUrl]);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -65,7 +72,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             borderBottom: '1px solid var(--border-subtle)',
           }}
         >
-          <div style={{ fontSize: 16, fontWeight: 600 }}>Osmium Settings</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <div style={{ fontSize: 16, fontWeight: 600 }}>Osmium Settings</div>
+            <div className="settings-tabs" role="tablist">
+              <button role="tab" aria-selected={tab === 'general'} className={tab === 'general' ? 'active' : ''} onClick={() => setTab('general')}>
+                <Settings2 size={13} /> General
+              </button>
+              <button role="tab" aria-selected={tab === 'plugins'} className={tab === 'plugins' ? 'active' : ''} onClick={() => setTab('plugins')}>
+                <Puzzle size={13} /> Plugins
+              </button>
+            </div>
+          </div>
           <button className="icon-btn" onClick={onClose}>
             <X size={16} />
           </button>
@@ -80,6 +97,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             gap: 20,
           }}
         >
+          {tab === 'plugins' ? (
+            <McpPluginPanel onToast={onToast} />
+          ) : (
+          <>
           {/* Theme Presets */}
           <section>
             <div
@@ -341,8 +362,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <input
                 className="low-input"
-                value={updateFeedUrl}
-                onChange={(e) => onUpdateFeedUrl(e.target.value)}
+                value={feedDraft}
+                onChange={(e) => setFeedDraft(e.target.value)}
+                onBlur={() => {
+                  if (feedDraft.trim() !== updateFeedUrl.trim()) onUpdateFeedUrl(feedDraft.trim());
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                  if (e.key === 'Escape') setFeedDraft(updateFeedUrl);
+                }}
                 placeholder="Default: https://github.com/Dzolver/Osmium (or enter custom URL / folder)"
                 style={{ flex: 1, fontSize: 12 }}
               />
@@ -351,6 +379,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             </div>
           </section>
+          </>
+          )}
         </div>
       </div>
     </div>

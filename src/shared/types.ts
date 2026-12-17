@@ -398,6 +398,10 @@ export interface AppConfig {
   userProfile?: UserProfile;
   userProfilePrivateKey?: string;
   syncedVaultFolders?: Record<string, string>;
+  /** Claude (MCP) plugin settings. */
+  mcp?: import('./mcp').McpSettings;
+  /** Secret for local MCP clients (encrypted at rest; never sent to the renderer). */
+  mcpToken?: string;
 }
 
 export interface DictationEvent {

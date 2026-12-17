@@ -160,6 +160,27 @@ const api: OsmiumAPI = {
       ipcRenderer.removeListener('osmium:sharedPrefsReceived', handler);
     };
   },
+
+  // ---- Claude (MCP) plugin ----
+  mcpGetStatus: () => ipcRenderer.invoke('osmium:mcpGetStatus'),
+  mcpGetActivity: () => ipcRenderer.invoke('osmium:mcpGetActivity'),
+  mcpSaveSettings: (partial) => ipcRenderer.invoke('osmium:mcpSaveSettings', partial),
+  mcpRotateToken: () => ipcRenderer.invoke('osmium:mcpRotateToken'),
+  mcpInstallClaudeDesktop: () => ipcRenderer.invoke('osmium:mcpInstallClaudeDesktop'),
+  mcpRevealBundle: () => ipcRenderer.invoke('osmium:mcpRevealBundle'),
+  mcpUndo: (entryId, force) => ipcRenderer.invoke('osmium:mcpUndo', entryId, force),
+  mcpUiRespond: (requestId, payload) => ipcRenderer.invoke('osmium:mcpUiRespond', requestId, payload),
+  onMcpStatus: (callback) => subscribe('osmium:mcpStatus', callback),
+  onMcpActivity: (callback) => subscribe('osmium:mcpActivity', callback),
+  onMcpUiRequest: (callback) => subscribe('osmium:mcpUiRequest', callback),
 };
+
+function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
+  const handler = (_event: Electron.IpcRendererEvent, payload: T) => callback(payload);
+  ipcRenderer.on(channel, handler);
+  return () => {
+    ipcRenderer.removeListener(channel, handler);
+  };
+}
 
 contextBridge.exposeInMainWorld('osmium', api);

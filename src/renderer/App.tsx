@@ -64,6 +64,9 @@ import { SyncSessionModal } from './components/Sync/SyncSessionModal';
 import { FileExplorer } from './components/Sidebar/FileExplorer';
 import { SearchPanel } from './components/Sidebar/SearchPanel';
 import { TagsPanel } from './components/Sidebar/TagsPanel';
+import { McpApprovalModal } from './components/Plugins/McpApprovalModal';
+import { getEditorView } from './components/Editor/editorRegistry';
+import type { McpActiveContext, McpApprovalDecision, McpUiRequest } from '../shared/mcp';
 
 type LeftTab = 'files' | 'search' | 'tags' | 'starred';
 
@@ -1099,6 +1102,110 @@ export const App: React.FC = () => {
 
   const activeParsedNote = activeFilePath ? snapshot?.notes[activeFilePath] : undefined;
 
+
+  // ---------------- Claude (MCP) bridge: UI commands + approval queue ----------------
+  const [mcpApprovals, setMcpApprovals] = useState<McpUiRequest[]>([]);
+  const mcpCtxRef = useRef({
+    openFileTab,
+    openGlobalGraphTab,
+    setRightOpen,
+    setViewMode,
+    showToast,
+    activeTab,
+    columns,
+    viewMode,
+  });
+  mcpCtxRef.current = {
+    openFileTab,
+    openGlobalGraphTab,
+    setRightOpen,
+    setViewMode,
+    showToast,
+    activeTab,
+    columns,
+    viewMode,
+  };
+
+  useEffect(() => {
+    return window.osmium.onMcpUiRequest(async (req) => {
+      if (req.type === 'approval' && req.approval) {
+        setMcpApprovals((q) => [...q, req]);
+        return;
+      }
+      const cmd = req.command;
+      const ctx = mcpCtxRef.current;
+      const reply = (payload: { ok: boolean; result?: unknown; error?: string }) =>
+        void window.osmium.mcpUiRespond(req.id, payload);
+      if (!cmd) return reply({ ok: false, error: 'Missing command' });
+      try {
+        const activePath = ctx.activeTab?.kind === 'file' ? ctx.activeTab.path ?? null : null;
+        switch (cmd.kind) {
+          case 'getActiveContext': {
+            const ed = getEditorView(activePath);
+            const sel = ed?.view.state.selection.main;
+            const line = sel ? ed!.view.state.doc.lineAt(sel.head) : null;
+            const result: McpActiveContext = {
+              activePath,
+              viewMode: ctx.viewMode,
+              openTabs: ctx.columns.flatMap((c) => c.tabs.filter((t) => t.kind === 'file').map((t) => t.path ?? t.id)),
+              selection:
+                ed && sel && ed.path === activePath
+                  ? { text: ed.view.state.sliceDoc(sel.from, sel.to), from: sel.from, to: sel.to }
+                  : null,
+              cursor: line && sel ? { line: line.number, column: sel.head - line.from + 1 } : null,
+            };
+            return reply({ ok: true, result });
+          }
+          case 'openNote':
+            await ctx.openFileTab(cmd.path);
+            return reply({ ok: true });
+          case 'openGraph':
+            if (cmd.localPath) {
+              await ctx.openFileTab(cmd.localPath);
+              ctx.setRightOpen(true);
+            } else {
+              ctx.openGlobalGraphTab();
+            }
+            return reply({ ok: true });
+          case 'setViewMode':
+            ctx.setViewMode(cmd.mode);
+            return reply({ ok: true });
+          case 'replaceSelection':
+          case 'insertAtCursor': {
+            const ed = getEditorView(activePath);
+            if (!ed || ed.path !== activePath) return reply({ ok: false, error: 'No editable note is focused in Osmium (switch to Live or Source mode).' });
+            const sel = ed.view.state.selection.main;
+            const from = cmd.kind === 'replaceSelection' ? sel.from : sel.head;
+            const to = cmd.kind === 'replaceSelection' ? sel.to : sel.head;
+            ed.view.dispatch({
+              changes: { from, to, insert: cmd.text },
+              selection: { anchor: from + cmd.text.length },
+              userEvent: 'input.claude',
+              scrollIntoView: true,
+            });
+            return reply({ ok: true });
+          }
+          case 'toast':
+            ctx.showToast(cmd.message.slice(0, 200));
+            return reply({ ok: true });
+          default:
+            return reply({ ok: false, error: 'Unknown command' });
+        }
+      } catch (err) {
+        return reply({ ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+    });
+  }, []);
+
+  const decideMcpApproval = useCallback((decision: McpApprovalDecision) => {
+    setMcpApprovals((q) => {
+      const [head, ...rest] = q;
+      if (head) void window.osmium.mcpUiRespond(head.id, decision);
+      return rest;
+    });
+  }, []);
+
+
   return (
     <div className="app-shell">
       {booting && <StartupSplash status={updaterStatus} phaseText={bootPhase} />}
@@ -1863,6 +1970,16 @@ export const App: React.FC = () => {
             setShowWhatsNew(true);
           }}
           onClose={() => setShowSettings(false)}
+          onToast={showToast}
+        />
+      )}
+
+      {mcpApprovals[0]?.approval && (
+        <McpApprovalModal
+          key={mcpApprovals[0].id}
+          request={mcpApprovals[0].approval}
+          queued={mcpApprovals.length - 1}
+          onDecide={decideMcpApproval}
         />
       )}
 

@@ -42,6 +42,8 @@ import { SyncHostService } from './services/syncHostService';
 import { SyncLogService } from './services/syncLogService';
 import { getRunningAppVersion, UpdaterService } from './services/updaterService';
 import { VaultService } from './services/vaultService';
+import { setupMcpIntegration } from './mcp/mcpIntegration';
+import { MCP_CLAUDE_AUTHOR } from '../shared/mcp';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -203,6 +205,8 @@ async function readAppConfig(): Promise<AppConfig> {
       userProfile: parsed.userProfile,
       userProfilePrivateKey: unprotectSecret(parsed.userProfilePrivateKey),
       syncedVaultFolders: parsed.syncedVaultFolders ?? {},
+      mcp: parsed.mcp,
+      mcpToken: unprotectSecret(parsed.mcpToken),
     };
     updaterService.setConfiguredFeed(cfg.updateFeedUrl ?? '');
     return cfg;
@@ -222,7 +226,11 @@ async function readAppConfig(): Promise<AppConfig> {
 async function writeAppConfig(next: AppConfig): Promise<void> {
   await fs.mkdir(path.dirname(getAppConfigPath()), { recursive: true });
   // The Ed25519 identity key is encrypted at rest with the OS keychain/DPAPI when available.
-  const onDisk: AppConfig = { ...next, userProfilePrivateKey: protectSecret(next.userProfilePrivateKey) };
+  const onDisk: AppConfig = {
+    ...next,
+    userProfilePrivateKey: protectSecret(next.userProfilePrivateKey),
+    mcpToken: protectSecret(next.mcpToken),
+  };
   await fs.writeFile(getAppConfigPath(), JSON.stringify(onDisk, null, 2), 'utf-8');
 }
 
@@ -347,6 +355,50 @@ async function maybeRecordSoloHistory(relPath: string, nextContent: string): Pro
   soloHistoryLastSnapshot.set(norm, { content: nextContent, at: now });
 }
 
+/**
+ * The single sync-aware write path used by the editor AND by Claude (MCP). When `asClaude` is set
+ * the revision is attributed to "Claude (MCP)" in note history instead of the local user.
+ */
+async function writeVaultFile(relPath: string, content: string, asClaude = false) {
+  const vaultRoot = vaultService.getVaultPath();
+  const previous =
+    asClaude && vaultRoot ? await vaultService.readFile(relPath).catch(() => '') : undefined;
+  const snap = await vaultService.writeFile(relPath, content);
+  if (asClaude) {
+    if (vaultRoot && normalizeVaultPath(relPath).toLowerCase().endsWith('.md')) {
+      await recordNoteRevision({
+        vaultRoot,
+        notePath: normalizeVaultPath(relPath),
+        author: MCP_CLAUDE_AUTHOR,
+        previousContent: previous ?? '',
+        nextContent: content,
+      }).catch(() => undefined);
+      soloHistoryLastSnapshot.set(normalizeVaultPath(relPath), { content, at: Date.now() });
+    }
+  } else {
+    await maybeRecordSoloHistory(relPath, content);
+  }
+  if (syncHostService.isHosting()) {
+    await syncHostService.notifyMasterFileOp('writeFile', relPath);
+  } else if (syncClientService.isConnected()) {
+    await syncClientService.sendFileOp('writeFile', relPath, {
+      contentBase64: Buffer.from(content, 'utf-8').toString('base64'),
+    });
+  }
+  return snap;
+}
+
+const mcpIntegration = setupMcpIntegration({
+  vaultService,
+  getWindow: () => mainWindow,
+  readAppConfig: () => readAppConfig(),
+  writeAppConfig: (cfg) => writeAppConfig(cfg),
+  writeVaultFileAsClaude: async (relPath, content) => {
+    await writeVaultFile(relPath, content, true);
+  },
+  appVersion: () => getRunningAppVersion(),
+});
+
 function registerIpcHandlers(): void {
   secureHandle('osmium:getAppConfig', async () => {
     const cfg = await readAppConfig();
@@ -354,6 +406,7 @@ function registerIpcHandlers(): void {
     return {
       ...cfg,
       userProfilePrivateKey: undefined,
+      mcpToken: undefined,
     };
   });
 
@@ -394,7 +447,7 @@ function registerIpcHandlers(): void {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('osmium:syncStateChanged', await getCurrentSyncState());
       }
-      return { ...next, userProfilePrivateKey: undefined };
+      return { ...next, userProfilePrivateKey: undefined, mcpToken: undefined };
     }
   );
 
@@ -459,7 +512,7 @@ function registerIpcHandlers(): void {
           next.theme
         );
       }
-      return { ...next, userProfilePrivateKey: undefined };
+      return { ...next, userProfilePrivateKey: undefined, mcpToken: undefined };
     }
   );
 
@@ -569,18 +622,9 @@ function registerIpcHandlers(): void {
     return content;
   });
 
-  secureHandle('osmium:writeFile', async (_e, relPath: string, content: string) => {
-    const snap = await vaultService.writeFile(relPath, content);
-    await maybeRecordSoloHistory(relPath, content);
-    if (syncHostService.isHosting()) {
-      await syncHostService.notifyMasterFileOp('writeFile', relPath);
-    } else if (syncClientService.isConnected()) {
-      await syncClientService.sendFileOp('writeFile', relPath, {
-        contentBase64: Buffer.from(content, 'utf-8').toString('base64'),
-      });
-    }
-    return snap;
-  });
+  secureHandle('osmium:writeFile', async (_e, relPath: string, content: string) =>
+    writeVaultFile(relPath, content)
+  );
 
   secureHandle('osmium:createNote', async (_e, relPath: string, content?: string) => {
     const res = await vaultService.createNote(relPath, content);
@@ -1052,6 +1096,7 @@ if (gotSingleInstanceLock) {
     });
 
     registerIpcHandlers();
+    mcpIntegration.registerIpc();
     // Migrate any plaintext identity key written by older versions to encrypted storage.
     try {
       const cfg = await readAppConfig();
@@ -1060,6 +1105,7 @@ if (gotSingleInstanceLock) {
       // non-fatal
     }
     await createWindow();
+    void mcpIntegration.init();
     if (process.env.OSMIUM_LIVE_PATCH_REJECTED) {
       const rejected = process.env.OSMIUM_LIVE_PATCH_REJECTED;
       mainWindow?.webContents.once('did-finish-load', () => {
@@ -1077,6 +1123,7 @@ if (gotSingleInstanceLock) {
 }
 
 app.on('window-all-closed', async () => {
+  await mcpIntegration.stop().catch(() => undefined);
   await syncHostService.stop();
   await syncClientService.disconnect();
   await dictationService.stop();

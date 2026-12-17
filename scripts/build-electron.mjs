@@ -40,6 +40,17 @@ export async function buildElectron() {
       entryPoints: [path.resolve(rootDir, 'src/main/preload.ts')],
       outfile: path.resolve(rootDir, 'dist-electron/preload.js'),
     }),
+    // Standalone stdio bridge launched by MCP clients (no deps, no electron).
+    esbuild.build({
+      bundle: true,
+      platform: 'node',
+      target: 'node18',
+      format: 'cjs',
+      sourcemap: false,
+      entryPoints: [path.resolve(rootDir, 'src/mcp-shim/osmium-mcp-shim.ts')],
+      outfile: path.resolve(rootDir, 'dist-electron/osmium-mcp-shim.js'),
+      banner: { js: '#!/usr/bin/env node' },
+    }),
   ]);
 }
 

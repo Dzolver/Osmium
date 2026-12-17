@@ -38,10 +38,23 @@ export function isTrustedSender(event: IpcMainInvokeEvent): boolean {
  * Drop-in replacement for ipcMain.handle that rejects calls from any frame other than the
  * Osmium UI itself (defence in depth if a page is ever navigated / framed unexpectedly).
  */
+const internalHandlers = new Map<string, (event: IpcMainInvokeEvent, ...args: any[]) => any>();
+
+/**
+ * Invoke a privileged handler from the main process itself (used by the MCP bridge so Claude's
+ * operations run through exactly the same code — including sync propagation — as the UI's).
+ */
+export async function invokeInternal<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
+  const fn = internalHandlers.get(channel);
+  if (!fn) throw new Error(`No handler for ${channel}`);
+  return (await fn({ senderFrame: null } as unknown as IpcMainInvokeEvent, ...args)) as T;
+}
+
 export function secureHandle(
   channel: string,
   listener: (event: IpcMainInvokeEvent, ...args: any[]) => any
 ): void {
+  internalHandlers.set(channel, listener);
   ipcMain.handle(channel, (event, ...args) => {
     if (!isTrustedSender(event)) {
       throw new Error(`Blocked IPC "${channel}" from untrusted frame`);

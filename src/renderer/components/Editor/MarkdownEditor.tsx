@@ -85,6 +85,7 @@ import {
   stripMdExtension,
 } from '../../../shared/constants';
 import { renderColumnsHtml } from './markdownRender';
+import { registerEditorView } from './editorRegistry';
 
 export interface MarkdownEditorHandle {
   toggleBulletList: () => void;
@@ -1392,6 +1393,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     });
 
     viewRef.current = view;
+    const unregisterFromMcp = registerEditorView(notePath, view);
 
     if (editorHandleRef) {
       const toggleLinePrefix = (prefix: string) => {
@@ -1496,6 +1498,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     }
 
     return () => {
+      unregisterFromMcp();
       if (editorHandleRef) editorHandleRef.current = null;
       view.destroy();
       viewRef.current = null;

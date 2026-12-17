@@ -20,6 +20,13 @@ import type {
   VaultSearchHit,
   VaultSnapshot,
 } from './types';
+import type {
+  McpActivityEntry,
+  McpApprovalDecision,
+  McpSettings,
+  McpStatus,
+  McpUiRequest,
+} from './mcp';
 
 export interface OsmiumAPI {
   getAppConfig: () => Promise<AppConfig>;
@@ -119,4 +126,20 @@ export interface OsmiumAPI {
   onSyncAwareness: (callback: (payload: { notePath: string; awarenessBase64: string }) => void) => () => void;
   onSyncToast: (callback: (message: string) => void) => () => void;
   onSharedPrefsReceived: (callback: (payload: { graph?: GraphSettings; theme?: ThemeSettings }) => void) => () => void;
+
+  // ---- Claude (MCP) plugin (v0.8.0+) ----
+  mcpGetStatus: () => Promise<McpStatus>;
+  mcpGetActivity: () => Promise<McpActivityEntry[]>;
+  mcpSaveSettings: (partial: Partial<McpSettings>) => Promise<McpStatus>;
+  mcpRotateToken: () => Promise<McpStatus>;
+  mcpInstallClaudeDesktop: () => Promise<{ path: string; opened: boolean; error?: string }>;
+  mcpRevealBundle: () => Promise<void>;
+  mcpUndo: (entryId: string, force?: boolean) => Promise<{ ok: boolean; message: string }>;
+  mcpUiRespond: (
+    requestId: string,
+    payload: McpApprovalDecision | { ok: boolean; result?: unknown; error?: string }
+  ) => Promise<void>;
+  onMcpStatus: (callback: (status: McpStatus) => void) => () => void;
+  onMcpActivity: (callback: (entries: McpActivityEntry[]) => void) => () => void;
+  onMcpUiRequest: (callback: (req: McpUiRequest) => void) => () => void;
 }

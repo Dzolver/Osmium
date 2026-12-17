@@ -97,6 +97,11 @@ export async function getRevisionContent(
   notePath: string,
   revisionId: string
 ): Promise<string> {
+  // Revision ids are generated as `<epoch-ms>-<hex>`; reject anything else so a crafted id
+  // (e.g. "../../secret") can't read files outside the note's history folder.
+  if (!/^\d{10,16}-[0-9a-f]{4,32}$/.test(revisionId)) {
+    throw new Error('Invalid revision id.');
+  }
   const revFile = path.join(getNoteHistoryDir(vaultRoot, notePath), `${revisionId}.txt`);
   return fs.readFile(revFile, 'utf-8');
 }

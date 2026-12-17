@@ -1,6 +1,6 @@
 {
   "name": "osmium",
-  "version": "0.3.0",
+  "version": "0.8.0",
   "description": "Local-first desktop Markdown knowledge and world-building workspace",
   "repository": "https://github.com/Dzolver/Osmium",
   "private": true,
@@ -102,6 +102,7 @@
     "@huggingface/transformers": "^4.3.2",
     "@lezer/highlight": "^1.2.1",
     "@lezer/markdown": "^1.4.2",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "adm-zip": "^0.6.1",
     "chokidar": "^4.0.3",
     "codemirror": "^6.0.1",
@@ -117,7 +118,8 @@
     "y-codemirror.next": "^0.3.6",
     "y-protocols": "^1.0.7",
     "yaml": "^2.7.0",
-    "yjs": "^13.6.33"
+    "yjs": "^13.6.33",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/adm-zip": "^0.5.8",
