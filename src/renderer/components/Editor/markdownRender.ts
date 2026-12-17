@@ -1,4 +1,6 @@
 import DOMPurify from 'dompurify';
+import { imagePresentation, parseImageOptions } from '../../../shared/imageLayout';
+import { resolveFont } from '../../../shared/fonts';
 import { marked } from 'marked';
 import { classifyAttachment, getPosixBasename, stripMdExtension } from '../../../shared/constants';
 import { extractFrontmatter, parseWikiLinkContent } from '../../../shared/parser/markdownParser';
@@ -71,7 +73,10 @@ function renderInlineMarkdownFragment(
       const cat = classifyAttachment(resolved.extension);
       const url = window.osmium.getAssetUrl(resolved.path);
       if (cat === 'image') {
-        return `<img class="embed-image" src="${escapeHtml(url)}" alt="${escapeHtml(resolved.name)}" />`;
+        const opts = parseImageOptions(parsed.alias);
+        const pres = imagePresentation(opts);
+        const alt = escapeHtml(opts.alt ?? resolved.name);
+        return `<span class="${pres.className}"${pres.style ? ` style="${pres.style}"` : ''}><img class="embed-image" src="${escapeHtml(url)}" alt="${alt}" /></span>`;
       }
       if (cat === 'audio') {
         return `<audio controls src="${escapeHtml(url)}"></audio>`;
@@ -117,7 +122,7 @@ export function renderColumnsHtml(
   resolveEntry: (target: string) => VaultEntry | null,
   notes: Record<string, ParsedNote>
 ): string {
-  return sanitizeRenderedHtml(renderColumnsHtmlUnsafe(columnCount, innerBlock, resolveEntry, notes));
+  return sanitizeRenderedHtml(applyFontSpans(renderColumnsHtmlUnsafe(columnCount, innerBlock, resolveEntry, notes)));
 }
 
 function renderColumnsHtmlUnsafe(
@@ -178,5 +183,13 @@ export function renderMarkdownToHtml(
     html = html.replace(`<div data-osmium-col-placeholder="${idx}"></div>`, () => colHtml);
   });
 
-  return sanitizeRenderedHtml(html);
+  return sanitizeRenderedHtml(applyFontSpans(html));
+}
+
+/** `<span data-font="x">` → add the resolved font stack (only catalog fonts or plain font names). */
+function applyFontSpans(html: string): string {
+  return html.replace(/<span data-font="([^"<>]{1,60})">/g, (full, value: string) => {
+    const font = resolveFont(value);
+    return font ? `<span data-font="${escapeHtml(value)}" style="font-family: ${escapeHtml(font.stack)}">` : full;
+  });
 }

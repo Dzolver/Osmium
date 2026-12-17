@@ -65,7 +65,13 @@ Claude can never modify the hidden `.osmium/` folder (vault config, ownership, h
 | `osmium_remove_image` | write (+ destructive to delete) | Remove an image from a note, then keep it, move it to another note, or delete it permanently if unused |
 | `osmium_gallery` | read / ui | List images with the notes that use them; open the Gallery focused on one |
 | `osmium_graph_settings` | read / ui | Colour groups, node/label/link look, opacity, physics presets, saved views — applied live |
+| `osmium_find_empty_notes` | read | Notes with no text (empty or only a title), with backlink counts, for cleaning up |
 | `osmium_appearance` | ui | Flat / Frosted Glass / E-ink, glass colours, E-ink brightness, default note font |
+
+### Formatting Claude can use
+
+- Image layout: `![[Attachments/map.webp|right 320]]` (also `left`, `center`, `full`, `inline`, a width in px or `%`).
+- A font for part of a note: `<span data-font="cinzel">text</span>` (a bundled font id, or an installed font name).
 
 ## How it works
 

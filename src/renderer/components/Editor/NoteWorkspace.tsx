@@ -25,6 +25,7 @@ import {
   Underline,
   ZoomIn,
   ZoomOut,
+  ImagePlus,
 } from 'lucide-react';
 import type {
   EditorViewMode,
@@ -122,6 +123,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   const [dictationStatus, setDictationStatus] = useState('');
 
   const editorHandleRef = useRef<MarkdownEditorHandle | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
   const dictatingRef = useRef(false);
   dictatingRef.current = dictating;
   const audioCleanupRef = useRef<(() => Promise<void>) | null>(null);
@@ -606,6 +608,33 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
                 <SeparatorHorizontal size={14} />
               </button>
             </div>
+          )}
+
+          {/* Insert image(s) from a file picker */}
+          {onAddImages && viewMode !== 'reading' && viewMode !== 'book' && (
+            <>
+              <button
+                className="low-btn"
+                style={{ padding: '4px 8px', fontSize: 12 }}
+                title="Insert image (or paste / drop one into the note). Right-click an image for layout and size."
+                onClick={() => imageInputRef.current?.click()}
+              >
+                <ImagePlus size={13} color="var(--accent-sage)" />
+                <span>Image</span>
+              </button>
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  e.target.value = '';
+                  if (files.length) editorHandleRef.current?.addImages(files);
+                }}
+              />
+            </>
           )}
 
           {/* Voice Dictation Toggle */}

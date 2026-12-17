@@ -10,6 +10,33 @@ export interface ReleaseNoteEntry {
 
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.11.0',
+    title: 'A Tidy Gallery Grid, Image Layouts, Fonts for Any Text & Vault Cleanup',
+    date: '2026-12-18',
+    highlights: [
+      {
+        category: 'Gallery Grid',
+        description:
+          'The Gallery is now a neat grid where images snap together like building blocks. Drag a picture to reshuffle it (as often as you like), drag its corner to make it bigger or smaller and the rest rearrange to fit, and switch between scrolling down or sideways. Ctrl+Shift+G opens it.',
+      },
+      {
+        category: 'Image Layouts in Notes',
+        description:
+          'Right-click an image in a note to place it on its own line, full width, centred, in line with the text, or on the left or right with your text flowing beside it, and pick a size. The new Image button in the note toolbar adds pictures from your computer.',
+      },
+      {
+        category: 'Fonts for Any Text',
+        description:
+          'Select some text, right-click and choose Font to give just that part its own font, without changing the rest of the note.',
+      },
+      {
+        category: 'Clean Up Empty Notes',
+        description:
+          'The new eraser button in the left ribbon finds notes with no text, like accidental “Untitled” notes, and moves the ones you choose to the trash. Notes that other notes link to, or that have properties, are never selected for you.',
+      },
+    ],
+  },
+  {
     version: '0.10.0',
     title: 'Gallery, Images in Notes, Graph Controls & In-App Updates',
     date: '2026-12-18',

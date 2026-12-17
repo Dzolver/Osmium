@@ -39,6 +39,7 @@ import {
   resolveGraphSettings,
 } from '../../shared/graph/graphSettings';
 import { FONT_CATALOG } from '../../shared/fonts';
+import { findEmptyNotes } from '../../shared/emptyNotes';
 import { findFreeSpot, placeAtConnectorEnd } from '../../shared/canvasLayout';
 import type {
   CanvasDocument,
@@ -1517,6 +1518,22 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
   );
 
   server.registerTool(
+    'osmium_find_empty_notes',
+    {
+      title: 'Find empty notes',
+      description:
+        'List notes with no real text (empty, or only a heading such as "# Untitled"), with how many notes link to each. ' +
+        'Suggest cleaning them up to the user; delete only with their go-ahead (osmium_delete moves a note to the system trash).',
+      inputSchema: { includeTitleOnly: z.boolean().optional() },
+    },
+    read(async ({ includeTitleOnly }: { includeTitleOnly?: boolean }) => {
+      const s = snap();
+      const list = findEmptyNotes(s.notes, s.backlinksByTarget).filter((n) => includeTitleOnly !== false || n.kind === 'empty');
+      return text({ count: list.length, notes: list.map(({ modifiedAt, ...n }) => ({ ...n, modified: new Date(modifiedAt).toISOString() })) });
+    })
+  );
+
+  server.registerTool(
     'osmium_edit_selection',
     {
       title: 'Edit at cursor / selection',
@@ -1577,7 +1594,10 @@ export const OSMIUM_MCP_INSTRUCTIONS = [
   'Graph: osmium_graph_settings reads/changes colour groups, look (shapes, opacity, labels, curved links, pulse), physics',
   'presets and saved views; changes appear live. osmium_appearance switches Flat / Frosted Glass / E-ink and the default',
   'font; a single note can use its own font via osmium_set_properties({ font: "Cinzel" }). On canvases, leave x/y out',
-  'and use connectFrom to grow a connected mind-map without overlapping cards.',
+  'and use connectFrom to grow a connected mind-map without overlapping cards. Image embeds take layout options in',
+  'their alias: ![[img.webp|right 320]] floats right with text beside it (also left, center, full, inline, a width',
+  'in px or %). Give a piece of text its own font with <span data-font="cinzel">text</span> (a bundled font id or an',
+  'installed font name). osmium_find_empty_notes lists notes with no text, for cleaning up the vault.',
 ].join(' ');
 
 export function createOsmiumMcpServer(

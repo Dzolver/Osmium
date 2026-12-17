@@ -45,6 +45,7 @@ import {
   Sparkles,
   Underline,
   Unlock,
+  Type,
   Wand2,
 } from 'lucide-react';
 import * as Y from 'yjs';
@@ -85,6 +86,16 @@ import {
   stripMdExtension,
 } from '../../../shared/constants';
 import { renderColumnsHtml } from './markdownRender';
+import {
+  IMAGE_SIZE_PRESETS,
+  imagePresentation,
+  parseImageOptions,
+  rewriteImageEmbed,
+  type ImageLayout,
+  type ImageOptions,
+} from '../../../shared/imageLayout';
+import { FONT_CATALOG, FONT_CATEGORY_LABELS, resolveFont } from '../../../shared/fonts';
+import { findFontSpans, fontSpanOpen, FONT_SPAN_CLOSE, stripFontSpans } from '../../../shared/fontSpans';
 import { registerEditorView } from './editorRegistry';
 
 export interface MarkdownEditorHandle {
@@ -96,6 +107,8 @@ export interface MarkdownEditorHandle {
   applyTextColor: (hexColor: string) => void;
   toggleUnderline: () => void;
   insertTextAtCursor: (text: string) => void;
+  /** Save image files and embed them at the cursor. */
+  addImages: (files: File[]) => void;
 }
 
 interface MarkdownEditorProps {
@@ -131,6 +144,72 @@ interface EditorContextData {
   mode: EditorViewMode;
   resolveTarget: (target: string) => VaultEntry | null;
   onNavigateLink: (target: string, heading?: string) => void;
+  /** Right-click on an image in the note: show its layout menu. */
+  onImageMenu: (info: ImageMenuState) => void;
+}
+
+interface ImageMenuState {
+  x: number;
+  y: number;
+  /** Document range of the `![[...]]` embed. */
+  from: number;
+  to: number;
+  embed: string;
+  options: ImageOptions;
+}
+
+/**
+ * An image embed, laid out by its options (full width, floated left/right with text beside it,
+ * centred, inline). Inline element so text on the same and following lines can flow around it.
+ */
+class ImageEmbedWidget extends WidgetType {
+  constructor(
+    readonly path: string,
+    readonly name: string,
+    readonly options: ImageOptions,
+    readonly embedText: string,
+    readonly ctxRef: React.MutableRefObject<EditorContextData>
+  ) {
+    super();
+  }
+
+  eq(other: ImageEmbedWidget): boolean {
+    return other.path === this.path && other.embedText === this.embedText;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const pres = imagePresentation(this.options);
+    const box = document.createElement('span');
+    box.className = `${pres.className} osm-img-live`;
+    if (pres.style) box.setAttribute('style', pres.style);
+    const img = document.createElement('img');
+    img.src = window.osmium.getAssetUrl(this.path);
+    img.alt = this.options.alt ?? this.name;
+    img.draggable = false;
+    box.title = 'Right-click for image layout and size';
+    box.appendChild(img);
+    box.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const pos = view.posAtDOM(box);
+      const text = view.state.doc.sliceString(pos, pos + this.embedText.length);
+      const from = text === this.embedText ? pos : view.state.doc.toString().indexOf(this.embedText);
+      if (from < 0) return;
+      this.ctxRef.current.onImageMenu({
+        x: e.clientX,
+        y: e.clientY,
+        from,
+        to: from + this.embedText.length,
+        embed: this.embedText,
+        options: this.options,
+      });
+    });
+    return box;
+  }
+
+  ignoreEvent(e: Event): boolean {
+    return e.type === 'contextmenu';
+  }
 }
 
 interface SelectionMenuState {
@@ -734,6 +813,26 @@ function buildLiveDecorations(
           });
         }
 
+        // Font for a piece of text: <span data-font="cinzel">...</span>
+        for (const fsp of findFontSpans(lineText)) {
+          const font = resolveFont(fsp.font);
+          if (!font) continue;
+          const absOpen = line.from + fsp.openFrom;
+          const absInner = line.from + fsp.innerFrom;
+          const absInnerEnd = line.from + fsp.innerTo;
+          const absClose = line.from + fsp.closeTo;
+          const style = `font-family: ${font.stack}`;
+          if (isLive && !lineActive) {
+            decos.push({ from: absOpen, to: absInner, deco: Decoration.replace({}) });
+            if (absInnerEnd > absInner) {
+              decos.push({ from: absInner, to: absInnerEnd, deco: Decoration.mark({ attributes: { style } }) });
+            }
+            decos.push({ from: absInnerEnd, to: absClose, deco: Decoration.replace({}) });
+          } else if (absInnerEnd > absInner) {
+            decos.push({ from: absInner, to: absInnerEnd, deco: Decoration.mark({ attributes: { style } }) });
+          }
+        }
+
         // Colored text <span style="color: #HEX">...</span>
         const colorSpanRegex = /<span\s+style=["']color:\s*([^;"']+)["']\s*>([^<\n]+)<\/span>/gi;
         let csm: RegExpExecArray | null;
@@ -844,7 +943,26 @@ function buildLiveDecorations(
           const resolved = ctx.resolveTarget(parsed.target);
           const linkClass = resolved ? 'cm-wikilink' : 'cm-wikilink-unresolved';
 
-          if (isEmbed && isLive && !lineActive && lineText.trim() === wm[0]) {
+          const cursorInside = selection.from <= absEnd && selection.to >= absStart;
+          const isImage =
+            isEmbed &&
+            resolved?.kind === 'attachment' &&
+            classifyAttachment(resolved.extension) === 'image';
+          if (isImage && isLive && !cursorInside) {
+            decos.push({
+              from: absStart,
+              to: absEnd,
+              deco: Decoration.replace({
+                widget: new ImageEmbedWidget(
+                  resolved!.path,
+                  resolved!.name,
+                  parseImageOptions(parsed.alias),
+                  wm[0],
+                  ctxRef
+                ),
+              }),
+            });
+          } else if (isEmbed && isLive && !lineActive && lineText.trim() === wm[0]) {
             const noteObj =
               resolved && resolved.kind === 'markdown' ? ctx.notes[resolved.path] ?? null : null;
             decos.push({
@@ -1019,6 +1137,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   onSyncErrorRef.current = onSyncError;
 
   const [selectionMenu, setSelectionMenu] = useState<SelectionMenuState | null>(null);
+  const [imageMenu, setImageMenu] = useState<ImageMenuState | null>(null);
+  const [fontListOpen, setFontListOpen] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncRetryNonce, setSyncRetryNonce] = useState(0);
 
@@ -1061,6 +1181,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     mode,
     resolveTarget,
     onNavigateLink,
+    onImageMenu: () => undefined,
   });
 
   ctxRef.current = {
@@ -1070,12 +1191,25 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     mode,
     resolveTarget,
     onNavigateLink,
+    onImageMenu: (info) => {
+      setSelectionMenu(null);
+      setImageMenu(info);
+    },
   };
 
   useEffect(() => {
-    const closeMenu = () => setSelectionMenu(null);
+    const closeMenu = () => {
+      setSelectionMenu(null);
+      setImageMenu(null);
+      setFontListOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeMenu();
     window.addEventListener('click', closeMenu);
-    return () => window.removeEventListener('click', closeMenu);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', closeMenu);
+      window.removeEventListener('keydown', onKey);
+    };
   }, []);
 
   useEffect(() => {
@@ -1549,6 +1683,9 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             effects: EditorView.scrollIntoView(sel.from + insert.length),
           });
         },
+        addImages: (files: File[]) => {
+          addImagesAt(view, view.state.selection.main.head, files);
+        },
       };
     }
 
@@ -1750,6 +1887,32 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     }
   };
 
+  /** Give the selected text its own font (or remove one), keeping it selected. */
+  const applyFontToSelection = (fontValue: string | null) => {
+    if (!selectionMenu) return;
+    const inner = stripFontSpans(selectionMenu.selectedText);
+    replaceMenuSelection(fontValue ? `${fontSpanOpen(fontValue)}${inner}${FONT_SPAN_CLOSE}` : inner);
+    setFontListOpen(false);
+  };
+
+  /** Change an image embed's layout/size from its right-click menu. */
+  const updateImage = (patch: Partial<ImageOptions>) => {
+    const view = viewRef.current;
+    if (!view || !imageMenu) return;
+    const current = view.state.doc.sliceString(imageMenu.from, imageMenu.to);
+    if (current !== imageMenu.embed) return setImageMenu(null);
+    const next: ImageOptions = { ...imageMenu.options, ...patch };
+    if ('widthPx' in patch) delete next.widthPct;
+    if ('widthPct' in patch) delete next.widthPx;
+    if (patch.layout === 'full') {
+      delete next.widthPx;
+      delete next.widthPct;
+    }
+    const replacement = rewriteImageEmbed(current, next);
+    view.dispatch({ changes: { from: imageMenu.from, to: imageMenu.to, insert: replacement }, userEvent: 'input' });
+    setImageMenu(null);
+  };
+
   const prefixMenuLines = (prefix: string) => {
     const view = viewRef.current;
     if (!view || !selectionMenu) return;
@@ -1831,6 +1994,63 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       />
 
       {/* Selection Right-Click Menu (appears when 1+ chars selected & right-clicked) */}
+      {imageMenu && (
+        <div
+          className="context-menu image-layout-menu"
+          style={{
+            left: Math.min(imageMenu.x, window.innerWidth - 250),
+            top: Math.min(imageMenu.y, window.innerHeight - 380),
+            width: 236,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="context-menu-title">Image layout</div>
+          <div className="img-layout-grid">
+            {(
+              [
+                ['default', 'Own line', 'On its own line at its natural size'],
+                ['full', 'Full width', 'Stretch across the whole note'],
+                ['left', 'Left · wrap', 'Float left; text flows on the right'],
+                ['right', 'Right · wrap', 'Float right; text flows on the left'],
+                ['center', 'Centered', 'Centred on its own line'],
+                ['inline', 'In line', 'Sits inside the line of text'],
+              ] as Array<[ImageLayout, string, string]>
+            ).map(([id, label, hint]) => (
+              <button
+                key={id}
+                title={hint}
+                className={`img-layout-btn ${imageMenu.options.layout === id ? 'active' : ''}`}
+                onClick={() => updateImage({ layout: id })}
+              >
+                <span className={`img-layout-icon ${id}`} aria-hidden />
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="context-menu-title">Size</div>
+          {IMAGE_SIZE_PRESETS.map((p) => {
+            const active =
+              (p.widthPx && imageMenu.options.widthPx === p.widthPx) ||
+              (p.widthPct && imageMenu.options.widthPct === p.widthPct) ||
+              (!p.widthPx && !p.widthPct && !imageMenu.options.widthPx && !imageMenu.options.widthPct);
+            return (
+              <button
+                key={p.id}
+                className={`context-menu-item ${active ? 'active' : ''}`}
+                disabled={imageMenu.options.layout === 'full'}
+                onClick={() =>
+                  updateImage(
+                    p.widthPx ? { widthPx: p.widthPx } : p.widthPct ? { widthPct: p.widthPct } : { widthPx: undefined, widthPct: undefined }
+                  )
+                }
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {selectionMenu && (
         <div
           className="context-menu"
@@ -1961,6 +2181,42 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
               }}
             />
           </div>
+
+          {/* Font for just this text */}
+          <button
+            className="context-menu-item"
+            onClick={(e) => {
+              e.stopPropagation();
+              setFontListOpen((v) => !v);
+            }}
+            aria-expanded={fontListOpen}
+          >
+            <Type size={14} /> Font{fontListOpen ? '' : '…'}
+          </button>
+          {fontListOpen && (
+            <div className="ctx-font-list" onClick={(e) => e.stopPropagation()}>
+              {/<span data-font=/.test(selectionMenu.selectedText) && (
+                <button className="ctx-font-item muted" onClick={() => applyFontToSelection(null)}>
+                  Remove font
+                </button>
+              )}
+              {(Object.keys(FONT_CATEGORY_LABELS) as Array<keyof typeof FONT_CATEGORY_LABELS>).map((cat) => (
+                <React.Fragment key={cat}>
+                  <div className="ctx-font-cat">{FONT_CATEGORY_LABELS[cat]}</div>
+                  {FONT_CATALOG.filter((f) => f.category === cat).map((f) => (
+                    <button
+                      key={f.id}
+                      className="ctx-font-item"
+                      style={{ fontFamily: f.stack }}
+                      onClick={() => applyFontToSelection(f.id)}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </React.Fragment>
+              ))}
+            </div>
+          )}
 
           <div style={{ height: 1, background: 'var(--border-subtle)', margin: '4px 0' }} />
 

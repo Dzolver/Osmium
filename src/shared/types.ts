@@ -457,8 +457,13 @@ export interface VaultConfig {
   syncedOrigin?: SyncedOriginMetadata;
   /** Folder (vault-relative) where images added to notes are saved. Default "Attachments". */
   attachmentsFolder?: string;
-  /** Gallery collage layout: image path -> [x, y, width, height] in collage coordinates. */
-  galleryLayout?: Record<string, [number, number, number] | [number, number, number, number]>;
+  /** Gallery grid: order, tile sizes, scroll direction and tile size (see shared/galleryGrid.ts). */
+  galleryGrid?: {
+    order: string[];
+    spans: Record<string, [number, number]>;
+    direction: 'vertical' | 'horizontal';
+    cell: number;
+  };
 }
 
 export interface AppConfig {

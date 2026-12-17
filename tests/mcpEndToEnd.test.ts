@@ -304,6 +304,18 @@ describe('Osmium MCP bridge (end-to-end)', () => {
     await client.close();
   }, 30_000);
 
+  it('0.11: finds empty notes', async () => {
+    await vault.writeFile('Scratch.md', '\n\n');
+    await vault.writeFile('Untitled.md', '# Untitled\n');
+    const client = await connect();
+    const res = JSON.parse(textOf(await client.callTool({ name: 'osmium_find_empty_notes', arguments: {} })));
+    const byPath = Object.fromEntries(res.notes.map((n: { path: string; kind: string }) => [n.path, n.kind]));
+    expect(byPath['Scratch.md']).toBe('empty');
+    expect(byPath['Untitled.md']).toBe('title-only');
+    expect(byPath['Characters/Aria.md']).toBeUndefined();
+    await client.close();
+  }, 30_000);
+
   it('enforces review mode, permissions, the enabled switch and protected paths', async () => {
     const client = await connect();
     settings = { ...settings, approvalMode: 'review' };

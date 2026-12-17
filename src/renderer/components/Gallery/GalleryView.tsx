@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowDownToLine,
+  ArrowRightToLine,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
   FileText,
   Images,
   LayoutGrid,
-  Maximize,
   Minus,
   Plus,
   Search,
@@ -16,19 +17,19 @@ import {
 } from 'lucide-react';
 import type { ParsedNote, ResolvedLink, VaultEntry } from '../../../shared/types';
 import {
-  collageBounds,
-  collageHeight,
-  collageTilt,
-  collageWidth,
-  placeNewItems,
-  relaxStep,
-  type CollageItem,
-} from '../../../shared/galleryLayout';
+  clampSpan,
+  defaultSpan,
+  GALLERY_CELL_MAX,
+  GALLERY_CELL_MIN,
+  GALLERY_GAP,
+  gridMetrics,
+  moveInOrder,
+  orderImages,
+  resolveGalleryGrid,
+  type GalleryGrid,
+} from '../../../shared/galleryGrid';
 import { renderMarkdownToHtml } from '../Editor/markdownRender';
-import { useAppearance } from '../../theme/useAppearance';
 
-/** path -> [x, y, width, height?] */
-type Layout = Record<string, [number, number, number] | [number, number, number, number]>;
 
 export interface GalleryImage {
   path: string;
@@ -42,8 +43,8 @@ interface Props {
   entries: VaultEntry[];
   notes: Record<string, ParsedNote>;
   backlinksByTarget: Record<string, ResolvedLink[]>;
-  layout: Layout | undefined;
-  onSaveLayout: (next: Layout) => void;
+  grid: unknown;
+  onSaveGrid: (next: GalleryGrid) => void;
   onOpenNote: (path: string, line?: number) => void;
   /** Local graph for the side panel. */
   renderLocalGraph: (notePath: string) => React.ReactNode;
@@ -74,321 +75,218 @@ export const GalleryView: React.FC<Props> = ({
   entries,
   notes,
   backlinksByTarget,
-  layout,
-  onSaveLayout,
+  grid: gridProp,
+  onSaveGrid,
   onOpenNote,
   renderLocalGraph,
   focusRequest,
 }) => {
-  const eink = useAppearance() === 'eink';
   const allImages = useMemo(() => collectGalleryImages(entries, backlinksByTarget), [entries, backlinksByTarget]);
+  const [grid, setGrid] = useState<GalleryGrid>(() => resolveGalleryGrid(gridProp));
+  const gridRef = useRef(grid);
+  gridRef.current = grid;
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onSaveRef = useRef(onSaveGrid);
+  onSaveRef.current = onSaveGrid;
+
+  /** Update the grid and save it shortly after (drags/resizes save once at the end). */
+  const updateGrid = useCallback((fn: (g: GalleryGrid) => GalleryGrid, save = true) => {
+    setGrid((g) => {
+      const next = fn(g);
+      gridRef.current = next;
+      return next;
+    });
+    if (save) {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => onSaveRef.current(gridRef.current), 500);
+    }
+  }, []);
+  useEffect(
+    () => () => {
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current);
+        onSaveRef.current(gridRef.current);
+      }
+    },
+    []
+  );
+
   const [query, setQuery] = useState('');
   const [unusedOnly, setUnusedOnly] = useState(false);
+  const ordered = useMemo(() => orderImages(allImages, grid.order), [allImages, grid.order]);
   const images = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return allImages.filter((img) => {
+    return ordered.filter((img) => {
       if (unusedOnly && img.notes.length > 0) return false;
       if (!q) return true;
       if (img.name.toLowerCase().includes(q)) return true;
       return img.notes.some((n) => (notes[n.path]?.title ?? n.path).toLowerCase().includes(q));
     });
-  }, [allImages, query, unusedOnly, notes]);
+  }, [ordered, query, unusedOnly, notes]);
 
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
 
-  // ---- collage state (kept in refs; positions are written straight to the DOM each frame) ----
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const worldRef = useRef<HTMLDivElement | null>(null);
-  const itemEls = useRef(new Map<string, HTMLDivElement>());
-  const itemsRef = useRef(new Map<string, CollageItem>());
-  const aspectRef = useRef(new Map<string, number>());
-  const camRef = useRef({ x: 0, y: 0, zoom: 1 });
-  const dragRef = useRef<{ id: string; offX: number; offY: number } | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const dirtyRef = useRef(false);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const layoutRef = useRef(layout);
-  layoutRef.current = layout;
-  const onSaveRef = useRef(onSaveLayout);
-  onSaveRef.current = onSaveLayout;
-  const [zoomLabel, setZoomLabel] = useState(100);
-  /** Images placed automatically and not yet moved by the user: re-laid out when their real sizes load. */
-  const autoIdsRef = useRef(new Set<string>());
-  const relayoutTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const applyCamera = useCallback(() => {
-    const cam = camRef.current;
-    if (worldRef.current) worldRef.current.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.zoom})`;
-    if (stageRef.current) {
-      stageRef.current.style.backgroundSize = `${24 * cam.zoom}px ${24 * cam.zoom}px`;
-      stageRef.current.style.backgroundPosition = `${cam.x}px ${cam.y}px`;
-    }
-    setZoomLabel(Math.round(cam.zoom * 100));
+  // ---- measure the scroll area: the fixed dimension decides columns (vertical) or rows (horizontal)
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [box, setBox] = useState({ w: 800, h: 600 });
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const measure = () => setBox({ w: el.clientWidth - 24, h: el.clientHeight - 24 });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
-
-  const paint = useCallback(() => {
-    const dragging = dragRef.current?.id;
-    for (const [id, it] of itemsRef.current) {
-      const el = itemEls.current.get(id);
-      if (!el) continue;
-      const tilt = eink ? 0 : collageTilt(id);
-      el.style.width = `${it.w}px`;
-      el.style.height = `${it.h}px`;
-      el.style.transform = `translate(${it.x}px, ${it.y}px) rotate(${dragging === id ? 0 : tilt}deg) scale(${dragging === id ? 1.04 : 1})`;
-      el.style.zIndex = dragging === id ? '5' : '';
-    }
-  }, [eink]);
-
-  const scheduleSave = useCallback(() => {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      const next: Layout = { ...(layoutRef.current ?? {}) };
-      for (const [id, it] of itemsRef.current) next[id] = [Math.round(it.x), Math.round(it.y), Math.round(it.w), Math.round(it.h)];
-      onSaveRef.current(next);
-    }, 700);
-  }, []);
-
-  /** Run the bubble relaxation until everything has settled. */
-  const startLoop = useCallback(() => {
-    if (rafRef.current != null) return;
-    let calmFrames = 0;
-    let frames = 0;
-    const step = () => {
-      frames += 1;
-      const list = [...itemsRef.current.values()];
-      const moved = relaxStep(list, dragRef.current?.id ?? null, eink ? 0.5 : 0.16);
-      paint();
-      if (moved > 0.15 || dragRef.current) {
-        dirtyRef.current = true;
-        calmFrames = 0;
-      } else calmFrames += 1;
-      // Settled, or a safety stop after ~15 s of pushing (never spin forever).
-      if (calmFrames > 8 || (frames > 900 && !dragRef.current)) {
-        rafRef.current = null;
-        if (dirtyRef.current) {
-          dirtyRef.current = false;
-          scheduleSave();
-        }
-        return;
-      }
-      rafRef.current = requestAnimationFrame(step);
-    };
-    rafRef.current = requestAnimationFrame(step);
-  }, [paint, scheduleSave, eink]);
-
-  useEffect(
-    () => () => {
-      if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-    },
-    []
+  const vertical = grid.direction === 'vertical';
+  const { count, size } = gridMetrics(vertical ? box.w : box.h, grid.cell);
+  const spanOf = useCallback(
+    (path: string): [number, number] => clampSpan(grid.spans[path] ?? [1, 1], grid.direction, count),
+    [grid.spans, grid.direction, count]
   );
 
-  // Build/refresh collage items when the set of images changes.
+  // First size from the picture's shape, once it has loaded (only if the user never sized it).
+  const onImageLoad = (path: string, img: HTMLImageElement) => {
+    if (gridRef.current.spans[path] || !img.naturalWidth || !img.naturalHeight) return;
+    const span = defaultSpan(path, img.naturalWidth / img.naturalHeight);
+    updateGrid((g) => (g.spans[path] ? g : { ...g, spans: { ...g.spans, [path]: span } }));
+  };
+
+  // ---- smooth reflow: animate tiles from their old to their new place (FLIP)
+  const itemEls = useRef(new Map<string, HTMLDivElement>());
+  const lastPos = useRef(new Map<string, { x: number; y: number }>());
+  const [dragId, setDragId] = useState<string | null>(null);
   useLayoutEffect(() => {
-    const items = itemsRef.current;
-    const present = new Set(allImages.map((i) => i.path));
-    for (const id of [...items.keys()]) if (!present.has(id)) items.delete(id);
-    const toPlace: Array<{ id: string; w: number; h: number }> = [];
-    for (const img of allImages) {
-      if (items.has(img.path)) continue;
-      const saved = layoutRef.current?.[img.path];
-      const w = saved?.[2] ?? collageWidth(img.path);
-      const h = saved?.[3] ?? collageHeight(w, aspectRef.current.get(img.path));
-      if (saved) items.set(img.path, { id: img.path, x: saved[0], y: saved[1], w, h });
-      else toPlace.push({ id: img.path, w, h });
+    const next = new Map<string, { x: number; y: number }>();
+    for (const [id, el] of itemEls.current) {
+      const pos = { x: el.offsetLeft, y: el.offsetTop };
+      next.set(id, pos);
+      const prev = lastPos.current.get(id);
+      if (!prev || (prev.x === pos.x && prev.y === pos.y)) continue;
+      el.style.transition = 'none';
+      el.style.transform = `translate(${prev.x - pos.x}px, ${prev.y - pos.y}px)`;
+      void el.offsetWidth; // apply the inverted position before animating back
+      el.style.transition = 'transform 260ms cubic-bezier(.2,.8,.2,1)';
+      el.style.transform = '';
     }
-    if (toPlace.length) {
-      const fixed = [...items.values()];
-      for (const it of placeNewItems(fixed, toPlace)) {
-        items.set(it.id, it);
-        autoIdsRef.current.add(it.id);
-      }
-      dirtyRef.current = true;
-    }
-    paint();
-    startLoop();
-  }, [allImages, paint, startLoop]);
+    lastPos.current = next;
+  });
 
-  // Re-paint after filtering re-mounts items.
-  useLayoutEffect(() => paint(), [images, paint]);
-
-  const fitView = useCallback(() => {
-    const stage = stageRef.current;
-    const list = images.map((i) => itemsRef.current.get(i.path)).filter((x): x is CollageItem => Boolean(x));
-    const b = collageBounds(list);
-    if (!stage || !b) return;
-    const pad = 60;
-    const zoom = Math.min(1.6, Math.max(0.1, Math.min((stage.clientWidth - pad * 2) / (b.maxX - b.minX), (stage.clientHeight - pad * 2) / (b.maxY - b.minY))));
-    camRef.current = {
-      zoom,
-      x: stage.clientWidth / 2 - ((b.minX + b.maxX) / 2) * zoom,
-      y: stage.clientHeight / 2 - ((b.minY + b.maxY) / 2) * zoom,
-    };
-    applyCamera();
-  }, [images, applyCamera]);
-
-  const allImagesRef = useRef(allImages);
-  allImagesRef.current = allImages;
-  const fitViewRef = useRef(fitView);
-  fitViewRef.current = fitView;
-  const fittedOnceAfterLoad = useRef(false);
-
-  // Fit once when first shown.
-  const fittedRef = useRef(false);
-  useEffect(() => {
-    if (fittedRef.current || images.length === 0) return;
-    fittedRef.current = true;
-    requestAnimationFrame(() => fitView());
-  }, [images.length, fitView]);
-
-  const zoomBy = (factor: number, cx?: number, cy?: number) => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    const cam = camRef.current;
-    const sx = cx ?? stage.clientWidth / 2;
-    const sy = cy ?? stage.clientHeight / 2;
-    const next = Math.min(3, Math.max(0.1, cam.zoom * factor));
-    const wx = (sx - cam.x) / cam.zoom;
-    const wy = (sy - cam.y) / cam.zoom;
-    camRef.current = { zoom: next, x: sx - wx * next, y: sy - wy * next };
-    applyCamera();
-  };
-
-  const rearrange = () => {
-    const ordered = allImages.map((img) => {
-      const w = collageWidth(img.path);
-      return { id: img.path, w, h: collageHeight(w, aspectRef.current.get(img.path)) };
-    });
-    itemsRef.current.clear();
-    autoIdsRef.current.clear();
-    for (const it of placeNewItems([], ordered)) {
-      itemsRef.current.set(it.id, it);
-      autoIdsRef.current.add(it.id);
-    }
-    dirtyRef.current = true;
-    paint();
-    startLoop();
-    requestAnimationFrame(() => fitView());
-  };
-
-  // ---- pointer handling: drag images, pan the background, wheel zoom ----
-  const onStagePointerDown = (e: React.PointerEvent) => {
+  // ---- drag to reorder (window listeners, so every tile can be dragged again and again)
+  const [ghost, setGhost] = useState<{ path: string; x: number; y: number; w: number; h: number } | null>(null);
+  const onTilePointerDown = (e: React.PointerEvent, path: string) => {
     if (e.button !== 0) return;
-    const stage = stageRef.current;
-    if (!stage) return;
-    const rect = stage.getBoundingClientRect();
-    const cam = camRef.current;
-    const toWorld = (cx: number, cy: number) => ({ x: (cx - rect.left - cam.x) / cam.zoom, y: (cy - rect.top - cam.y) / cam.zoom });
-    const itemEl = (e.target as HTMLElement).closest<HTMLElement>('[data-gallery-id]');
-    const startX = e.clientX;
-    const startY = e.clientY;
-    let moved = false;
-    stage.setPointerCapture(e.pointerId);
-
-    if (itemEl) {
-      const id = itemEl.dataset.galleryId!;
-      const it = itemsRef.current.get(id);
-      if (!it) return;
-      const w0 = toWorld(e.clientX, e.clientY);
-      const offX = w0.x - it.x;
-      const offY = w0.y - it.y;
-      const onMove = (ev: PointerEvent) => {
-        if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 4) return;
-        if (!moved) {
-          moved = true;
-          autoIdsRef.current.delete(id);
-          dragRef.current = { id, offX, offY };
-          itemEl.classList.add('dragging');
-          startLoop();
-        }
-        const w = toWorld(ev.clientX, ev.clientY);
-        it.x = w.x - offX;
-        it.y = w.y - offY;
-      };
-      const onUp = () => {
-        stage.removeEventListener('pointermove', onMove);
-        stage.removeEventListener('pointerup', onUp);
-        stage.removeEventListener('pointercancel', onUp);
-        itemEl.classList.remove('dragging');
-        if (moved) {
-          dragRef.current = null;
-          dirtyRef.current = true;
-          startLoop();
-        } else {
-          const idx = images.findIndex((img) => img.path === id);
-          if (idx >= 0) setFocusIndex(idx);
-        }
-      };
-      stage.addEventListener('pointermove', onMove);
-      stage.addEventListener('pointerup', onUp);
-      stage.addEventListener('pointercancel', onUp);
-      return;
-    }
-
-    // Background: pan
-    const orig = { ...camRef.current };
-    const onMove = (ev: PointerEvent) => {
-      camRef.current = { ...orig, x: orig.x + ev.clientX - startX, y: orig.y + ev.clientY - startY };
-      applyCamera();
+    if ((e.target as HTMLElement).closest('.gg-resize')) return;
+    e.preventDefault();
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    let dragging = false;
+    let lastTarget: string | null = null;
+    const move = (ev: PointerEvent) => {
+      if (!dragging) {
+        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+        dragging = true;
+        setDragId(path);
+        // Make sure every image has a place in the saved order before shuffling.
+        updateGrid((g) => {
+          const ids = orderImages(allImages, g.order).map((i) => i.path);
+          return ids.join('\n') === g.order.join('\n') ? g : { ...g, order: ids };
+        }, false);
+      }
+      setGhost({ path, x: ev.clientX - (sx - rect.left), y: ev.clientY - (sy - rect.top), w: rect.width, h: rect.height });
+      const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-gg-id]');
+      const target = under?.dataset.ggId ?? null;
+      if (target && target !== path && target !== lastTarget) {
+        lastTarget = target;
+        updateGrid((g) => ({ ...g, order: moveInOrder(g.order, path, target) }), false);
+      } else if (!target) lastTarget = null;
+      // Auto-scroll near the edges
+      const sc = scrollRef.current;
+      if (sc) {
+        const r = sc.getBoundingClientRect();
+        const edge = 50;
+        if (vertical) {
+          if (ev.clientY < r.top + edge) sc.scrollTop -= 14;
+          else if (ev.clientY > r.bottom - edge) sc.scrollTop += 14;
+        } else if (ev.clientX < r.left + edge) sc.scrollLeft -= 14;
+        else if (ev.clientX > r.right - edge) sc.scrollLeft += 14;
+      }
     };
-    const onUp = () => {
-      stage.removeEventListener('pointermove', onMove);
-      stage.removeEventListener('pointerup', onUp);
-      stage.removeEventListener('pointercancel', onUp);
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (dragging) {
+        setDragId(null);
+        setGhost(null);
+        updateGrid((g) => g); // save the new order
+      } else {
+        const idx = images.findIndex((img) => img.path === path);
+        if (idx >= 0) setFocusIndex(idx);
+      }
     };
-    stage.addEventListener('pointermove', onMove);
-    stage.addEventListener('pointerup', onUp);
-    stage.addEventListener('pointercancel', onUp);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   };
 
-  useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const rect = stage.getBoundingClientRect();
-      zoomBy(e.deltaY < 0 ? 1.1 : 0.9, e.clientX - rect.left, e.clientY - rect.top);
+  // ---- resize a tile by its corner: snaps to whole cells, the rest of the grid reflows
+  const [resizing, setResizing] = useState<string | null>(null);
+  const onResizeDown = (e: React.PointerEvent, path: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const start = spanOf(path);
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const step = size + GALLERY_GAP;
+    setResizing(path);
+    const move = (ev: PointerEvent) => {
+      const next = clampSpan(
+        [start[0] + Math.round((ev.clientX - sx) / step), start[1] + Math.round((ev.clientY - sy) / step)],
+        gridRef.current.direction,
+        count
+      );
+      const cur = gridRef.current.spans[path];
+      if (!cur || cur[0] !== next[0] || cur[1] !== next[1]) {
+        updateGrid((g) => ({ ...g, spans: { ...g.spans, [path]: next } }), false);
+      }
     };
-    stage.addEventListener('wheel', onWheel, { passive: false });
-    return () => stage.removeEventListener('wheel', onWheel);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      setResizing(null);
+      updateGrid((g) => g);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
 
-  const onImageLoad = (id: string, img: HTMLImageElement) => {
-    if (!img.naturalWidth || !img.naturalHeight) return;
-    const aspect = img.naturalWidth / img.naturalHeight;
-    const prev = aspectRef.current.get(id);
-    aspectRef.current.set(id, aspect);
-    const it = itemsRef.current.get(id);
-    if (!it) return;
-    const h = collageHeight(it.w, aspect);
-    if (Math.abs(h - it.h) <= 1 && prev !== undefined) return;
-    it.h = h;
-    if (autoIdsRef.current.has(id)) {
-      // Lay the automatically placed images out again with their real sizes (no overlap, no jiggle).
-      if (relayoutTimer.current) clearTimeout(relayoutTimer.current);
-      relayoutTimer.current = setTimeout(() => {
-        const auto = [...autoIdsRef.current].map((a) => itemsRef.current.get(a)).filter((x): x is CollageItem => Boolean(x));
-        const fixed = [...itemsRef.current.values()].filter((x) => !autoIdsRef.current.has(x.id));
-        const order = allImagesRef.current.map((i) => i.path);
-        auto.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-        for (const it2 of placeNewItems(fixed, auto.map((a) => ({ id: a.id, w: a.w, h: a.h })))) {
-          const cur = itemsRef.current.get(it2.id);
-          if (cur) Object.assign(cur, { x: it2.x, y: it2.y });
-        }
-        dirtyRef.current = true;
-        paint();
-        startLoop();
-        if (!fittedOnceAfterLoad.current) {
-          fittedOnceAfterLoad.current = true;
-          requestAnimationFrame(() => fitViewRef.current());
-        }
-      }, 150);
-      return;
-    }
-    paint();
-    startLoop();
+  // Horizontal galleries scroll sideways with the mouse wheel.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || vertical) return;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [vertical]);
+
+  const autoArrange = () => {
+    updateGrid((g) => ({ ...g, order: [], spans: {} }));
+    // Spans come back from each image's shape as they're measured again.
+    requestAnimationFrame(() => {
+      for (const [path, el] of itemEls.current) {
+        const img = el.querySelector('img');
+        if (img) onImageLoad(path, img);
+      }
+    });
   };
 
   // Focus requests (from Claude): clear filters, then open that image.
@@ -396,12 +294,15 @@ export const GalleryView: React.FC<Props> = ({
     if (!focusRequest) return;
     setQuery('');
     setUnusedOnly(false);
-    const idx = allImages.findIndex((i) => i.path === focusRequest.path);
+    const idx = ordered.findIndex((i) => i.path === focusRequest.path);
     if (idx >= 0) setFocusIndex(idx);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest?.nonce]);
 
   const unusedCount = allImages.filter((i) => i.notes.length === 0).length;
+  const gridStyle: React.CSSProperties = vertical
+    ? { gridTemplateColumns: `repeat(${count}, ${size}px)`, gridAutoRows: `${size}px`, gridAutoFlow: 'row dense' }
+    : { gridTemplateRows: `repeat(${count}, ${size}px)`, gridAutoColumns: `${size}px`, gridAutoFlow: 'column dense' };
 
   return (
     <div className="gallery-view">
@@ -425,56 +326,98 @@ export const GalleryView: React.FC<Props> = ({
           Unused ({unusedCount})
         </label>
         <span style={{ flex: 1 }} />
-        <button className="icon-btn" title="Tidy the collage" onClick={rearrange}>
+        <div className="gc-seg gallery-dir" role="radiogroup" aria-label="Scroll direction">
+          <button
+            role="radio"
+            aria-checked={vertical}
+            className={vertical ? 'active' : ''}
+            title="Scroll down (fixed columns)"
+            onClick={() => updateGrid((g) => ({ ...g, direction: 'vertical' }))}
+          >
+            <ArrowDownToLine size={13} /> Vertical
+          </button>
+          <button
+            role="radio"
+            aria-checked={!vertical}
+            className={!vertical ? 'active' : ''}
+            title="Scroll sideways (fixed rows)"
+            onClick={() => updateGrid((g) => ({ ...g, direction: 'horizontal' }))}
+          >
+            <ArrowRightToLine size={13} /> Horizontal
+          </button>
+        </div>
+        <label className="gallery-size" title="Tile size">
+          <Minus size={12} />
+          <input
+            type="range"
+            min={GALLERY_CELL_MIN}
+            max={GALLERY_CELL_MAX}
+            step={10}
+            value={grid.cell}
+            onChange={(e) => updateGrid((g) => ({ ...g, cell: Number(e.target.value) }))}
+          />
+          <Plus size={12} />
+        </label>
+        <button className="icon-btn" title="Auto-arrange (newest first, sizes from each picture's shape)" onClick={autoArrange}>
           <LayoutGrid size={14} />
-        </button>
-        <button className="icon-btn" title="Zoom out" onClick={() => zoomBy(0.8)}>
-          <Minus size={14} />
-        </button>
-        <span className="gallery-zoom">{zoomLabel}%</span>
-        <button className="icon-btn" title="Zoom in" onClick={() => zoomBy(1.25)}>
-          <Plus size={14} />
-        </button>
-        <button className="icon-btn" title="Fit all" onClick={fitView}>
-          <Maximize size={14} />
         </button>
       </div>
 
-      <div ref={stageRef} className="gallery-stage" onPointerDown={onStagePointerDown}>
-        <div ref={worldRef} className="gallery-world">
-          {images.map((img) => (
-            <div
-              key={img.path}
-              data-gallery-id={img.path}
-              className={`gallery-item ${img.notes.length === 0 ? 'unused' : ''}`}
-              ref={(el) => {
-                if (el) itemEls.current.set(img.path, el);
-                else itemEls.current.delete(img.path);
-              }}
-              title={img.notes.length ? `${img.name} — in “${notes[img.notes[0].path]?.title ?? img.notes[0].path}”` : `${img.name} — not used in any note`}
-            >
-              <img
-                src={window.osmium.getAssetUrl(img.path)}
-                alt={img.name}
-                loading="lazy"
-                decoding="async"
-                draggable={false}
-                onLoad={(e) => onImageLoad(img.path, e.currentTarget)}
-              />
-              <div className="gallery-caption">
-                {img.notes.length ? notes[img.notes[0].path]?.title ?? img.notes[0].path : 'Unused'}
+      <div ref={scrollRef} className={`gallery-scroll ${vertical ? 'vertical' : 'horizontal'}`}>
+        <div className="gallery-grid" style={gridStyle}>
+          {images.map((img) => {
+            const [c, r] = spanOf(img.path);
+            const title = img.notes.length
+              ? `${img.name} — in “${notes[img.notes[0].path]?.title ?? img.notes[0].path}”`
+              : `${img.name} — not used in any note`;
+            return (
+              <div
+                key={img.path}
+                data-gg-id={img.path}
+                ref={(el) => {
+                  if (el) itemEls.current.set(img.path, el);
+                  else itemEls.current.delete(img.path);
+                }}
+                className={`gg-item ${img.notes.length === 0 ? 'unused' : ''} ${dragId === img.path ? 'placeholder' : ''} ${
+                  resizing === img.path ? 'resizing' : ''
+                }`}
+                style={{ gridColumn: `span ${c}`, gridRow: `span ${r}` }}
+                title={title}
+                onPointerDown={(e) => onTilePointerDown(e, img.path)}
+              >
+                <img
+                  src={window.osmium.getAssetUrl(img.path)}
+                  alt={img.name}
+                  loading="lazy"
+                  decoding="async"
+                  draggable={false}
+                  onLoad={(e) => onImageLoad(img.path, e.currentTarget)}
+                />
+                <div className="gg-caption">
+                  {img.notes.length ? notes[img.notes[0].path]?.title ?? img.notes[0].path : 'Unused'}
+                </div>
+                <div className="gg-size-badge">
+                  {c}×{r}
+                </div>
+                <div className="gg-resize" title="Drag to resize" onPointerDown={(e) => onResizeDown(e, img.path)} />
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
         {allImages.length === 0 && (
           <div className="gallery-empty">
             <Images size={28} />
             <div>No images yet.</div>
-            <div className="gallery-empty-hint">Paste or drop an image into a note and it appears here.</div>
+            <div className="gallery-empty-hint">Paste or drop an image into a note (or use its Image button) and it appears here.</div>
           </div>
         )}
       </div>
+
+      {ghost && (
+        <div className="gg-ghost" style={{ left: ghost.x, top: ghost.y, width: ghost.w, height: ghost.h }}>
+          <img src={window.osmium.getAssetUrl(ghost.path)} alt="" draggable={false} />
+        </div>
+      )}
 
       {focusIndex !== null && images[focusIndex] && (
         <GalleryLightbox

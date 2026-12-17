@@ -150,7 +150,6 @@ describe('E-ink palette', () => {
 
 import { attachmentFileName, attachmentsFolder, fitWithin, sniffImageType } from '../src/shared/images';
 import { findFreeSpot, placeAtConnectorEnd } from '../src/shared/canvasLayout';
-import { masonry, placeNewItems, relaxStep, type CollageItem } from '../src/shared/galleryLayout';
 
 describe('images', () => {
   it('identifies images by content, not by name', () => {
@@ -191,29 +190,84 @@ describe('canvas placement', () => {
   });
 });
 
-describe('gallery collage', () => {
-  const overlapsAny = (items: CollageItem[]) =>
-    items.some((a, i) => items.some((b, j) => j > i && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y));
+import { clampSpan, defaultSpan, gridMetrics, moveInOrder, orderImages, resolveGalleryGrid } from '../src/shared/galleryGrid';
 
-  it('lays out many images without overlaps', () => {
-    const items = Array.from({ length: 120 }, (_, i) => ({ id: `img${i}.webp`, w: 170 + (i % 100), h: 120 + ((i * 37) % 160) }));
-    expect(overlapsAny(masonry(items))).toBe(false);
+describe('gallery grid (0.11)', () => {
+  it('reads saved settings safely', () => {
+    const g = resolveGalleryGrid({ spans: { a: [2, 1], b: [9, 1], c: ['x', 1] }, cell: 5000, direction: 'sideways' });
+    expect(g.spans).toEqual({ a: [2, 1] });
+    expect(g.cell).toBe(360);
+    expect(g.direction).toBe('vertical');
   });
 
-  it('relaxation pushes neighbours away from a dragged image, which stays put', () => {
-    const items: CollageItem[] = [
-      { id: 'a', x: 0, y: 0, w: 200, h: 150 },
-      { id: 'b', x: 60, y: 40, w: 200, h: 150 },
-      { id: 'c', x: 120, y: 80, w: 200, h: 150 },
+  it('keeps the user order and puts new images first', () => {
+    const imgs = [
+      { path: 'a', modifiedAt: 1 },
+      { path: 'b', modifiedAt: 2 },
+      { path: 'new', modifiedAt: 9 },
     ];
-    for (let i = 0; i < 200; i++) relaxStep(items, 'a', 0.2);
-    expect(items[0]).toMatchObject({ x: 0, y: 0 });
-    expect(overlapsAny(items)).toBe(false);
+    expect(orderImages(imgs, ['b', 'a']).map((i) => i.path)).toEqual(['new', 'b', 'a']);
   });
 
-  it('places a few new images among existing ones', () => {
-    const placed = masonry([{ id: 'x', w: 200, h: 150 }]);
-    const added = placeNewItems(placed, [{ id: 'y', w: 200, h: 150 }]);
-    expect(overlapsAny([...placed, ...added])).toBe(false);
+  it('reorders like shuffling blocks', () => {
+    expect(moveInOrder(['a', 'b', 'c', 'd'], 'a', 'c')).toEqual(['b', 'c', 'a', 'd']);
+    expect(moveInOrder(['a', 'b', 'c', 'd'], 'd', 'b')).toEqual(['a', 'd', 'b', 'c']);
+  });
+
+  it('sizes tiles from the picture shape and never wider than the grid', () => {
+    expect(defaultSpan('p', 2.5)).toEqual([3, 1]);
+    expect(defaultSpan('p', 1.7)).toEqual([2, 1]);
+    expect(defaultSpan('p', 0.5)).toEqual([1, 2]);
+    expect(clampSpan([5, 3], 'vertical', 3)).toEqual([3, 3]);
+    expect(clampSpan([5, 9], 'horizontal', 2)).toEqual([5, 2]);
+  });
+
+  it('fills the available width exactly', () => {
+    const m = gridMetrics(800, 180, 8);
+    expect(m.count).toBe(4);
+    expect(m.size * 4 + 8 * 3).toBeCloseTo(800);
+  });
+});
+
+import { formatImageOptions, imagePresentation, parseImageOptions, rewriteImageEmbed } from '../src/shared/imageLayout';
+import { findFontSpans, fontSpanOpen, stripFontSpans } from '../src/shared/fontSpans';
+
+describe('image layout & text fonts (0.11)', () => {
+  it('parses Obsidian-style embed options', () => {
+    expect(parseImageOptions('right 320')).toEqual({ layout: 'right', widthPx: 320 });
+    expect(parseImageOptions('300')).toEqual({ layout: 'default', widthPx: 300 });
+    expect(parseImageOptions('A map|center|60%')).toEqual({ layout: 'center', widthPct: 60, alt: 'A map' });
+    expect(formatImageOptions({ layout: 'left', widthPx: 200 })).toBe('left 200');
+  });
+
+  it('rewrites an embed and renders only safe numeric styles', () => {
+    expect(rewriteImageEmbed('![[Attachments/a.webp|300]]', { layout: 'right', widthPx: 200 })).toBe('![[Attachments/a.webp|right 200]]');
+    expect(rewriteImageEmbed('![[a.webp]]', { layout: 'default' })).toBe('![[a.webp]]');
+    expect(imagePresentation(parseImageOptions('left'))).toEqual({ className: 'osm-img osm-img-left', style: 'width:320px' });
+    expect(imagePresentation(parseImageOptions('full 300')).style).toBe('width:100%');
+    expect(imagePresentation(parseImageOptions('x;background:url(evil)')).style).toBe('');
+  });
+
+  it('finds font spans with nested spans and can remove them', () => {
+    const line = `Hello ${fontSpanOpen('cinzel')}old <span style="color: #f00">red</span> world</span>!`;
+    const [m] = findFontSpans(line);
+    expect(m.font).toBe('cinzel');
+    expect(line.slice(m.innerFrom, m.innerTo)).toBe('old <span style="color: #f00">red</span> world');
+    expect(stripFontSpans(line)).toBe('Hello old <span style="color: #f00">red</span> world!');
+    expect(fontSpanOpen('A"><script>')).toBe('<span data-font="Ascript">');
+  });
+});
+
+import { classifyEmptyBody } from '../src/shared/emptyNotes';
+
+describe('empty-note cleanup (0.11)', () => {
+  it('finds notes with no real text', () => {
+    expect(classifyEmptyBody('')).toBe('empty');
+    expect(classifyEmptyBody('  \n\n<!-- todo -->\n')).toBe('empty');
+    expect(classifyEmptyBody('# Untitled\n\n')).toBe('title-only');
+    expect(classifyEmptyBody('# Untitled\n---\n## Notes')).toBe('title-only');
+    expect(classifyEmptyBody('# Valmora\n\nA city.')).toBeNull();
+    expect(classifyEmptyBody('![[map.webp]]')).toBeNull();
+    expect(classifyEmptyBody('- [ ] call Bren')).toBeNull();
   });
 });

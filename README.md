@@ -40,7 +40,14 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
-## What's new in 0.10.0
+## What's new in 0.11.0
+
+- **Gallery grid.** Images snap together in a tidy grid: drag to reshuffle, drag a corner to resize (the rest reflows), scroll down or sideways. **Ctrl+Shift+G**.
+- **Image layouts in notes.** Right-click an image: own line, full width, centred, inline, or left/right with text flowing beside it, plus sizes. New **Image** button in the note toolbar.
+- **Fonts for any text.** Select text → right-click → **Font**.
+- **Clean up empty notes** from the eraser button in the ribbon.
+
+### 0.10.0
 
 - **Images in notes.** Paste or drop images into a note; they're compressed automatically (WebP, up to 2560 px) and kept in `Attachments/`. Remove one and Osmium asks whether to move it to another note or delete it.
 - **Gallery.** Every image in the vault as a collage you can rearrange. Click to focus: arrow keys, wheel zoom, magnifier, and the image's note and local graph beside it.
@@ -67,7 +74,9 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 - **CodeMirror 6 editor** — Live Preview, Source, Reading and two-page Book modes; tables with drag-to-reorder rows/columns; page breaks (`---pagebreak---`); columns (`:::columns 2`); colored text; Fix Grammar / Summarize context actions.
 - **Relationship graph** — fluid force-directed graph with global and local views, hover previews, `folder:` / `path:` / `tag:` / `prop:` filters, colour groups (or colour by folder), node shapes and styles, opacity, curved links, link pulses, physics presets, pinning, minimap and saved views.
 - **Moodboard canvas** (`.canvas`) — infinite pan/zoom board with text, image and linked-note cards and labelled edges; drag a connector into empty space to create a connected card.
-- **Images & Gallery** — paste or drop images into notes (compressed automatically); browse them all as a rearrangeable collage with a focus view, magnifier and the note beside each image.
+- **Images & Gallery** — paste, drop or pick images for notes (compressed automatically); lay them out full width, centred, inline or floated with text beside them; browse them all in a snapped, resizable, reorderable grid with a focus view, magnifier and the note beside each image.
+- **Typography** — 22 bundled fonts per note, and any selected text can have its own font.
+- **Vault cleanup** — find and trash accidental empty notes.
 - **Kanban boards** (`.kanban`) — multiple boards, custom columns, simple/detailed cards, comments, linked notes and an archive.
 - **Real-time collaboration (SSS)** — host an end-to-end encrypted (AES-256-GCM) Yjs session over LAN/VPN or a Cloudflare tunnel; selection locking, per-note version history with diff & restore, divergence handling.
 - **Offline voice dictation** — bundled Moonshine-tiny ONNX model, runs entirely on-device.

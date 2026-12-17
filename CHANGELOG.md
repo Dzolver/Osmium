@@ -2,6 +2,13 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.11.0 — A Tidy Gallery Grid, Image Layouts, Fonts for Any Text & Vault Cleanup (2026-12-18)
+
+- **Gallery Grid:** The Gallery is now a neat grid where images snap together like building blocks. Drag a picture to reshuffle it (as often as you like), drag its corner to make it bigger or smaller and the rest rearrange to fit, and switch between scrolling down or sideways. Ctrl+Shift+G opens it.
+- **Image Layouts in Notes:** Right-click an image in a note to place it on its own line, full width, centred, in line with the text, or on the left or right with your text flowing beside it, and pick a size. The new Image button in the note toolbar adds pictures from your computer.
+- **Fonts for Any Text:** Select some text, right-click and choose Font to give just that part its own font, without changing the rest of the note.
+- **Clean Up Empty Notes:** The new eraser button in the left ribbon finds notes with no text, like accidental “Untitled” notes, and moves the ones you choose to the trash. Notes that other notes link to, or that have properties, are never selected for you.
+
 ## 0.10.0 — Gallery, Images in Notes, Graph Controls & In-App Updates (2026-12-18)
 
 - **Images in Notes:** Paste or drop images straight into a note. Osmium shrinks them automatically (a 16 MB photo becomes about 1.4 MB) and keeps them in an Attachments folder. If you remove an image from the last note that uses it, Osmium asks whether to move it to another note or delete it.

@@ -20,6 +20,7 @@ import {
   UserCheck,
   X,
   Images,
+  Eraser,
 } from 'lucide-react';
 import { getReleaseNoteForVersion } from '../shared/changelog';
 import {
@@ -72,6 +73,8 @@ import { UpdatePill } from './components/Common/UpdatePanel';
 import { ImageRemovedModal as RemovedImagePrompt, type RemovedImage } from './components/Modals/ImageRemovedModal';
 import { prepareImage } from './images/compressImage';
 import { GalleryView } from './components/Gallery/GalleryView';
+import { EmptyNotesModal } from './components/Modals/EmptyNotesModal';
+import type { GalleryGrid } from '../shared/galleryGrid';
 import { AboutMenu } from './components/Common/AboutMenu';
 import { TerminalPanel } from './components/Terminal/TerminalPanel';
 import { getEditorView } from './components/Editor/editorRegistry';
@@ -127,6 +130,8 @@ export const App: React.FC = () => {
   });
 
   const [snapshot, setSnapshot] = useState<VaultSnapshot | null>(null);
+  const snapshotRef = useRef<VaultSnapshot | null>(null);
+  snapshotRef.current = snapshot;
   const [showVaultPicker, setShowVaultPicker] = useState(false);
   const [showQuickSwitcher, setShowQuickSwitcher] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -180,6 +185,7 @@ export const App: React.FC = () => {
   const [scrollToLine, setScrollToLine] = useState<number | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [showCleanup, setShowCleanup] = useState(false);
   const [galleryFocus, setGalleryFocus] = useState<{ path: string; nonce: number } | null>(null);
   /** Images the user just removed from the last note using them (asks: move or delete). */
   const [removedImages, setRemovedImages] = useState<RemovedImage[]>([]);
@@ -709,6 +715,9 @@ export const App: React.FC = () => {
         e.preventDefault();
         setLeftOpen(true);
         setLeftTab('search');
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        if (snapshot) openGalleryTab();
       } else if (mod && e.key.toLowerCase() === 'g') {
         e.preventDefault();
         if (snapshot) openGlobalGraphTab();
@@ -734,7 +743,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [snapshot, openGlobalGraphTab, editorZoom, handleUpdateZoom]);
+  }, [snapshot, openGlobalGraphTab, openGalleryTab, editorZoom, handleUpdateZoom]);
 
   const handleOpenExistingVault = async () => {
     const folder = await window.osmium.pickVaultFolder();
@@ -1142,6 +1151,22 @@ export const App: React.FC = () => {
     showToast(`Moved "${entry.name}" to Trash`);
   };
 
+  /** Empty-note cleanup: move the chosen notes to the system trash. */
+  const handleTrashNotes = async (paths: string[]) => {
+    let last: VaultSnapshot | null = null;
+    for (const p of paths) {
+      try {
+        closeTabAcrossColumns(p);
+        last = await window.osmium.deleteEntry(p);
+      } catch {
+        /* already gone */
+      }
+    }
+    if (last) setSnapshot(last);
+    setRefreshToken((n) => n + 1);
+    showToast(`Moved ${paths.length} empty ${paths.length === 1 ? 'note' : 'notes'} to Trash`);
+  };
+
   const handleUpdateGraphSettings = async (nextGraph: GraphSettings) => {
     if (!snapshot) return;
     const nextConfig: VaultConfig = {
@@ -1152,10 +1177,12 @@ export const App: React.FC = () => {
     await window.osmium.saveVaultConfig(nextConfig);
   };
 
-  const handleSaveGalleryLayout = async (galleryLayout: NonNullable<VaultConfig["galleryLayout"]>) => {
-    if (!snapshot) return;
-    const nextConfig: VaultConfig = { ...snapshot.config, galleryLayout };
-    setSnapshot((prev) => (prev ? { ...prev, config: { ...prev.config, galleryLayout } } : prev));
+  const handleSaveGalleryGrid = async (galleryGrid: GalleryGrid) => {
+    // Use the latest config so a delayed save never overwrites newer settings.
+    const cur = snapshotRef.current;
+    if (!cur) return;
+    const nextConfig: VaultConfig = { ...cur.config, galleryGrid };
+    setSnapshot((prev) => (prev ? { ...prev, config: { ...prev.config, galleryGrid } } : prev));
     await window.osmium.saveVaultConfig(nextConfig);
   };
 
@@ -1478,10 +1505,17 @@ export const App: React.FC = () => {
           </button>
           <button
             className={`ribbon-btn ${activeTab?.kind === 'gallery' ? 'active' : ''}`}
-            title="Gallery — every image in the vault"
+            title="Gallery — every image in the vault (Ctrl+Shift+G)"
             onClick={() => snapshot && openGalleryTab()}
           >
             <Images size={17} />
+          </button>
+          <button
+            className={`ribbon-btn ${showCleanup ? 'active' : ''}`}
+            title="Clean up empty notes"
+            onClick={() => snapshot && setShowCleanup(true)}
+          >
+            <Eraser size={17} />
           </button>
           <button
             className={`ribbon-btn ${terminalOpen ? 'active' : ''}`}
@@ -1936,8 +1970,8 @@ export const App: React.FC = () => {
                       entries={snapshot.entries}
                       notes={snapshot.notes}
                       backlinksByTarget={snapshot.backlinksByTarget}
-                      layout={snapshot.config.galleryLayout}
-                      onSaveLayout={(galleryLayout) => void handleSaveGalleryLayout(galleryLayout)}
+                      grid={snapshot.config.galleryGrid}
+                      onSaveGrid={(galleryGrid) => void handleSaveGalleryGrid(galleryGrid)}
                       onOpenNote={(p, line) => void openFileTab(p, line)}
                       focusRequest={galleryFocus}
                       renderLocalGraph={(notePath) => (
@@ -2244,6 +2278,16 @@ export const App: React.FC = () => {
             showToast('Selection unlocked');
           }}
           onShowToast={showToast}
+        />
+      )}
+
+      {showCleanup && snapshot && (
+        <EmptyNotesModal
+          notes={snapshot.notes}
+          backlinksByTarget={snapshot.backlinksByTarget}
+          onOpenNote={(p) => void openFileTab(p)}
+          onTrash={handleTrashNotes}
+          onClose={() => setShowCleanup(false)}
         />
       )}
 
