@@ -1,4 +1,4 @@
-import type { ThemeColors, ThemePreset, ThemeSettings } from './types';
+import type { AppearanceSettings, ThemeColors, ThemePreset, ThemeSettings } from './types';
 
 export const THEME_PRESETS: ThemePreset[] = [
   {
@@ -183,16 +183,80 @@ export const DEFAULT_THEME_SETTINGS: ThemeSettings = {
   customColors: {},
 };
 
+export const GLASS_GRADIENT_PRESETS: Array<{ id: string; name: string; colors: [string, string, string] }> = [
+  { id: 'aurora', name: 'Aurora', colors: ['#2E8C8F', '#5B4BB7', '#1F6FB2'] },
+  { id: 'ember', name: 'Ember', colors: ['#C4572E', '#8E2F56', '#D19A3A'] },
+  { id: 'ocean', name: 'Deep Ocean', colors: ['#1C5D8C', '#147A73', '#3A3F9E'] },
+  { id: 'forest', name: 'Old Forest', colors: ['#3F7A45', '#1F5E5A', '#8A7A2E'] },
+  { id: 'twilight', name: 'Twilight', colors: ['#7A4BB0', '#C2557E', '#3D4FA8'] },
+  { id: 'mono', name: 'Moonstone', colors: ['#6B7280', '#9CA3AF', '#4B5563'] },
+];
+
+export const DEFAULT_APPEARANCE: AppearanceSettings = {
+  style: 'flat',
+  glassColors: GLASS_GRADIENT_PRESETS[0].colors,
+  glassBlur: 36,
+  glassOpacity: 0.55,
+  glassAnimate: true,
+};
+
+/** E-ink: paper white, ink black, greys only — like an electronic-paper display. */
+export const EINK_COLORS: ThemeColors = {
+  bgPrimary: '#ECECE6',
+  bgEditor: '#F4F4EF',
+  bgElevated: '#E6E6DF',
+  bgSurface: '#DEDED7',
+  bgHover: '#D2D2CB',
+  bgActive: '#C4C4BC',
+  textPrimary: '#111111',
+  textSecondary: '#3B3B3B',
+  textMuted: '#6A6A66',
+  borderSubtle: '#9A9A93',
+  borderStrong: '#2B2B2B',
+  accentTeal: '#111111',
+  accentBlue: '#2B2B2B',
+  accentAmber: '#3B3B3B',
+  accentSage: '#4A4A4A',
+  accentRose: '#2B2B2B',
+  accentPlum: '#3B3B3B',
+  cursorColor: '#000000',
+};
+
+function clampNum(v: unknown, min: number, max: number, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+}
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+export function resolveAppearance(raw?: Partial<AppearanceSettings>): AppearanceSettings {
+  const style = raw?.style === 'glass' || raw?.style === 'eink' ? raw.style : 'flat';
+  const colors = Array.isArray(raw?.glassColors) && raw!.glassColors.length === 3 && raw!.glassColors.every((c) => typeof c === 'string' && HEX.test(c))
+    ? (raw!.glassColors as [string, string, string])
+    : DEFAULT_APPEARANCE.glassColors;
+  return {
+    style,
+    glassColors: colors,
+    glassBlur: clampNum(raw?.glassBlur, 0, 60, DEFAULT_APPEARANCE.glassBlur),
+    glassOpacity: clampNum(raw?.glassOpacity, 0.2, 0.95, DEFAULT_APPEARANCE.glassOpacity),
+    glassAnimate: raw?.glassAnimate !== false,
+  };
+}
+
 export function resolveTheme(settings?: ThemeSettings): {
   preset: ThemePreset;
   mode: 'dark' | 'light';
   colors: ThemeColors;
+  appearance: AppearanceSettings;
 } {
   const preset =
     THEME_PRESETS.find((p) => p.id === settings?.presetId) ?? THEME_PRESETS[0];
+  const appearance = resolveAppearance(settings?.appearance);
+  if (appearance.style === 'eink') {
+    return { preset, mode: 'light', colors: { ...EINK_COLORS }, appearance };
+  }
   const colors: ThemeColors = {
     ...preset.colors,
     ...(settings?.customColors ?? {}),
   };
-  return { preset, mode: preset.mode, colors };
+  return { preset, mode: preset.mode, colors, appearance };
 }

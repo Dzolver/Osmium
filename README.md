@@ -40,7 +40,15 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium updates itself — every update is signed and verified before it runs.
 
-## What's new in 0.8.0
+## What's new in 0.9.0
+
+- **A graph that moves with you.** Nodes follow your cursor instantly, dragging to the edge scrolls the view, crowded nodes are easy to grab, and heavily linked notes spread out.
+- **Fonts for every note.** 22 open-source fonts, chosen per note from the toolbar (saved as the note's `font` property), with a default in Settings.
+- **Frosted Glass and E-ink appearances.** A blurred gradient behind the side panels, or a paper-and-ink look with a segment-display font. The graph and startup screen follow your choice.
+- **Built-in terminal.** Ctrl+` opens a terminal that starts in your vault folder.
+- **About menu** in the window header with version, documentation and support links.
+
+### Since 0.8.0
 
 - **Claude plugin (MCP).** Connect Claude Desktop or Claude Code from **Settings → Plugins**. Claude can search and read your vault, follow links and the graph, create and edit notes, properties, tables, canvases and kanban boards, and open things in the Osmium window. You choose what it may do, and can preview and approve every change. → [docs/MCP.md](docs/MCP.md)
 - **Security hardening.** Sanitised rendering, sandboxed window with a strict content policy, signed updates, and OS-keychain storage for your identity key. → [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md)
@@ -56,6 +64,8 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 - **Kanban boards** (`.kanban`) — multiple boards, custom columns, simple/detailed cards, comments, linked notes and an archive.
 - **Real-time collaboration (SSS)** — host an end-to-end encrypted (AES-256-GCM) Yjs session over LAN/VPN or a Cloudflare tunnel; selection locking, per-note version history with diff & restore, divergence handling.
 - **Offline voice dictation** — bundled Moonshine-tiny ONNX model, runs entirely on-device.
+- **Appearance** — Flat, Frosted Glass (configurable gradient, blur and opacity) or E-ink; colour presets plus custom colours; 22 bundled open-source fonts with per-note choice → [docs/FONTS.md](docs/FONTS.md).
+- **Built-in terminal** — multiple tabs, opens in the vault folder, follows the theme.
 - **Claude plugin** — see above.
 
 ## Development

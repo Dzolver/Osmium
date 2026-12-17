@@ -9,12 +9,13 @@ interface StartupSplashProps {
 export const StartupSplash: React.FC<StartupSplashProps> = ({ status, phaseText }) => {
   return (
     <div
+      className="startup-splash"
       style={{
         position: 'fixed',
         inset: 0,
         zIndex: 2000,
-        background: '#121418',
-        color: '#E2E6EE',
+        background: 'var(--bg-primary)',
+        color: 'var(--text-primary)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -134,12 +135,12 @@ export const StartupSplash: React.FC<StartupSplashProps> = ({ status, phaseText 
             fontSize: 22,
             fontWeight: 600,
             letterSpacing: '0.14em',
-            color: '#ECEFF4',
+            color: 'var(--text-primary)',
           }}
         >
           OSMIUM
         </div>
-        <div style={{ fontSize: 12.5, color: '#8B92A0', marginTop: 6 }}>{phaseText}</div>
+        <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 6 }}>{phaseText}</div>
       </div>
 
       {/* Indeterminate / Progress Loader Bar */}
@@ -148,7 +149,7 @@ export const StartupSplash: React.FC<StartupSplashProps> = ({ status, phaseText 
           width: 220,
           height: 4,
           borderRadius: 999,
-          background: '#22262E',
+          background: 'var(--bg-surface)',
           overflow: 'hidden',
           position: 'relative',
         }}
@@ -158,7 +159,7 @@ export const StartupSplash: React.FC<StartupSplashProps> = ({ status, phaseText 
             style={{
               width: `${status.progress}%`,
               height: '100%',
-              background: '#E2E6EE',
+              background: 'var(--text-primary)',
               transition: 'width 150ms ease',
             }}
           />
@@ -167,7 +168,7 @@ export const StartupSplash: React.FC<StartupSplashProps> = ({ status, phaseText 
             style={{
               width: '42%',
               height: '100%',
-              background: 'linear-gradient(90deg, #5A606D, #E8ECF2, #5A606D)',
+              background: 'linear-gradient(90deg, var(--text-muted), var(--text-primary), var(--text-muted))',
               borderRadius: 999,
               animation: 'osmium-pulse-bar 1.25s ease-in-out infinite',
             }}
@@ -175,7 +176,7 @@ export const StartupSplash: React.FC<StartupSplashProps> = ({ status, phaseText 
         )}
       </div>
 
-      <div style={{ fontSize: 11, color: '#5F6673' }}>v{status.currentVersion}</div>
+      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>v{status.currentVersion}</div>
     </div>
   );
 };

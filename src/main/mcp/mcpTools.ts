@@ -5,7 +5,6 @@
  * to what the UI does.
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { stringify as stringifyYaml } from 'yaml';
 import { z } from 'zod';
 import {
   addKanbanColumn,
@@ -18,6 +17,7 @@ import {
   updateKanbanCard,
 } from '../../shared/kanban/kanbanUtils';
 import { extractFrontmatter } from '../../shared/parser/markdownParser';
+import { setFrontmatter as setFrontmatterShared } from '../../shared/parser/frontmatterEdit';
 import {
   addTableColumn,
   addTableRow,
@@ -252,14 +252,11 @@ export function setFrontmatter(
   set: Record<string, unknown>,
   remove: string[] = []
 ): string {
-  const fm = extractFrontmatter(content);
-  if (fm.error) throw new McpPolicyError(`The note's existing frontmatter is invalid YAML: ${fm.error}`);
-  const next: Record<string, unknown> = { ...fm.frontmatter, ...set };
-  for (const k of remove) delete next[k];
-  const body = content.slice(fm.bodyStartOffset);
-  if (Object.keys(next).length === 0) return body.replace(/^\n/, '');
-  const yaml = stringifyYaml(next, { lineWidth: 0 }).trimEnd();
-  return `---\n${yaml}\n---\n${fm.bodyStartOffset === 0 && body && !body.startsWith('\n') ? '\n' : ''}${body}`;
+  try {
+    return setFrontmatterShared(content, set, remove);
+  } catch (err) {
+    throw new McpPolicyError(err instanceof Error ? err.message : String(err));
+  }
 }
 
 const STYLE_WRAP: Record<string, [string, string]> = {

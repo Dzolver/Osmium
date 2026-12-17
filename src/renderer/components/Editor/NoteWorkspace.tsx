@@ -1,4 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { FontPicker } from '../Common/FontPicker';
+import { NOTE_FONT_PROPERTY, resolveFont, type FontOption } from '../../../shared/fonts';
+import { extractFrontmatter } from '../../../shared/parser/markdownParser';
+import { setFrontmatter } from '../../../shared/parser/frontmatterEdit';
 import {
   AlertTriangle,
   BookOpen,
@@ -66,6 +70,8 @@ interface NoteWorkspaceProps {
   onNavigateLink: (target: string, heading?: string) => void;
   onOpenLocalGraph: (path: string) => void;
   onTagClick: (tag: string) => void;
+  /** Default editor font (Settings → General), shown as the "Default" option. */
+  defaultFont?: FontOption;
 }
 
 export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
@@ -98,6 +104,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   onChangeContent,
   onNavigateLink,
   onOpenLocalGraph,
+  defaultFont,
   onTagClick,
 }) => {
   const titleFromPath =
@@ -343,8 +350,38 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
     ([k]) => k.toLowerCase() !== 'tags' && k.toLowerCase() !== 'tag'
   );
 
+  // Per-note font: the note's `font` property (falls back to the default editor font).
+  const noteFont = useMemo(() => {
+    try {
+      return resolveFont(extractFrontmatter(content).frontmatter[NOTE_FONT_PROPERTY]);
+    } catch {
+      return null;
+    }
+  }, [content]);
+
+  const changeNoteFont = (font: FontOption | null) => {
+    try {
+      const next = font
+        ? setFrontmatter(content, { [NOTE_FONT_PROPERTY]: font.family })
+        : setFrontmatter(content, {}, [NOTE_FONT_PROPERTY]);
+      if (next !== content) onChangeContent(next);
+    } catch {
+      // Invalid YAML frontmatter: leave the note untouched.
+    }
+  };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+    <div
+      style={
+        {
+          display: 'flex',
+          flexDirection: 'column',
+          flex: 1,
+          minHeight: 0,
+          ...(noteFont ? { '--note-font': noteFont.stack } : {}),
+        } as React.CSSProperties
+      }
+    >
       {/* Note Header Bar */}
       <div
         style={{
@@ -578,6 +615,15 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
             {dictating ? <MicOff size={13} /> : <Mic size={13} color="var(--accent-teal)" />}
             <span>{dictating ? 'Stop' : 'Dictate'}</span>
           </button>
+
+          {/* Per-note font */}
+          <FontPicker
+            compact
+            value={noteFont}
+            defaultLabel={`Default (${defaultFont?.family ?? 'Inter'})`}
+            title="Font for this note (saved in its properties)"
+            onChange={changeNoteFont}
+          />
 
           {/* Editor Zoom Controls */}
           <div

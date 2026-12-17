@@ -12,6 +12,16 @@ import {
   type SimulationNodeDatum,
 } from 'd3-force';
 import {
+  centerStrengthFor,
+  chargeStrengthFor,
+  edgePanVelocity,
+  linkDistanceFor,
+  linkStrengthFor,
+  linkWorldWidth,
+  nodeRadiusFor,
+  pickNearestNode,
+} from '../../../shared/graph/layoutForces';
+import {
   Maximize2,
   Play,
   Plus,
@@ -77,6 +87,11 @@ function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - clamped, 3);
 }
 
+/** The app-wide appearance ('flat' | 'glass' | 'eink'), set on <html data-appearance>. */
+function isEinkAppearance(): boolean {
+  return typeof document !== 'undefined' && document.documentElement.dataset.appearance === 'eink';
+}
+
 export const GraphView: React.FC<GraphViewProps> = ({
   settings,
   activeNotePath,
@@ -113,6 +128,8 @@ export const GraphView: React.FC<GraphViewProps> = ({
   const animStartRef = useRef<number>(performance.now());
   const animTotalMsRef = useRef<number>(1800);
   const buoyantUntilRef = useRef<number>(performance.now() + 3400);
+  /** True while the user is dragging a node: physics must keep running so it follows instantly. */
+  const draggingRef = useRef(false);
   const isFirstBuildRef = useRef(true);
 
   const settingsRef = useRef(settings);
@@ -225,6 +242,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
       const force = (alpha: number) => {
         const now = performance.now();
         const remainingMs = buoyantUntilRef.current - now;
+        if (draggingRef.current) return; // keep the simulation alive while a node is held
         if (remainingMs <= 0) {
           if (simRef.current && simRef.current.alphaTarget() > 0) {
             simRef.current.alphaTarget(0);
@@ -243,6 +261,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
           }
           return;
         }
+        if (isEinkAppearance()) return; // e-ink: no idle drifting
         const t = now * 0.001;
         const fade = Math.min(1, remainingMs / 650);
         const amp = 0.042 * fade * Math.max(0.4, Math.min(1.5, alpha * 18));
@@ -268,21 +287,24 @@ export const GraphView: React.FC<GraphViewProps> = ({
         'link',
         forceLink<SimNode, SimLink>(simLinks)
           .id((d) => d.id)
-          .distance(settingsRef.current.linkDistance)
-          .strength(0.48)
+          .distance((l) => linkDistanceFor(settingsRef.current.linkDistance, l.source as SimNode, l.target as SimNode))
+          .strength((l) => linkStrengthFor(l.source as SimNode, l.target as SimNode))
       )
       .force(
         'charge',
-        forceManyBody<SimNode>().strength(-settingsRef.current.repelStrength)
+        forceManyBody<SimNode>()
+          .strength((d) => chargeStrengthFor(settingsRef.current.repelStrength, d, simNodes.length))
+          .theta(0.85)
       )
       .force('center', forceCenter(0, 0).strength(0.045))
-      .force('x', forceX<SimNode>(0).strength(settingsRef.current.centerStrength * 0.25))
-      .force('y', forceY<SimNode>(0).strength(settingsRef.current.centerStrength * 0.25))
+      .force('x', forceX<SimNode>(0).strength(centerStrengthFor(settingsRef.current.centerStrength, simNodes.length)))
+      .force('y', forceY<SimNode>(0).strength(centerStrengthFor(settingsRef.current.centerStrength, simNodes.length)))
       .force(
         'collide',
-        forceCollide<SimNode>().radius(
-          (d) => settingsRef.current.nodeSize + Math.min(8, d.degree * 0.7) + 4
-        )
+        forceCollide<SimNode>()
+          .radius((d) => nodeRadiusFor(settingsRef.current.nodeSize, d) + 6)
+          .strength(0.85)
+          .iterations(2)
       )
       .force('buoyancy', buoyancyForce());
 
@@ -298,20 +320,23 @@ export const GraphView: React.FC<GraphViewProps> = ({
     const sim = simRef.current;
     if (!sim) return;
 
+    const count = simNodesRef.current.length;
     const chargeForce = sim.force('charge') as ReturnType<typeof forceManyBody<SimNode>> | undefined;
-    if (chargeForce) chargeForce.strength(-settings.repelStrength);
+    if (chargeForce) chargeForce.strength((d) => chargeStrengthFor(settings.repelStrength, d, count));
 
     const linkForce = sim.force('link') as ReturnType<typeof forceLink<SimNode, SimLink>> | undefined;
-    if (linkForce) linkForce.distance(settings.linkDistance);
+    if (linkForce) {
+      linkForce.distance((l) => linkDistanceFor(settings.linkDistance, l.source as SimNode, l.target as SimNode));
+    }
 
     const xForce = sim.force('x') as ReturnType<typeof forceX<SimNode>> | undefined;
     const yForce = sim.force('y') as ReturnType<typeof forceY<SimNode>> | undefined;
-    if (xForce) xForce.strength(settings.centerStrength * 0.25);
-    if (yForce) yForce.strength(settings.centerStrength * 0.25);
+    if (xForce) xForce.strength(centerStrengthFor(settings.centerStrength, count));
+    if (yForce) yForce.strength(centerStrengthFor(settings.centerStrength, count));
 
     const collideForce = sim.force('collide') as ReturnType<typeof forceCollide<SimNode>> | undefined;
     if (collideForce) {
-      collideForce.radius((d) => settings.nodeSize + Math.min(8, d.degree * 0.7) + 4);
+      collideForce.radius((d) => nodeRadiusFor(settings.nodeSize, d) + 6);
     }
 
     buoyantUntilRef.current = performance.now() + 2000;
@@ -360,20 +385,15 @@ export const GraphView: React.FC<GraphViewProps> = ({
     };
 
     const findNodeAt = (wx: number, wy: number): SimNode | null => {
-      const baseSize = settingsRef.current.nodeSize;
-      const nodes = simNodesRef.current;
       const elapsedMs = performance.now() - animStartRef.current;
-      for (let i = nodes.length - 1; i >= 0; i--) {
-        const n = nodes[i];
-        if (elapsedMs < n.appearStartMs) continue;
-        const r = baseSize + Math.min(8, n.degree * 0.6) + 4 / cameraRef.current.zoom;
-        const dx = wx - n.x;
-        const dy = wy - n.y;
-        if (dx * dx + dy * dy <= r * r) {
-          return n;
-        }
-      }
-      return null;
+      return pickNearestNode(
+        simNodesRef.current,
+        wx,
+        wy,
+        settingsRef.current.nodeSize,
+        cameraRef.current.zoom,
+        (n) => elapsedMs >= n.appearStartMs
+      );
     };
 
     const updateHover = (node: SimNode | null, sx?: number, sy?: number) => {
@@ -401,6 +421,32 @@ export const GraphView: React.FC<GraphViewProps> = ({
 
     let dragMode: 'none' | 'pan' | 'node' = 'none';
     let draggedNode: SimNode | null = null;
+    // Edge auto-pan while dragging a node (screen px per frame) + last pointer position.
+    let autoPanX = 0;
+    let autoPanY = 0;
+    let dragScreenX = 0;
+    let dragScreenY = 0;
+
+    /** Pin the dragged node under the pointer immediately (no waiting for the next tick). */
+    const placeDraggedNode = () => {
+      if (!draggedNode) return;
+      const world = screenToWorld(dragScreenX, dragScreenY);
+      draggedNode.fx = world.x;
+      draggedNode.fy = world.y;
+      draggedNode.x = world.x;
+      draggedNode.y = world.y;
+      draggedNode.vx = 0;
+      draggedNode.vy = 0;
+    };
+
+    /** Make sure physics is running so neighbours follow the dragged node smoothly. */
+    const wakeSimulation = () => {
+      const sim = simRef.current;
+      if (!sim) return;
+      sim.alphaTarget(0.3);
+      if (sim.alpha() < 0.3) sim.alpha(0.3);
+      sim.restart();
+    };
     let startScreenX = 0;
     let startScreenY = 0;
     let lastScreenX = 0;
@@ -429,9 +475,11 @@ export const GraphView: React.FC<GraphViewProps> = ({
       if (hit) {
         dragMode = 'node';
         draggedNode = hit;
-        hit.fx = hit.x;
-        hit.fy = hit.y;
-        simRef.current?.alphaTarget(0.35).restart();
+        draggingRef.current = true;
+        dragScreenX = sx;
+        dragScreenY = sy;
+        placeDraggedNode();
+        wakeSimulation();
       } else {
         dragMode = 'pan';
         draggedNode = null;
@@ -451,9 +499,12 @@ export const GraphView: React.FC<GraphViewProps> = ({
         lastScreenY = sy;
         lastVelX = (dx / cameraRef.current.zoom) * 0.35;
         lastVelY = (dy / cameraRef.current.zoom) * 0.35;
-        const world = screenToWorld(sx, sy);
-        draggedNode.fx = world.x;
-        draggedNode.fy = world.y;
+        dragScreenX = sx;
+        dragScreenY = sy;
+        autoPanX = edgePanVelocity(sx, width);
+        autoPanY = edgePanVelocity(sy, height);
+        placeDraggedNode();
+        wakeSimulation();
         return;
       }
 
@@ -474,31 +525,45 @@ export const GraphView: React.FC<GraphViewProps> = ({
       updateHover(hit, sx, sy);
     };
 
-    const onPointerUp = (e: PointerEvent) => {
-      if (canvas.hasPointerCapture(e.pointerId)) {
+    const endDrag = (e: PointerEvent | null) => {
+      if (e && canvas.hasPointerCapture(e.pointerId)) {
         canvas.releasePointerCapture(e.pointerId);
       }
+      autoPanX = 0;
+      autoPanY = 0;
 
       if (dragMode === 'node' && draggedNode) {
+        draggingRef.current = false;
         draggedNode.fx = null;
         draggedNode.fy = null;
-        // Impart buoyant momentum on release, settling to a full stop after 2 seconds
-        draggedNode.vx = Math.max(-14, Math.min(14, lastVelX));
-        draggedNode.vy = Math.max(-14, Math.min(14, lastVelY));
+        // Impart a little momentum on release, then settle.
+        const still = isEinkAppearance();
+        draggedNode.vx = still ? 0 : Math.max(-14, Math.min(14, lastVelX));
+        draggedNode.vy = still ? 0 : Math.max(-14, Math.min(14, lastVelY));
         buoyantUntilRef.current = performance.now() + 2000;
         simRef.current?.alpha(0.38).alphaTarget(0.022).restart();
 
-        const totalMoved = Math.hypot(
-          e.clientX - canvas.getBoundingClientRect().left - startScreenX,
-          e.clientY - canvas.getBoundingClientRect().top - startScreenY
-        );
-        if (movedDist < 5 && totalMoved < 5) {
-          onSelectNodeRef.current(draggedNode);
+        if (e) {
+          const totalMoved = Math.hypot(
+            e.clientX - canvas.getBoundingClientRect().left - startScreenX,
+            e.clientY - canvas.getBoundingClientRect().top - startScreenY
+          );
+          if (movedDist < 5 && totalMoved < 5) {
+            onSelectNodeRef.current(draggedNode);
+          }
         }
       }
 
       dragMode = 'none';
       draggedNode = null;
+    };
+
+    const onPointerUp = (e: PointerEvent) => endDrag(e);
+    // If the OS/browser steals the pointer (e.g. window loses focus mid-drag), release cleanly
+    // instead of leaving the node pinned and the graph frozen.
+    const onPointerCancel = (e: PointerEvent) => endDrag(e);
+    const onLostCapture = () => {
+      if (dragMode !== 'none') endDrag(null);
     };
 
     const onWheel = (e: WheelEvent) => {
@@ -521,6 +586,8 @@ export const GraphView: React.FC<GraphViewProps> = ({
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerCancel);
+    canvas.addEventListener('lostpointercapture', onLostCapture);
     canvas.addEventListener('wheel', onWheel, { passive: false });
 
     const render = () => {
@@ -532,6 +599,14 @@ export const GraphView: React.FC<GraphViewProps> = ({
       const activeId = activePathRef.current;
 
       const elapsedMs = performance.now() - animStartRef.current;
+      const eink = isEinkAppearance();
+
+      // Edge auto-pan: keep scrolling the view while a dragged node is held near the border.
+      if (dragMode === 'node' && draggedNode && (autoPanX !== 0 || autoPanY !== 0)) {
+        cam.x += autoPanX;
+        cam.y += autoPanY;
+        placeDraggedNode();
+      }
 
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -565,17 +640,23 @@ export const GraphView: React.FC<GraphViewProps> = ({
           ctx.setLineDash([4 / cam.zoom, 4 / cam.zoom]);
         }
 
-        ctx.strokeStyle = isHighlighted ? tc.accentTeal : s.edgeColor;
+        const edgeColor = eink ? tc.textSecondary : s.edgeColor;
+        const hiColor = eink ? tc.textPrimary : tc.accentTeal;
+        ctx.strokeStyle = isHighlighted ? hiColor : edgeColor;
         const baseAlpha = isDimmed
-          ? 0.14
+          ? eink ? 0.25 : 0.14
           : isHighlighted
-            ? 0.92
+            ? 1
             : link.isResolved
-              ? 0.62
-              : 0.45;
+              ? eink ? 0.9 : 0.72
+              : eink ? 0.7 : 0.5;
         ctx.globalAlpha = baseAlpha * edgeT;
-        ctx.lineWidth =
-          (isHighlighted ? s.linkThickness * 1.6 : s.linkThickness) / Math.sqrt(cam.zoom);
+        // Never thinner than ~1 screen pixel, so links stay readable at minimum thickness.
+        ctx.lineWidth = linkWorldWidth(
+          isHighlighted ? s.linkThickness * 1.6 + 0.4 : s.linkThickness,
+          cam.zoom,
+          eink ? 1.4 : 1.15
+        );
         ctx.stroke();
 
         if (s.showArrows && edgeT > 0.75 && (!isDimmed || isHighlighted)) {
@@ -595,7 +676,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
             ay - headLen * Math.sin(angle + Math.PI / 7)
           );
           ctx.closePath();
-          ctx.fillStyle = isHighlighted ? tc.accentTeal : s.edgeColor;
+          ctx.fillStyle = isHighlighted ? hiColor : edgeColor;
           ctx.fill();
         }
         ctx.restore();
@@ -618,7 +699,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
           (isDimmed ? 0.18 : node.kind === 'unresolved' ? 0.72 : 0.95) * nodeT;
 
         // Subtle birth ripple ring as each note spawns
-        if (nodeT < 0.98) {
+        if (nodeT < 0.98 && !eink) {
           ctx.beginPath();
           ctx.arc(node.x, node.y, r + (1 - nodeT) * 14, 0, Math.PI * 2);
           ctx.strokeStyle = tc.accentTeal;
@@ -632,8 +713,8 @@ export const GraphView: React.FC<GraphViewProps> = ({
         if (isActive || isHovered) {
           ctx.beginPath();
           ctx.arc(node.x, node.y, r + 4 / cam.zoom, 0, Math.PI * 2);
-          ctx.strokeStyle = isHovered ? tc.textPrimary : tc.accentTeal;
-          ctx.lineWidth = 1.6 / cam.zoom;
+          ctx.strokeStyle = isHovered || eink ? tc.textPrimary : tc.accentTeal;
+          ctx.lineWidth = (eink ? 2 : 1.6) / cam.zoom;
           ctx.stroke();
         }
 
@@ -650,12 +731,16 @@ export const GraphView: React.FC<GraphViewProps> = ({
           ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
         }
 
-        ctx.fillStyle = node.color || s.nodeColor;
+        ctx.fillStyle = eink
+          ? node.kind === 'unresolved'
+            ? tc.bgPrimary
+            : tc.textPrimary
+          : node.color || s.nodeColor;
         ctx.fill();
 
         if (node.kind === 'unresolved') {
           ctx.setLineDash([2.5 / cam.zoom, 2.5 / cam.zoom]);
-          ctx.strokeStyle = tc.accentAmber;
+          ctx.strokeStyle = eink ? tc.textPrimary : tc.accentAmber;
           ctx.lineWidth = 1.2 / cam.zoom;
           ctx.stroke();
         } else {
@@ -671,7 +756,9 @@ export const GraphView: React.FC<GraphViewProps> = ({
           const fontSize = Math.max(9.5, 11.5 / Math.pow(cam.zoom, 0.45));
           ctx.font = `${
             isHovered || isActive ? 600 : 400
-          } ${fontSize}px Inter, Segoe UI, sans-serif`;
+          } ${eink ? fontSize * 0.92 : fontSize}px ${
+            eink ? "'DSEG14 Classic', 'Share Tech Mono', monospace" : 'Inter, Segoe UI, sans-serif'
+          }`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
           ctx.fillStyle = isHovered
@@ -700,6 +787,9 @@ export const GraphView: React.FC<GraphViewProps> = ({
       ro.disconnect();
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointercancel', onPointerCancel);
+      canvas.removeEventListener('lostpointercapture', onLostCapture);
+      draggingRef.current = false;
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('wheel', onWheel);
     };

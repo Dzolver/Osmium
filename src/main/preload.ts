@@ -173,6 +173,14 @@ const api: OsmiumAPI = {
   onMcpStatus: (callback) => subscribe('osmium:mcpStatus', callback),
   onMcpActivity: (callback) => subscribe('osmium:mcpActivity', callback),
   onMcpUiRequest: (callback) => subscribe('osmium:mcpUiRequest', callback),
+
+  // ---- Built-in terminal ----
+  terminalCreate: (cols, rows) => ipcRenderer.invoke('osmium:terminalCreate', cols, rows),
+  terminalWrite: (id, data) => ipcRenderer.invoke('osmium:terminalWrite', id, data),
+  terminalResize: (id, cols, rows) => ipcRenderer.invoke('osmium:terminalResize', id, cols, rows),
+  terminalKill: (id) => ipcRenderer.invoke('osmium:terminalKill', id),
+  onTerminalData: (callback) => subscribe('osmium:terminalData', callback),
+  onTerminalExit: (callback) => subscribe('osmium:terminalExit', callback),
 };
 
 function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {

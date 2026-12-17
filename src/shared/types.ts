@@ -178,9 +178,25 @@ export interface ThemePreset {
   colors: ThemeColors;
 }
 
+export type AppearanceStyle = 'flat' | 'glass' | 'eink';
+
+/** How the window surfaces are drawn, on top of the colour preset. */
+export interface AppearanceSettings {
+  style: AppearanceStyle;
+  /** Frosted glass: three gradient colours blurred behind the translucent panels. */
+  glassColors: [string, string, string];
+  /** Frosted glass: background blur in px (0–60). */
+  glassBlur: number;
+  /** Frosted glass: panel opacity 0.2 (very see-through) – 0.95 (nearly solid). */
+  glassOpacity: number;
+  /** Frosted glass: let the gradient drift slowly. */
+  glassAnimate: boolean;
+}
+
 export interface ThemeSettings {
   presetId: string;
   customColors: Partial<ThemeColors>;
+  appearance?: Partial<AppearanceSettings>;
 }
 
 export interface UserProfile {
@@ -393,6 +409,8 @@ export interface AppConfig {
   theme?: ThemeSettings;
   editorZoom?: number;
   graphNodeHoverPreview?: boolean;
+  /** Default note font id from FONT_CATALOG (Settings → General). */
+  editorFont?: string;
   updateFeedUrl?: string;
   lastSeenVersion?: string;
   userProfile?: UserProfile;

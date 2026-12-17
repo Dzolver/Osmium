@@ -42,6 +42,7 @@ import { SyncHostService } from './services/syncHostService';
 import { SyncLogService } from './services/syncLogService';
 import { getRunningAppVersion, UpdaterService } from './services/updaterService';
 import { VaultService } from './services/vaultService';
+import { TerminalService, type TerminalInfo } from './services/terminalService';
 import { setupMcpIntegration } from './mcp/mcpIntegration';
 import { MCP_CLAUDE_AUTHOR } from '../shared/mcp';
 
@@ -100,6 +101,10 @@ const vaultService = new VaultService({
 });
 
 const syncLogService = new SyncLogService(app.getPath('userData'));
+
+const terminalService = new TerminalService((channel, payload) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+});
 
 const syncHostService = new SyncHostService(vaultService, app.getPath('userData'), {
   syncLog: syncLogService,
@@ -199,6 +204,7 @@ async function readAppConfig(): Promise<AppConfig> {
       editorZoom: typeof parsed.editorZoom === 'number' ? parsed.editorZoom : 1,
       graphNodeHoverPreview:
         typeof parsed.graphNodeHoverPreview === 'boolean' ? parsed.graphNodeHoverPreview : true,
+      editorFont: typeof parsed.editorFont === 'string' ? parsed.editorFont : undefined,
       updateFeedUrl: typeof parsed.updateFeedUrl === 'string' ? parsed.updateFeedUrl : '',
       lastSeenVersion:
         typeof parsed.lastSeenVersion === 'string' ? parsed.lastSeenVersion : undefined,
@@ -308,11 +314,14 @@ async function createWindow(): Promise<void> {
     },
   });
 
+  // Hand the resolved look to the page so the very first frame (splash, vault picker) already
+  // matches the chosen theme / frosted glass / e-ink, before settings finish loading.
+  const bootTheme = JSON.stringify({ a: resolved.appearance, c: resolved.colors });
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;
   if (devServerUrl) {
-    void mainWindow.loadURL(devServerUrl);
+    void mainWindow.loadURL(`${devServerUrl}?theme=${encodeURIComponent(bootTheme)}`);
   } else {
-    void mainWindow.loadFile(path.join(appRoot, 'dist', 'index.html'));
+    void mainWindow.loadFile(path.join(appRoot, 'dist', 'index.html'), { query: { theme: bootTheme } });
   }
 }
 
@@ -400,6 +409,16 @@ const mcpIntegration = setupMcpIntegration({
 });
 
 function registerIpcHandlers(): void {
+  // ---- Built-in terminal (always starts in the open vault; not exposed to MCP) ----
+  secureHandle('osmium:terminalCreate', (_e, cols: number, rows: number): TerminalInfo =>
+    terminalService.create(vaultService.getVaultPath(), cols, rows)
+  );
+  secureHandle('osmium:terminalWrite', (_e, id: string, data: string) => terminalService.write(String(id), data));
+  secureHandle('osmium:terminalResize', (_e, id: string, cols: number, rows: number) =>
+    terminalService.resize(String(id), cols, rows)
+  );
+  secureHandle('osmium:terminalKill', (_e, id: string) => terminalService.kill(String(id)));
+
   secureHandle('osmium:getAppConfig', async () => {
     const cfg = await readAppConfig();
     // Never leak private signing key into renderer state object
@@ -459,6 +478,7 @@ function registerIpcHandlers(): void {
         theme?: ThemeSettings;
         editorZoom?: number;
         graphNodeHoverPreview?: boolean;
+        editorFont?: string;
         updateFeedUrl?: string;
         lastSeenVersion?: string;
       }
@@ -480,6 +500,7 @@ function registerIpcHandlers(): void {
         ...(partial.graphNodeHoverPreview !== undefined
           ? { graphNodeHoverPreview: partial.graphNodeHoverPreview }
           : {}),
+        ...(typeof partial.editorFont === 'string' ? { editorFont: partial.editorFont.slice(0, 64) } : {}),
         ...(partial.updateFeedUrl !== undefined ? { updateFeedUrl: partial.updateFeedUrl } : {}),
         ...(partial.lastSeenVersion !== undefined
           ? { lastSeenVersion: partial.lastSeenVersion }
@@ -1123,6 +1144,7 @@ if (gotSingleInstanceLock) {
 }
 
 app.on('window-all-closed', async () => {
+  terminalService.killAll();
   await mcpIntegration.stop().catch(() => undefined);
   await syncHostService.stop();
   await syncClientService.disconnect();

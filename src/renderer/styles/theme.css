@@ -463,6 +463,7 @@ input[type='range'] {
 
 /* Reading View & Embedded Markdown */
 .markdown-reading {
+  font-family: var(--note-font, var(--editor-font, var(--font-sans)));
   color: var(--text-primary);
   line-height: 1.72;
   font-size: 15px;
@@ -586,8 +587,10 @@ input[type='range'] {
   outline: none !important;
 }
 
-.cm-scroller {
-  font-family: var(--font-sans);
+.cm-editor .cm-scroller {
+  /* CodeMirror's base theme sets monospace with a more specific selector; override it so the
+     default note font and per-note fonts actually apply. */
+  font-family: var(--note-font, var(--editor-font, var(--font-sans))) !important;
   font-size: inherit !important;
   line-height: 1.72;
 }
@@ -1457,4 +1460,465 @@ input[type='range'] {
 }
 .settings-about-sub a:hover {
   text-decoration: underline;
+}
+
+/* ---------- Font picker ---------- */
+.font-picker {
+  position: relative;
+}
+.font-picker-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.font-picker-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 1300;
+  width: 250px;
+  max-height: 380px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+}
+.font-picker-group {
+  padding: 8px 8px 3px;
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+}
+.font-picker-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 14px;
+  text-align: left;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+}
+.font-picker-item:hover {
+  background: var(--bg-hover);
+}
+.font-picker-item.selected {
+  background: var(--bg-active);
+  color: var(--accent-teal);
+}
+
+/* =====================================================================
+   Appearance: Frosted Glass
+   A blurred gradient sits behind translucent, frosted panels. The note
+   editor itself stays solid for comfortable reading.
+   ===================================================================== */
+html[data-appearance='glass'] .app-shell,
+html[data-appearance='glass'] .startup-splash {
+  isolation: isolate;
+}
+html[data-appearance='glass'] .app-shell::before,
+html[data-appearance='glass'] .startup-splash::before {
+  content: '';
+  position: fixed;
+  inset: -18%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 46% at 16% 20%, var(--glass-1) 0%, transparent 70%),
+    radial-gradient(42% 50% at 84% 26%, var(--glass-2) 0%, transparent 72%),
+    radial-gradient(50% 56% at 52% 94%, var(--glass-3) 0%, transparent 72%),
+    var(--bg-primary);
+  filter: blur(var(--glass-blur)) saturate(125%);
+}
+html[data-appearance='glass'][data-glass-animate='true'] .app-shell::before,
+html[data-appearance='glass'][data-glass-animate='true'] .startup-splash::before {
+  animation: osm-glass-drift 40s ease-in-out infinite alternate;
+}
+@keyframes osm-glass-drift {
+  from {
+    transform: translate3d(-2.5%, -1.5%, 0) scale(1.02) rotate(0deg);
+  }
+  to {
+    transform: translate3d(2.5%, 2%, 0) scale(1.1) rotate(4deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-appearance='glass'] .app-shell::before,
+  html[data-appearance='glass'] .startup-splash::before {
+    animation: none !important;
+  }
+}
+html[data-appearance='glass'] .app-shell,
+html[data-appearance='glass'] .startup-splash {
+  background: transparent !important;
+}
+html[data-appearance='glass'] :is(.titlebar, .ribbon, .sidebar, .right-sidebar, .sidebar-tabs) {
+  background: color-mix(in srgb, var(--bg-elevated) var(--glass-alpha), transparent) !important;
+  backdrop-filter: blur(20px) saturate(150%);
+  border-color: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
+}
+html[data-appearance='glass'] .sidebar-tabs {
+  background: transparent !important;
+  backdrop-filter: none;
+}
+html[data-appearance='glass'] :is(.modal-card, .context-menu, .font-picker-menu, .about-menu) {
+  background: color-mix(in srgb, var(--bg-elevated) var(--glass-alpha-strong), transparent) !important;
+  backdrop-filter: blur(26px) saturate(160%);
+  border-color: color-mix(in srgb, var(--text-primary) 16%, transparent) !important;
+}
+html[data-appearance='glass'] .modal-backdrop {
+  background: color-mix(in srgb, var(--bg-primary) 35%, transparent);
+  backdrop-filter: blur(6px);
+}
+/* Vault picker shown over the gradient (no vault open yet) */
+html[data-appearance='glass'] .startup-splash .osm-splash-card {
+  background: color-mix(in srgb, var(--bg-elevated) var(--glass-alpha), transparent);
+  backdrop-filter: blur(22px);
+}
+
+/* =====================================================================
+   Appearance: E-ink
+   Paper and ink, no motion, no shadows; UI and headings in a segment
+   display font (DSEG14), long note text in a crisp monospace.
+   ===================================================================== */
+html[data-appearance='eink'] {
+  --font-eink-ui: 'DSEG14 Classic', 'Share Tech Mono', monospace;
+  --font-eink-body: 'Share Tech Mono', 'IBM Plex Mono', monospace;
+  /* Everything that uses the app's base UI font switches to the segment font. */
+  --font-sans: var(--font-eink-ui);
+  --font-mono: var(--font-eink-body);
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 3px;
+}
+html[data-appearance='eink'] *,
+html[data-appearance='eink'] *::before,
+html[data-appearance='eink'] *::after {
+  transition: none !important;
+  animation: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+html[data-appearance='eink'] body,
+html[data-appearance='eink'] :is(.titlebar, .ribbon, .sidebar, .right-sidebar, .tab-bar, .modal-card, .context-menu,
+  .font-picker-trigger, .settings-tabs, .startup-splash, button, select, .low-input, input) {
+  font-family: var(--font-eink-ui);
+  letter-spacing: 0.02em;
+}
+/* Long-form note text stays readable in a monospace; headings use the segment font. */
+html[data-appearance='eink'] .cm-scroller,
+html[data-appearance='eink'] .markdown-reading,
+html[data-appearance='eink'] .osmium-book-page-body {
+  font-family: var(--font-eink-body) !important;
+}
+html[data-appearance='eink'] :is(.cm-live-h1, .cm-live-h2, .cm-live-h3, .cm-osm-heading),
+html[data-appearance='eink'] .markdown-reading :is(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--font-eink-ui) !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.04em;
+}
+html[data-appearance='eink'] :is(.titlebar, .ribbon, .sidebar, .right-sidebar, .tab-bar, .sidebar-tabs) {
+  border-color: var(--border-strong) !important;
+}
+html[data-appearance='eink'] .modal-backdrop {
+  background: rgba(236, 236, 230, 0.82);
+  backdrop-filter: none;
+}
+html[data-appearance='eink'] .modal-card {
+  border: 2px solid var(--text-primary) !important;
+}
+html[data-appearance='eink'] img {
+  filter: grayscale(1) contrast(1.1);
+}
+html[data-appearance='eink'] .low-btn.primary {
+  background: var(--text-primary) !important;
+  color: var(--bg-editor) !important;
+}
+html[data-appearance='eink'] .settings-about-mark {
+  background-color: var(--text-primary);
+}
+
+/* ---------- Appearance settings ---------- */
+.appearance-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.appearance-card {
+  text-align: left;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-subtle);
+}
+.appearance-card.active {
+  border-color: var(--accent-teal);
+  background: var(--bg-active);
+}
+.appearance-preview {
+  height: 46px;
+  border-radius: var(--radius-sm);
+  margin-bottom: 8px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+}
+.appearance-preview span {
+  flex: 1;
+  border-radius: 3px;
+}
+.appearance-preview span:first-child {
+  flex: 0.45;
+}
+.appearance-preview.flat {
+  background: #1c1f26;
+}
+.appearance-preview.flat span {
+  background: #2a2f3a;
+}
+.appearance-preview.glass {
+  background: radial-gradient(60% 80% at 20% 20%, #2e8c8f, transparent),
+    radial-gradient(60% 80% at 90% 40%, #5b4bb7, transparent), radial-gradient(70% 70% at 50% 100%, #1f6fb2, transparent),
+    #15181e;
+}
+.appearance-preview.glass span {
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+.appearance-preview.eink {
+  background: #ecece6;
+  border: 1px solid #2b2b2b;
+}
+.appearance-preview.eink span {
+  background: transparent;
+  border: 1.5px solid #111;
+}
+.glass-controls {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.glass-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+}
+.glass-row input[type='range'] {
+  flex: 1;
+}
+.glass-label {
+  width: 96px;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+.glass-value {
+  width: 44px;
+  text-align: right;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.glass-swatch {
+  width: 30px;
+  height: 22px;
+  border-radius: 6px;
+  border: 2px solid transparent;
+}
+.glass-swatch.active {
+  border-color: var(--text-primary);
+}
+.glass-color {
+  width: 34px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+/* ---------- Header branding & About ---------- */
+.titlebar-brand {
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.about-wrap {
+  position: relative;
+}
+.about-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  font-size: 12px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+.about-trigger:hover,
+.about-trigger[aria-expanded='true'] {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.about-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 1400;
+  width: 250px;
+  padding: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+}
+.about-head {
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 4px;
+}
+.about-title {
+  font-weight: 700;
+  font-size: 14px;
+}
+.about-sub {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+.about-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+.about-item:hover {
+  background: var(--bg-hover);
+}
+.about-item span {
+  flex: 1;
+}
+.about-ext {
+  color: var(--text-muted);
+}
+.about-sep {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 4px 6px;
+}
+
+/* ---------- Built-in terminal ---------- */
+.terminal-panel {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-strong);
+  background: var(--bg-editor);
+  min-height: 120px;
+}
+.terminal-resize {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: row-resize;
+  z-index: 2;
+}
+.terminal-resize:hover {
+  background: var(--accent-teal);
+}
+.terminal-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-primary);
+}
+.terminal-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 9px;
+  font-size: 12px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.terminal-tab.active {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+.terminal-tab.exited span {
+  text-decoration: line-through;
+}
+.terminal-tab-close {
+  display: flex;
+  padding: 2px;
+  border-radius: 3px;
+  color: var(--text-muted);
+}
+.terminal-tab-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.terminal-cwd {
+  font-size: 11px;
+  color: var(--text-muted);
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.terminal-body {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 4px 4px 10px;
+  position: relative;
+}
+.terminal-host {
+  width: 100%;
+  height: 100%;
+}
+.terminal-error {
+  padding: 10px;
+  font-size: 12.5px;
+  color: var(--accent-rose);
+}
+html[data-appearance='glass'] .terminal-tabs {
+  background: color-mix(in srgb, var(--bg-elevated) var(--glass-alpha), transparent);
+}
+.center-column {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+html[data-appearance='eink'] .startup-splash * {
+  filter: none !important;
 }

@@ -16,6 +16,7 @@ const sharedOptions = {
     'electron-updater',
     '@huggingface/transformers',
     'onnxruntime-node',
+    'node-pty',
   ],
   alias: {
     '@shared': path.resolve(rootDir, 'src/shared'),

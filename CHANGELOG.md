@@ -2,6 +2,15 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.9.0 — Smoother Graph, Note Fonts, Frosted Glass & E-ink, Built-in Terminal (2026-12-17)
+
+- **A Graph That Moves With You:** Grabbed nodes now follow your cursor instantly, dragging to the edge of the panel scrolls the view instead of stopping, and the nearest node is picked even in crowded areas. Heavily linked notes spread out instead of clumping, and thin links are easier to see.
+- **Fonts for Every Note:** Choose from 22 open-source fonts — serif, sans-serif, monospace, handwriting and display — with the new font button in the note toolbar. Each note remembers its own font (saved as its “font” property), and Settings → General sets the default.
+- **Frosted Glass Appearance:** A new look with a softly blurred gradient behind the side panels, while the note editor stays clear. Pick a gradient preset or your own three colours, and adjust blur, opacity and motion in Settings → General → Appearance.
+- **E-ink Mode:** A paper-and-ink appearance with a digital segment-display font for the interface and headings and a readable monospace for note text. The graph, the startup screen and the terminal all follow it.
+- **Built-in Terminal:** Open a terminal inside Osmium with Ctrl+` or the terminal button in the left ribbon. It always starts in your vault folder, and you can open several tabs.
+- **About Menu & Themed Startup:** The window header now has an About menu with your version, What’s New, documentation and support links. The startup screen uses your current theme and appearance from the very first moment.
+
 ## 0.8.1 — Soul Render Studios Publisher Details & Smaller Downloads (2026-12-17)
 
 - **Publisher Details:** Osmium now identifies Soul Render Studios as its publisher — in the installer, in Windows “Apps & features”, in the app’s file properties, and in Linux package information.

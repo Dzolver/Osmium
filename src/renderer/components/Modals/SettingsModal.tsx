@@ -2,6 +2,9 @@ import React from 'react';
 import { Check, FolderOpen, Moon, Puzzle, RotateCcw, Settings2, Sun, X } from 'lucide-react';
 import { McpPluginPanel } from '../Plugins/McpPluginPanel';
 import soulRenderMark from '../../assets/soulrender-mark.svg';
+import { FontPicker } from '../Common/FontPicker';
+import { AppearanceSection } from './AppearanceSection';
+import { DEFAULT_EDITOR_FONT_ID, type FontOption } from '../../../shared/fonts';
 import { resolveTheme, THEME_PRESETS } from '../../../shared/themes';
 import type { ThemeColors, ThemeSettings, UpdaterStatus } from '../../../shared/types';
 
@@ -21,6 +24,8 @@ interface SettingsModalProps {
   onShowReleaseNotes: () => void;
   onClose: () => void;
   onToast?: (msg: string) => void;
+  editorFont: FontOption;
+  onUpdateEditorFont: (fontId: string) => void;
 }
 
 const COLOR_FIELDS: Array<{ key: keyof ThemeColors; label: string }> = [
@@ -50,6 +55,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onShowReleaseNotes,
   onClose,
   onToast,
+  editorFont,
+  onUpdateEditorFont,
 }) => {
   const { preset, colors } = resolveTheme(themeSettings);
   const [tab, setTab] = React.useState<'general' | 'plugins'>('general');
@@ -102,6 +109,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <McpPluginPanel onToast={onToast} />
           ) : (
           <>
+          <AppearanceSection themeSettings={themeSettings} onUpdateTheme={onUpdateTheme} />
+
+          {/* Editor font */}
+          <section>
+            <div
+              style={{
+                fontSize: 11.5,
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+                color: 'var(--text-muted)',
+                marginBottom: 10,
+              }}
+            >
+              Default note font
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <FontPicker
+                value={editorFont}
+                defaultLabel="Inter (Osmium default)"
+                title="Default font for notes"
+                align="left"
+                onChange={(f) => onUpdateEditorFont(f?.id ?? DEFAULT_EDITOR_FONT_ID)}
+              />
+              <div style={{ fontFamily: editorFont.stack, fontSize: 15, color: 'var(--text-secondary)' }}>
+                The quick brown fox jumps over the lazy dog.
+              </div>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
+              Any note can use its own font from the font button in its toolbar (saved as its <code>font</code> property).
+            </div>
+          </section>
+
           {/* Theme Presets */}
           <section>
             <div
@@ -123,6 +162,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     key={p.id}
                     onClick={() =>
                       onUpdateTheme({
+                        ...themeSettings,
                         presetId: p.id,
                         customColors: {},
                       })
@@ -203,6 +243,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   style={{ padding: '3px 8px', fontSize: 11.5 }}
                   onClick={() =>
                     onUpdateTheme({
+                        ...themeSettings,
                       presetId: preset.id,
                       customColors: {},
                     })
@@ -238,6 +279,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       value={colors[key]}
                       onChange={(e) =>
                         onUpdateTheme({
+                        ...themeSettings,
                           presetId: preset.id,
                           customColors: {
                             ...themeSettings.customColors,

@@ -58,6 +58,8 @@ jobs:
           $exe.VersionInfo | Format-List CompanyName, ProductName, FileDescription, LegalCopyright, ProductVersion
           Get-ChildItem release/*.exe | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
           if ($exe.VersionInfo.CompanyName -ne 'Soul Render Studios') { throw "CompanyName is '$($exe.VersionInfo.CompanyName)'" }
+          $pty = "release/win-unpacked/resources/app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/pty.node"
+          if (-not (Test-Path $pty)) { throw "Terminal native module missing: $pty" }
 
   secrets:
     name: Secret scan

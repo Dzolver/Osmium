@@ -160,9 +160,9 @@ function base64ToUint8(b64: string): Uint8Array {
 }
 
 const osmiumHighlightStyle = HighlightStyle.define([
-  { tag: lezerTags.heading1, color: 'var(--text-primary)', fontWeight: '600' },
-  { tag: lezerTags.heading2, color: 'var(--text-primary)', fontWeight: '600' },
-  { tag: lezerTags.heading3, color: 'var(--text-primary)', fontWeight: '600' },
+  { tag: lezerTags.heading1, color: 'var(--text-primary)', fontWeight: '600', class: 'cm-osm-heading' },
+  { tag: lezerTags.heading2, color: 'var(--text-primary)', fontWeight: '600', class: 'cm-osm-heading' },
+  { tag: lezerTags.heading3, color: 'var(--text-primary)', fontWeight: '600', class: 'cm-osm-heading' },
   { tag: lezerTags.strong, color: 'var(--text-primary)', fontWeight: '600' },
   { tag: lezerTags.emphasis, color: 'var(--text-primary)', fontStyle: 'italic' },
   { tag: lezerTags.link, color: 'var(--accent-teal)' },

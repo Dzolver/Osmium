@@ -7,6 +7,7 @@ import {
   FolderOpen,
   FolderTree,
   GitFork,
+  SquareTerminal,
   Hash,
   KanbanSquare,
   LayoutGrid,
@@ -29,6 +30,8 @@ import {
 } from '../shared/constants';
 import { MIN_SYNC_APP_VERSION } from '../shared/sync/syncProtocol';
 import { DEFAULT_THEME_SETTINGS, resolveTheme } from '../shared/themes';
+import { DEFAULT_EDITOR_FONT_ID, resolveFont } from '../shared/fonts';
+import { applyThemeToDocument } from './theme/applyTheme';
 import type {
   AppConfig,
   EditorViewMode,
@@ -65,6 +68,8 @@ import { FileExplorer } from './components/Sidebar/FileExplorer';
 import { SearchPanel } from './components/Sidebar/SearchPanel';
 import { TagsPanel } from './components/Sidebar/TagsPanel';
 import { McpApprovalModal } from './components/Plugins/McpApprovalModal';
+import { AboutMenu } from './components/Common/AboutMenu';
+import { TerminalPanel } from './components/Terminal/TerminalPanel';
 import { getEditorView } from './components/Editor/editorRegistry';
 import type { McpActiveContext, McpApprovalDecision, McpUiRequest } from '../shared/mcp';
 
@@ -117,6 +122,7 @@ export const App: React.FC = () => {
   const [showVaultPicker, setShowVaultPicker] = useState(false);
   const [showQuickSwitcher, setShowQuickSwitcher] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [showSyncModal, setShowSyncModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -177,29 +183,18 @@ export const App: React.FC = () => {
   const graphNodeHoverPreview = appConfig.graphNodeHoverPreview ?? true;
   const updateFeedUrl = appConfig.updateFeedUrl ?? '';
   const resolvedTheme = useMemo(() => resolveTheme(themeSettings), [themeSettings]);
+  const editorFont = useMemo(
+    () => resolveFont(appConfig.editorFont ?? DEFAULT_EDITOR_FONT_ID) ?? resolveFont(DEFAULT_EDITOR_FONT_ID)!,
+    [appConfig.editorFont]
+  );
 
-  // Apply live CSS variables for selected theme & custom overrides
   useEffect(() => {
-    const root = document.documentElement.style;
-    const c = resolvedTheme.colors;
-    root.setProperty('--bg-primary', c.bgPrimary);
-    root.setProperty('--bg-editor', c.bgEditor);
-    root.setProperty('--bg-elevated', c.bgElevated);
-    root.setProperty('--bg-surface', c.bgSurface);
-    root.setProperty('--bg-hover', c.bgHover);
-    root.setProperty('--bg-active', c.bgActive);
-    root.setProperty('--text-primary', c.textPrimary);
-    root.setProperty('--text-secondary', c.textSecondary);
-    root.setProperty('--text-muted', c.textMuted);
-    root.setProperty('--border-subtle', c.borderSubtle);
-    root.setProperty('--border-strong', c.borderStrong);
-    root.setProperty('--accent-teal', c.accentTeal);
-    root.setProperty('--accent-blue', c.accentBlue);
-    root.setProperty('--accent-amber', c.accentAmber);
-    root.setProperty('--accent-sage', c.accentSage);
-    root.setProperty('--accent-rose', c.accentRose);
-    root.setProperty('--accent-plum', c.accentPlum);
-    root.setProperty('--cursor-color', c.cursorColor);
+    document.documentElement.style.setProperty('--editor-font', editorFont.stack);
+  }, [editorFont]);
+
+  // Apply live CSS variables for the theme, custom overrides and appearance mode
+  useEffect(() => {
+    applyThemeToDocument(resolvedTheme.colors, resolvedTheme.appearance);
   }, [resolvedTheme]);
 
   const showToast = useCallback((msg: string) => {
@@ -628,6 +623,12 @@ export const App: React.FC = () => {
     setAppConfig(nextCfg);
   }, []);
 
+  const handleUpdateEditorFont = async (fontId: string) => {
+    setAppConfig((prev) => ({ ...prev, editorFont: fontId }));
+    const nextCfg = await window.osmium.saveAppConfig({ editorFont: fontId });
+    setAppConfig(nextCfg);
+  };
+
   const handleUpdateHoverPreview = async (enabled: boolean) => {
     setAppConfig((prev) => ({ ...prev, graphNodeHoverPreview: enabled }));
     const nextCfg = await window.osmium.saveAppConfig({ graphNodeHoverPreview: enabled });
@@ -664,6 +665,9 @@ export const App: React.FC = () => {
       } else if (mod && e.key.toLowerCase() === 'e') {
         e.preventDefault();
         setViewMode((m) => (m === 'reading' ? 'live' : 'reading'));
+      } else if (e.ctrlKey && (e.key === '`' || e.code === 'Backquote')) {
+        e.preventDefault();
+        setTerminalOpen((v) => !v);
       } else if (mod && e.key === ',') {
         e.preventDefault();
         setShowSettings((v) => !v);
@@ -1275,6 +1279,11 @@ export const App: React.FC = () => {
 
         <div style={{ flex: 1 }} />
 
+        <span className="titlebar-brand" aria-label="Made by Soul Render Studios">
+          Soul Render Studios
+        </span>
+        <AboutMenu version={updaterStatus.currentVersion} onShowWhatsNew={() => setShowWhatsNew(true)} />
+
         {snapshot && syncState.mode !== 'idle' && (
           <button
             className={`sync-status-pill titlebar-interactive ${
@@ -1344,6 +1353,13 @@ export const App: React.FC = () => {
             onClick={() => snapshot && openGlobalGraphTab()}
           >
             <GitFork size={17} />
+          </button>
+          <button
+            className={`ribbon-btn ${terminalOpen ? 'active' : ''}`}
+            title="Terminal — opens in this vault's folder (Ctrl+`)"
+            onClick={() => setTerminalOpen((v) => !v)}
+          >
+            <SquareTerminal size={17} />
           </button>
           <button
             className="ribbon-btn"
@@ -1640,6 +1656,7 @@ export const App: React.FC = () => {
         )}
 
         {/* Center Workspace (up to 3 vertical split columns) */}
+        <div className="center-column">
         <main
           className="center-pane"
           style={{ flexDirection: 'row', minWidth: 0, minHeight: 0 }}
@@ -1838,6 +1855,7 @@ export const App: React.FC = () => {
                     />
                   ) : colTab.path ? (
                     <NoteWorkspace
+                      defaultFont={editorFont}
                       notePath={colTab.path}
                       content={fileContents[colTab.path] ?? ''}
                       parsedNote={colParsedNote}
@@ -1897,6 +1915,13 @@ export const App: React.FC = () => {
             })
           )}
         </main>
+        {terminalOpen && (
+          <TerminalPanel
+            themeKey={JSON.stringify(resolvedTheme.appearance) + resolvedTheme.colors.bgEditor}
+            onClose={() => setTerminalOpen(false)}
+          />
+        )}
+        </div>
 
         {/* Right Inspector */}
         {rightOpen && snapshot && (
@@ -1971,6 +1996,8 @@ export const App: React.FC = () => {
           }}
           onClose={() => setShowSettings(false)}
           onToast={showToast}
+          editorFont={editorFont}
+          onUpdateEditorFont={(id) => void handleUpdateEditorFont(id)}
         />
       )}
 

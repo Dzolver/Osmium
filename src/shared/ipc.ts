@@ -34,6 +34,7 @@ export interface OsmiumAPI {
     theme?: ThemeSettings;
     editorZoom?: number;
     graphNodeHoverPreview?: boolean;
+    editorFont?: string;
     updateFeedUrl?: string;
     lastSeenVersion?: string;
   }) => Promise<AppConfig>;
@@ -142,4 +143,12 @@ export interface OsmiumAPI {
   onMcpStatus: (callback: (status: McpStatus) => void) => () => void;
   onMcpActivity: (callback: (entries: McpActivityEntry[]) => void) => () => void;
   onMcpUiRequest: (callback: (req: McpUiRequest) => void) => () => void;
+
+  // ---- Built-in terminal (v0.9.0+) ----
+  terminalCreate: (cols: number, rows: number) => Promise<{ id: string; shell: string; cwd: string; title: string }>;
+  terminalWrite: (id: string, data: string) => Promise<void>;
+  terminalResize: (id: string, cols: number, rows: number) => Promise<void>;
+  terminalKill: (id: string) => Promise<void>;
+  onTerminalData: (callback: (payload: { id: string; data: string }) => void) => () => void;
+  onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void) => () => void;
 }

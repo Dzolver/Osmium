@@ -10,6 +10,43 @@ export interface ReleaseNoteEntry {
 
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.9.0',
+    title: 'Smoother Graph, Note Fonts, Frosted Glass & E-ink, Built-in Terminal',
+    date: '2026-12-17',
+    highlights: [
+      {
+        category: 'A Graph That Moves With You',
+        description:
+          'Grabbed nodes now follow your cursor instantly, dragging to the edge of the panel scrolls the view instead of stopping, and the nearest node is picked even in crowded areas. Heavily linked notes spread out instead of clumping, and thin links are easier to see.',
+      },
+      {
+        category: 'Fonts for Every Note',
+        description:
+          'Choose from 22 open-source fonts — serif, sans-serif, monospace, handwriting and display — with the new font button in the note toolbar. Each note remembers its own font (saved as its “font” property), and Settings → General sets the default.',
+      },
+      {
+        category: 'Frosted Glass Appearance',
+        description:
+          'A new look with a softly blurred gradient behind the side panels, while the note editor stays clear. Pick a gradient preset or your own three colours, and adjust blur, opacity and motion in Settings → General → Appearance.',
+      },
+      {
+        category: 'E-ink Mode',
+        description:
+          'A paper-and-ink appearance with a digital segment-display font for the interface and headings and a readable monospace for note text. The graph, the startup screen and the terminal all follow it.',
+      },
+      {
+        category: 'Built-in Terminal',
+        description:
+          'Open a terminal inside Osmium with Ctrl+` or the terminal button in the left ribbon. It always starts in your vault folder, and you can open several tabs.',
+      },
+      {
+        category: 'About Menu & Themed Startup',
+        description:
+          'The window header now has an About menu with your version, What’s New, documentation and support links. The startup screen uses your current theme and appearance from the very first moment.',
+      },
+    ],
+  },
+  {
     version: '0.8.1',
     title: 'Soul Render Studios Publisher Details & Smaller Downloads',
     date: '2026-12-17',
