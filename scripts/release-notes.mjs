@@ -1,0 +1,74 @@
+// Generates user-friendly GitHub release notes for a version.
+// Usage: node scripts/release-notes.mjs <version> > notes.md
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import esbuild from 'esbuild';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const version = process.argv[2] || JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8')).version;
+const repo = 'Dzolver/Osmium';
+const dl = (file) => `https://github.com/${repo}/releases/download/v${version}/${file}`;
+const link = (file) => `[${file}](${dl(file)})`;
+
+const tmp = path.join(os.tmpdir(), `osmium-changelog-${process.pid}.cjs`);
+esbuild.buildSync({
+  entryPoints: [path.join(root, 'src/shared/changelog.ts')],
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  outfile: tmp,
+  logLevel: 'silent',
+});
+const { CHANGELOG_ENTRIES } = createRequire(import.meta.url)(tmp);
+fs.rmSync(tmp, { force: true });
+const entry = CHANGELOG_ENTRIES.find((e) => e.version === version);
+
+const lines = [];
+const asset = (f) => `https://raw.githubusercontent.com/${repo}/main/docs/assets/${f}`;
+// GitHub shows the #gh-*-mode-only image that matches the reader's theme.
+lines.push(`<img src="${asset('soulrender-mark-dark.svg')}#gh-light-mode-only" alt="" width="34" align="left"><img src="${asset('soulrender-mark-light.svg')}#gh-dark-mode-only" alt="" width="34" align="left">`);
+lines.push('');
+lines.push(`**Osmium ${version}**${entry ? ` — ${entry.title}` : ''}<br>`);
+lines.push('<sub>by Soul Render Studios</sub>');
+lines.push('<br clear="left">');
+lines.push('');
+lines.push('## ⬇️ Which file should I download?');
+lines.push('');
+lines.push('| Your computer | Download this |');
+lines.push('| --- | --- |');
+lines.push(`| 🪟 **Windows** 10 or 11 | ${link(`Osmium-Setup-${version}.exe`)} — installer *(recommended)* |`);
+lines.push(`| 🪟 Windows, without installing | ${link(`Osmium-${version}-portable.exe`)} — runs straight from a folder or USB stick |`);
+lines.push(`| 🍎 **Mac with Apple chip** (M1, M2, M3, M4…) | ${link(`Osmium-${version}-mac-arm64.dmg`)} |`);
+lines.push(`| 🍎 **Mac with Intel chip** | ${link(`Osmium-${version}-mac-x64.dmg`)} |`);
+lines.push(`| 🐧 **Linux** — Ubuntu, Debian, Mint, Pop!_OS | ${link(`Osmium-${version}-linux-amd64.deb`)} |`);
+lines.push(`| 🐧 **Linux** — any other distribution | ${link(`Osmium-${version}-linux-x86_64.AppImage`)} |`);
+lines.push('');
+lines.push('**Not sure which Mac you have?** Click the Apple menu → *About This Mac*. If it says **Chip: Apple M…**, choose *Apple chip*; if it says **Processor: Intel**, choose *Intel*.');
+lines.push('');
+lines.push('**Already using Osmium?** You don’t need to download anything — Osmium updates itself and will ask you to restart.');
+lines.push('');
+if (entry) {
+  lines.push("## ✨ What's new");
+  lines.push('');
+  for (const h of entry.highlights) lines.push(`- **${h.category}** — ${h.description}`);
+  lines.push('');
+}
+lines.push('## 🚀 Opening Osmium for the first time');
+lines.push('');
+lines.push('- **Windows:** if you see *“Windows protected your PC”*, click **More info → Run anyway**. This appears for apps that aren’t yet widely downloaded or code-signed.');
+lines.push('- **Mac:** open the `.dmg` and drag Osmium into *Applications*. If macOS says it *can’t be opened* or *is damaged*, open **Terminal** and run `xattr -cr /Applications/Osmium.app`, then open Osmium again.');
+lines.push('- **Linux (AppImage):** right-click the file → *Properties* → allow it to run as a program (or run `chmod +x` on it), then double-click.');
+lines.push('');
+lines.push('<details><summary>Other files in this release (you can ignore these)</summary>');
+lines.push('');
+lines.push(`- \`Osmium-${version}.mcpb\` — the Claude Desktop extension. The easiest way to install it is inside Osmium: **Settings → Plugins → Install in Claude Desktop**.`);
+lines.push('- `latest.yml`, `latest-mac.yml`, `latest-linux.yml`, `*.blockmap`, `live-patch*` — used by Osmium’s automatic updater. Every update is signed and verified before it’s applied.');
+lines.push(`- \`*-mac-*.zip\` — the same Mac app as the \`.dmg\`, used for automatic updates.`);
+lines.push('');
+lines.push('</details>');
+lines.push('');
+lines.push(`Full history: [CHANGELOG.md](https://github.com/${repo}/blob/v${version}/CHANGELOG.md)`);
+process.stdout.write(`${lines.join('\n')}\n`);

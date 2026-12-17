@@ -28,7 +28,7 @@ Osmium is a desktop app that renders untrusted text (vaults from other people, S
 ## Out of scope / known gaps
 
 - **Same-user malware.** Anything running as you can already read your vault and Osmium's files.
-- **Installer code signing.** Windows/macOS installers are not yet Authenticode/Developer-ID signed, so SmartScreen/Gatekeeper will warn. Planned.
+- **Installer code signing.** Windows/macOS installers are not yet Authenticode/Developer-ID signed, so SmartScreen/Gatekeeper will warn. The pipeline is ready for it — see [CODE-SIGNING.md](CODE-SIGNING.md).
 - **cloudflared** is downloaded over HTTPS from Cloudflare's official GitHub releases but not pinned to a checksum yet.
 - **SSS peer identity** is self-asserted inside an authenticated (token) session; collaborators you invite are trusted not to impersonate each other. A signed challenge using each peer's Ed25519 key is planned.
 

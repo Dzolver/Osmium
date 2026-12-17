@@ -27,12 +27,16 @@ Paste the printed public key into `LIVE_PATCH_PUBLIC_KEY_PEM` in `src/main/liveP
    git tag v0.8.1
    git push origin main --tags
    ```
-4. The **Release** workflow builds Windows, macOS and Linux installers into a draft release, then signs and attaches the live patch (`live-patch.json` + zip) and `Osmium-<version>.mcpb`, and publishes the release.
+4. The **Release** workflow writes friendly release notes (download guide + the changelog entry, via `scripts/release-notes.mjs` — preview with `node scripts/release-notes.mjs <version>`), builds Windows, macOS and Linux installers into a draft release, then signs and attaches the live patch (`live-patch.json` + zip) and `Osmium-<version>.mcpb`, and publishes the release.
 
 ## What clients do
 
 - **Live patch** (small, no reinstall): fetched from `releases/latest/download/live-patch.json`, verified against the embedded public key, applied on restart.
 - **Full installer** (electron-updater, `latest*.yml`): used when no valid live patch applies, and always for installs older than 0.8.0 (they lack the signature-verifying bootstrap).
+
+## Windows code signing
+
+See [CODE-SIGNING.md](CODE-SIGNING.md) — adding the `WINDOWS_SIGN_COMMAND` secret is all that's needed once a certificate is available.
 
 ## Local builds
 

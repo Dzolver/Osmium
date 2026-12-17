@@ -22,6 +22,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      ONNXRUNTIME_NODE_INSTALL: skip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,6 +34,30 @@ jobs:
       - run: npm test
       - name: Build (renderer + main + MCP shim)
         run: npx vite build && node scripts/build-electron.mjs
+
+  package-windows:
+    name: Windows installer check
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      ONNXRUNTIME_NODE_INSTALL: skip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx electron-builder --win nsis --x64 --publish never
+      - name: Show publisher details and size
+        shell: pwsh
+        run: |
+          $exe = Get-Item "release/win-unpacked/Osmium.exe"
+          $exe.VersionInfo | Format-List CompanyName, ProductName, FileDescription, LegalCopyright, ProductVersion
+          Get-ChildItem release/*.exe | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+          if ($exe.VersionInfo.CompanyName -ne 'Soul Render Studios') { throw "CompanyName is '$($exe.VersionInfo.CompanyName)'" }
 
   secrets:
     name: Secret scan

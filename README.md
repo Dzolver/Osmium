@@ -1,13 +1,44 @@
-# Osmium
+<p align="center">
+  <a href="https://soulrenderstudios.framer.ai">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/soulrender-logo-light.svg">
+      <img src="docs/assets/soulrender-logo-dark.svg" alt="Soul Render Studios" width="260">
+    </picture>
+  </a>
+</p>
 
-**A local-first Markdown knowledge and world-building workspace** — notes, a living relationship graph, moodboard canvases and kanban boards, all stored as plain files in a folder on your own disk. Real-time collaboration and a built-in Claude plugin, with no cloud lock-in.
+<h1 align="center">Osmium</h1>
 
-[![CI](https://github.com/Dzolver/Osmium/actions/workflows/ci.yml/badge.svg)](https://github.com/Dzolver/Osmium/actions/workflows/ci.yml)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+<p align="center">
+  <b>A local-first Markdown knowledge and world-building workspace</b><br>
+  Notes, a living relationship graph, moodboard canvases and kanban boards — all stored as plain files in a folder on your own disk.<br>
+  Real-time collaboration and a built-in Claude plugin, with no cloud lock-in.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Dzolver/Osmium/releases/latest"><img src="https://img.shields.io/github/v/release/Dzolver/Osmium?label=download&color=2ea44f" alt="Latest release"></a>
+  <a href="https://github.com/Dzolver/Osmium/actions/workflows/ci.yml"><img src="https://github.com/Dzolver/Osmium/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg" alt="License: AGPL-3.0"></a>
+  <a href="https://www.paypal.com/ncp/payment/6Z4L72MDCME4U"><img src="https://img.shields.io/badge/donate-PayPal-0070ba?logo=paypal&logoColor=white" alt="Donate with PayPal"></a>
+</p>
+
+<p align="center">
+  <a href="https://www.paypal.com/ncp/payment/6Z4L72MDCME4U"><img src="docs/assets/donate-button.svg" alt="Support Osmium — donate via PayPal" width="356"></a>
+</p>
 
 ## Download
 
-Get the latest installer from **[Releases](https://github.com/Dzolver/Osmium/releases/latest)** (Windows, macOS, Linux). Osmium updates itself from this repository's releases — every update is signed and verified before it runs.
+Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/releases/latest)** — each release has a short guide to which file to pick:
+
+| Your computer | Download |
+| --- | --- |
+| Windows 10 / 11 | `Osmium-Setup-<version>.exe` |
+| Mac with Apple chip (M1, M2…) | `Osmium-<version>-mac-arm64.dmg` |
+| Mac with Intel chip | `Osmium-<version>-mac-x64.dmg` |
+| Ubuntu / Debian | `Osmium-<version>-linux-amd64.deb` |
+| Other Linux | `Osmium-<version>-linux-x86_64.AppImage` |
+
+Once installed, Osmium updates itself — every update is signed and verified before it runs.
 
 ## What's new in 0.8.0
 
@@ -56,10 +87,30 @@ tests/               Vitest suites
 scripts/             Build, live-patch signing, .mcpb and secret-scan scripts
 ```
 
+## Support Osmium
+
+Osmium is free and open source, built and maintained by **[Soul Render Studios](https://soulrenderstudios.framer.ai)**. If it helps your writing or world-building, a donation keeps Osmium maintained and funds our future projects:
+
+<a href="https://www.paypal.com/ncp/payment/6Z4L72MDCME4U"><img src="docs/assets/donate-button.svg" alt="Support Osmium — donate via PayPal" width="356"></a>
+
+Other ways to help: ⭐ star the repository, [report bugs](https://github.com/Dzolver/Osmium/issues), or share Osmium with a fellow world-builder.
+
 ## Contributing & security
 
 Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-Osmium is free software under the **GNU Affero General Public License v3.0** ([LICENSE](LICENSE)). If you distribute a modified version — or let people use one over a network — you must make your source code available under the same license.
+Osmium is © Soul Render Studios and free software under the **GNU Affero General Public License v3.0** ([LICENSE](LICENSE)). If you distribute a modified version — or let people use one over a network — you must make your source code available under the same license.
+
+---
+
+<p align="center">
+  <a href="https://soulrenderstudios.framer.ai">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/soulrender-mark-light.svg">
+      <img src="docs/assets/soulrender-mark-dark.svg" alt="Soul Render Studios" width="44">
+    </picture>
+  </a><br>
+  <sub>Made by <a href="https://soulrenderstudios.framer.ai">Soul Render Studios</a></sub>
+</p>

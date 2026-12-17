@@ -24,15 +24,13 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match package.json version $VERSION"; exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      - name: Extract release notes
-        run: |
-          awk -v v="${{ steps.v.outputs.version }}" '
-            $0 ~ "^## "v" " {on=1; next}
-            on && /^## / {exit}
-            on {print}
-          ' CHANGELOG.md > notes.md
-          echo "" >> notes.md
-          echo "Verify downloads: every live patch is Ed25519-signed; installers are checked by the built-in updater." >> notes.md
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Write release notes (download guide + what's new)
+        run: node scripts/release-notes.mjs "${{ steps.v.outputs.version }}" > notes.md
       - name: Create draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -60,6 +58,10 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # Don't download NVIDIA CUDA libraries for the speech engine (not used, ~150 MB).
+      ONNXRUNTIME_NODE_INSTALL: skip
+      # Optional Authenticode signing for Windows (scripts/sign-windows.cjs). Empty = unsigned.
+      WINDOWS_SIGN_COMMAND: ${{ secrets.WINDOWS_SIGN_COMMAND }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -78,6 +80,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      ONNXRUNTIME_NODE_INSTALL: skip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
