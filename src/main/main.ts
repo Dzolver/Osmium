@@ -1,7 +1,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, net, protocol, shell } from 'electron';
+import {
+  confirmUpdateFeedChange,
+  installWebContentsGuards,
+  protectSecret,
+  secureHandle,
+  unprotectSecret,
+} from './security';
 import { pathToFileURL } from 'node:url';
 import {
   DEFAULT_SYNC_PREFERENCES,
@@ -59,6 +66,8 @@ function extractSyncLinkFromArgv(argv: string[]): string | null {
   }
   return null;
 }
+
+installWebContentsGuards();
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
@@ -192,7 +201,7 @@ async function readAppConfig(): Promise<AppConfig> {
       lastSeenVersion:
         typeof parsed.lastSeenVersion === 'string' ? parsed.lastSeenVersion : undefined,
       userProfile: parsed.userProfile,
-      userProfilePrivateKey: parsed.userProfilePrivateKey,
+      userProfilePrivateKey: unprotectSecret(parsed.userProfilePrivateKey),
       syncedVaultFolders: parsed.syncedVaultFolders ?? {},
     };
     updaterService.setConfiguredFeed(cfg.updateFeedUrl ?? '');
@@ -212,7 +221,9 @@ async function readAppConfig(): Promise<AppConfig> {
 
 async function writeAppConfig(next: AppConfig): Promise<void> {
   await fs.mkdir(path.dirname(getAppConfigPath()), { recursive: true });
-  await fs.writeFile(getAppConfigPath(), JSON.stringify(next, null, 2), 'utf-8');
+  // The Ed25519 identity key is encrypted at rest with the OS keychain/DPAPI when available.
+  const onDisk: AppConfig = { ...next, userProfilePrivateKey: protectSecret(next.userProfilePrivateKey) };
+  await fs.writeFile(getAppConfigPath(), JSON.stringify(onDisk, null, 2), 'utf-8');
 }
 
 async function recordRecentVault(vaultPath: string, name: string): Promise<void> {
@@ -282,7 +293,10 @@ async function createWindow(): Promise<void> {
       preload: path.join(appRoot, 'dist-electron', 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      spellcheck: true,
     },
   });
 
@@ -334,7 +348,7 @@ async function maybeRecordSoloHistory(relPath: string, nextContent: string): Pro
 }
 
 function registerIpcHandlers(): void {
-  ipcMain.handle('osmium:getAppConfig', async () => {
+  secureHandle('osmium:getAppConfig', async () => {
     const cfg = await readAppConfig();
     // Never leak private signing key into renderer state object
     return {
@@ -343,12 +357,12 @@ function registerIpcHandlers(): void {
     };
   });
 
-  ipcMain.handle('osmium:getLocalUserProfile', async () => {
+  secureHandle('osmium:getLocalUserProfile', async () => {
     const cfg = await readAppConfig();
     return cfg.userProfile ?? null;
   });
 
-  ipcMain.handle(
+  secureHandle(
     'osmium:saveUserProfile',
     async (
       _e,
@@ -384,7 +398,7 @@ function registerIpcHandlers(): void {
     }
   );
 
-  ipcMain.handle(
+  secureHandle(
     'osmium:saveAppConfig',
     async (
       _e,
@@ -397,6 +411,15 @@ function registerIpcHandlers(): void {
       }
     ) => {
       const cfg = await readAppConfig();
+      if (
+        partial.updateFeedUrl !== undefined &&
+        partial.updateFeedUrl.trim() !== (cfg.updateFeedUrl ?? '').trim()
+      ) {
+        const approved = await confirmUpdateFeedChange(mainWindow, partial.updateFeedUrl);
+        if (!approved) {
+          partial = { ...partial, updateFeedUrl: undefined };
+        }
+      }
       const next: AppConfig = {
         ...cfg,
         ...(partial.theme !== undefined ? { theme: partial.theme } : {}),
@@ -440,15 +463,15 @@ function registerIpcHandlers(): void {
     }
   );
 
-  ipcMain.handle('osmium:checkForUpdates', () => updaterService.checkForUpdates());
-  ipcMain.handle('osmium:installUpdateNow', () => updaterService.installUpdateNow());
-  ipcMain.handle('osmium:startDictation', () => dictationService.start());
-  ipcMain.handle('osmium:transcribeAudio', (_e, pcm16k: number[]) =>
+  secureHandle('osmium:checkForUpdates', () => updaterService.checkForUpdates());
+  secureHandle('osmium:installUpdateNow', () => updaterService.installUpdateNow());
+  secureHandle('osmium:startDictation', () => dictationService.start());
+  secureHandle('osmium:transcribeAudio', (_e, pcm16k: number[]) =>
     dictationService.transcribeChunk(pcm16k)
   );
-  ipcMain.handle('osmium:stopDictation', () => dictationService.stop());
+  secureHandle('osmium:stopDictation', () => dictationService.stop());
 
-  ipcMain.handle('osmium:pickUpdateFolder', async () => {
+  secureHandle('osmium:pickUpdateFolder', async () => {
     const result = await dialog.showOpenDialog({
       properties: ['openDirectory'],
       title: 'Select Update Patch Folder (containing latest.yml)',
@@ -457,7 +480,7 @@ function registerIpcHandlers(): void {
     return result.filePaths[0];
   });
 
-  ipcMain.handle('osmium:pickVaultFolder', async () => {
+  secureHandle('osmium:pickVaultFolder', async () => {
     const result = await dialog.showOpenDialog({
       properties: ['openDirectory', 'createDirectory'],
       title: 'Select Vault Folder',
@@ -466,7 +489,7 @@ function registerIpcHandlers(): void {
     return result.filePaths[0];
   });
 
-  ipcMain.handle('osmium:pickImageFiles', async () => {
+  secureHandle('osmium:pickImageFiles', async () => {
     const result = await dialog.showOpenDialog({
       properties: ['openFile', 'multiSelections'],
       title: 'Select Images for Moodboard',
@@ -478,7 +501,7 @@ function registerIpcHandlers(): void {
     return result.filePaths;
   });
 
-  ipcMain.handle('osmium:openVault', async (_e, vaultPath: string) => {
+  secureHandle('osmium:openVault', async (_e, vaultPath: string) => {
     const currentRoot = vaultService.getVaultPath();
     const isSameVault =
       Boolean(currentRoot) &&
@@ -500,7 +523,7 @@ function registerIpcHandlers(): void {
     return snapshot;
   });
 
-  ipcMain.handle(
+  secureHandle(
     'osmium:createVault',
     async (_e, vaultPath: string, withSample: boolean) => {
       if (syncHostService.isHosting()) {
@@ -525,7 +548,7 @@ function registerIpcHandlers(): void {
     }
   );
 
-  ipcMain.handle('osmium:saveVaultConfig', async (_e, config: VaultConfig) => {
+  secureHandle('osmium:saveVaultConfig', async (_e, config: VaultConfig) => {
     await vaultService.saveVaultConfig(config);
     if (syncHostService.isHosting()) {
       const cfg = await readAppConfig();
@@ -537,7 +560,7 @@ function registerIpcHandlers(): void {
     }
   });
 
-  ipcMain.handle('osmium:readFile', async (_e, relPath: string) => {
+  secureHandle('osmium:readFile', async (_e, relPath: string) => {
     const content = await vaultService.readFile(relPath);
     const norm = normalizeVaultPath(relPath);
     if (norm.toLowerCase().endsWith('.md') && !soloHistoryLastSnapshot.has(norm)) {
@@ -546,7 +569,7 @@ function registerIpcHandlers(): void {
     return content;
   });
 
-  ipcMain.handle('osmium:writeFile', async (_e, relPath: string, content: string) => {
+  secureHandle('osmium:writeFile', async (_e, relPath: string, content: string) => {
     const snap = await vaultService.writeFile(relPath, content);
     await maybeRecordSoloHistory(relPath, content);
     if (syncHostService.isHosting()) {
@@ -559,7 +582,7 @@ function registerIpcHandlers(): void {
     return snap;
   });
 
-  ipcMain.handle('osmium:createNote', async (_e, relPath: string, content?: string) => {
+  secureHandle('osmium:createNote', async (_e, relPath: string, content?: string) => {
     const res = await vaultService.createNote(relPath, content);
     if (syncHostService.isHosting()) {
       await syncHostService.notifyMasterFileOp('createNote', res.path);
@@ -572,7 +595,7 @@ function registerIpcHandlers(): void {
     return res;
   });
 
-  ipcMain.handle('osmium:createFolder', async (_e, relPath: string) => {
+  secureHandle('osmium:createFolder', async (_e, relPath: string) => {
     const snap = await vaultService.createFolder(relPath);
     if (syncHostService.isHosting()) {
       await syncHostService.notifyMasterFileOp('createFolder', relPath);
@@ -582,7 +605,7 @@ function registerIpcHandlers(): void {
     return snap;
   });
 
-  ipcMain.handle('osmium:createCanvas', async (_e, relPath: string) => {
+  secureHandle('osmium:createCanvas', async (_e, relPath: string) => {
     const res = await vaultService.createCanvas(relPath);
     if (syncHostService.isHosting()) {
       await syncHostService.notifyMasterFileOp('createCanvas', res.path);
@@ -595,7 +618,7 @@ function registerIpcHandlers(): void {
     return res;
   });
 
-  ipcMain.handle('osmium:createKanban', async (_e, relPath: string) => {
+  secureHandle('osmium:createKanban', async (_e, relPath: string) => {
     const res = await vaultService.createKanban(relPath);
     if (syncHostService.isHosting()) {
       await syncHostService.notifyMasterFileOp('createKanban', res.path);
@@ -608,7 +631,7 @@ function registerIpcHandlers(): void {
     return res;
   });
 
-  ipcMain.handle(
+  secureHandle(
     'osmium:renameEntry',
     async (_e, oldPath: string, newPath: string, updateLinks: boolean) => {
       if (syncClientService.isConnected()) {
@@ -622,7 +645,7 @@ function registerIpcHandlers(): void {
     }
   );
 
-  ipcMain.handle(
+  secureHandle(
     'osmium:moveEntry',
     async (_e, oldPath: string, targetFolder: string, updateLinks: boolean) => {
       if (syncClientService.isConnected()) {
@@ -639,7 +662,7 @@ function registerIpcHandlers(): void {
     }
   );
 
-  ipcMain.handle('osmium:deleteEntry', async (_e, relPath: string) => {
+  secureHandle('osmium:deleteEntry', async (_e, relPath: string) => {
     if (syncClientService.isConnected()) {
       await syncClientService.sendFileOp('deleteEntry', relPath);
     }
@@ -650,7 +673,7 @@ function registerIpcHandlers(): void {
     return snap;
   });
 
-  ipcMain.handle(
+  secureHandle(
     'osmium:importExternalFile',
     async (_e, sourceAbsPath: string, targetFolder: string) => {
       const res = await vaultService.importExternalFile(sourceAbsPath, targetFolder);
@@ -666,20 +689,20 @@ function registerIpcHandlers(): void {
     }
   );
 
-  ipcMain.handle('osmium:revealInExplorer', async (_e, relPath: string) => {
+  secureHandle('osmium:revealInExplorer', async (_e, relPath: string) => {
     const abs = vaultService.resolveSafePath(relPath);
     shell.showItemInFolder(abs);
   });
 
-  ipcMain.handle('osmium:searchVault', async (_e, query: string) => {
+  secureHandle('osmium:searchVault', async (_e, query: string) => {
     return vaultService.searchVault(query);
   });
 
-  ipcMain.handle('osmium:getUnlinkedMentions', async (_e, targetPath: string) => {
+  secureHandle('osmium:getUnlinkedMentions', async (_e, targetPath: string) => {
     return vaultService.getUnlinkedMentions(targetPath);
   });
 
-  ipcMain.handle(
+  secureHandle(
     'osmium:linkUnlinkedMention',
     async (
       _e,
@@ -706,7 +729,7 @@ function registerIpcHandlers(): void {
     }
   );
 
-  ipcMain.handle(
+  secureHandle(
     'osmium:getGraphData',
     async (_e, settings: GraphSettings, localCenterPath?: string | null) => {
       return vaultService.getGraphData(settings, localCenterPath);
@@ -715,9 +738,9 @@ function registerIpcHandlers(): void {
 
   // ---- Real-Time Collaboration & Syncing Handlers ----
 
-  ipcMain.handle('osmium:getSyncState', () => getCurrentSyncState());
+  secureHandle('osmium:getSyncState', () => getCurrentSyncState());
 
-  ipcMain.handle('osmium:claimVaultOwnership', async () => {
+  secureHandle('osmium:claimVaultOwnership', async () => {
     const cfg = await readAppConfig();
     if (!cfg.userProfile || !cfg.userProfilePrivateKey) {
       throw new Error('Set up your User Profile before claiming vault ownership.');
@@ -747,7 +770,7 @@ function registerIpcHandlers(): void {
     return vaultService.getSnapshot();
   });
 
-  ipcMain.handle('osmium:forkVaultAsNewOwner', async (_e, targetFolderPath: string) => {
+  secureHandle('osmium:forkVaultAsNewOwner', async (_e, targetFolderPath: string) => {
     const cfg = await readAppConfig();
     if (!cfg.userProfile || !cfg.userProfilePrivateKey) {
       throw new Error('Set up your User Profile first.');
@@ -791,7 +814,7 @@ function registerIpcHandlers(): void {
     return snap;
   });
 
-  ipcMain.handle(
+  secureHandle(
     'osmium:startSyncSession',
     async (_e, options?: { enableTunnel?: boolean }) => {
       const cfg = await readAppConfig();
@@ -805,15 +828,15 @@ function registerIpcHandlers(): void {
     }
   );
 
-  ipcMain.handle('osmium:stopSyncSession', async () => {
+  secureHandle('osmium:stopSyncSession', async () => {
     await syncHostService.stop();
     return getCurrentSyncState();
   });
 
-  ipcMain.handle('osmium:enableSyncTunnel', () => syncHostService.enableTunnel());
-  ipcMain.handle('osmium:disableSyncTunnel', () => syncHostService.disableTunnel());
+  secureHandle('osmium:enableSyncTunnel', () => syncHostService.enableTunnel());
+  secureHandle('osmium:disableSyncTunnel', () => syncHostService.disableTunnel());
 
-  ipcMain.handle('osmium:updateSyncPreferences', async (_e, prefs: SyncPreferences) => {
+  secureHandle('osmium:updateSyncPreferences', async (_e, prefs: SyncPreferences) => {
     const vc = vaultService.getConfig();
     if (!vc) throw new Error('No vault is open.');
     const nextConfig: VaultConfig = { ...vc, syncPrefs: prefs };
@@ -825,7 +848,7 @@ function registerIpcHandlers(): void {
     return vaultService.getSnapshot();
   });
 
-  ipcMain.handle('osmium:inspectSyncLink', async (_e, linkUrl: string) => {
+  secureHandle('osmium:inspectSyncLink', async (_e, linkUrl: string) => {
     const cfg = await readAppConfig();
     const { parseSyncShareUrl } = await import('../shared/sync/syncProtocol');
     const parsed = parseSyncShareUrl(linkUrl);
@@ -841,7 +864,7 @@ function registerIpcHandlers(): void {
     return res;
   });
 
-  ipcMain.handle(
+  secureHandle(
     'osmium:finalizeSyncJoin',
     async (
       _e,
@@ -867,28 +890,28 @@ function registerIpcHandlers(): void {
     }
   );
 
-  ipcMain.handle('osmium:getLastSyncLog', () =>
+  secureHandle('osmium:getLastSyncLog', () =>
     syncLogService.getLastSessionLog(vaultService.getVaultPath())
   );
 
-  ipcMain.handle('osmium:openSyncLogsFolder', async () => {
+  secureHandle('osmium:openSyncLogsFolder', async () => {
     const dir = syncLogService.getLogsDirectory(vaultService.getVaultPath());
     await fs.mkdir(dir, { recursive: true });
     await shell.openPath(dir);
   });
 
-  ipcMain.handle('osmium:disconnectSyncSession', async () => {
+  secureHandle('osmium:disconnectSyncSession', async () => {
     await syncClientService.disconnect();
     return getCurrentSyncState();
   });
 
-  ipcMain.handle('osmium:getPendingSyncLink', () => {
+  secureHandle('osmium:getPendingSyncLink', () => {
     const url = pendingDeepLinkUrl;
     pendingDeepLinkUrl = null;
     return url;
   });
 
-  ipcMain.handle('osmium:joinSyncNote', async (_e, notePath: string) => {
+  secureHandle('osmium:joinSyncNote', async (_e, notePath: string) => {
     if (syncHostService.isHosting()) {
       return syncHostService.getMasterNoteYState(notePath);
     }
@@ -898,7 +921,7 @@ function registerIpcHandlers(): void {
     throw new Error('No active sync session');
   });
 
-  ipcMain.handle('osmium:sendSyncNoteUpdate', async (_e, notePath: string, updateBase64: string) => {
+  secureHandle('osmium:sendSyncNoteUpdate', async (_e, notePath: string, updateBase64: string) => {
     if (syncHostService.isHosting()) {
       await syncHostService.applyMasterYUpdate(notePath, updateBase64);
     } else if (syncClientService.isConnected()) {
@@ -906,7 +929,7 @@ function registerIpcHandlers(): void {
     }
   });
 
-  ipcMain.handle('osmium:sendSyncAwareness', async (_e, notePath: string, awarenessBase64: string) => {
+  secureHandle('osmium:sendSyncAwareness', async (_e, notePath: string, awarenessBase64: string) => {
     if (syncHostService.isHosting()) {
       syncHostService.sendMasterAwareness(notePath, awarenessBase64);
     } else if (syncClientService.isConnected()) {
@@ -914,7 +937,7 @@ function registerIpcHandlers(): void {
     }
   });
 
-  ipcMain.handle('osmium:lockSelection', async (_e, notePath: string, from: number, to: number) => {
+  secureHandle('osmium:lockSelection', async (_e, notePath: string, from: number, to: number) => {
     if (syncHostService.isHosting()) {
       return syncHostService.lockSelection(notePath, from, to);
     }
@@ -924,7 +947,7 @@ function registerIpcHandlers(): void {
     throw new Error('Start or join a Sync Session to lock selections.');
   });
 
-  ipcMain.handle('osmium:unlockSelection', async (_e, notePath: string, lockId: string) => {
+  secureHandle('osmium:unlockSelection', async (_e, notePath: string, lockId: string) => {
     if (syncHostService.isHosting()) {
       await syncHostService.unlockSelection(notePath, lockId);
       return;
@@ -935,7 +958,7 @@ function registerIpcHandlers(): void {
     }
   });
 
-  ipcMain.handle('osmium:getNoteHistory', async (_e, notePath: string) => {
+  secureHandle('osmium:getNoteHistory', async (_e, notePath: string) => {
     if (syncClientService.isConnected()) {
       return syncClientService.getNoteHistory(notePath);
     }
@@ -947,7 +970,7 @@ function registerIpcHandlers(): void {
     return listNoteRevisions(root, normalizeVaultPath(notePath));
   });
 
-  ipcMain.handle('osmium:getRevisionDiff', async (_e, notePath: string, revisionId: string) => {
+  secureHandle('osmium:getRevisionDiff', async (_e, notePath: string, revisionId: string) => {
     if (syncClientService.isConnected()) {
       return syncClientService.getRevisionDiff(notePath, revisionId);
     }
@@ -961,7 +984,7 @@ function registerIpcHandlers(): void {
     return getNoteRevisionDetail(root, norm, revisionId, cur);
   });
 
-  ipcMain.handle('osmium:restoreRevision', async (_e, notePath: string, revisionId: string) => {
+  secureHandle('osmium:restoreRevision', async (_e, notePath: string, revisionId: string) => {
     if (syncClientService.isConnected()) {
       return syncClientService.restoreRevision(notePath, revisionId);
     }
@@ -1029,7 +1052,23 @@ if (gotSingleInstanceLock) {
     });
 
     registerIpcHandlers();
+    // Migrate any plaintext identity key written by older versions to encrypted storage.
+    try {
+      const cfg = await readAppConfig();
+      if (cfg.userProfilePrivateKey) await writeAppConfig(cfg);
+    } catch {
+      // non-fatal
+    }
     await createWindow();
+    if (process.env.OSMIUM_LIVE_PATCH_REJECTED) {
+      const rejected = process.env.OSMIUM_LIVE_PATCH_REJECTED;
+      mainWindow?.webContents.once('did-finish-load', () => {
+        mainWindow?.webContents.send(
+          'osmium:syncToast',
+          `Ignored an unsigned update (v${rejected}). Osmium is running the installed version safely.`
+        );
+      });
+    }
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) void createWindow();

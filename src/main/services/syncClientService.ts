@@ -220,7 +220,7 @@ export class SyncClientService {
       | { ok: true; welcome: Extract<SyncWireMessage, { type: 'welcome' }> }
       | { ok: false; upgradeRequired?: boolean; minAppVersion?: string; error: string }
     >((resolve) => {
-      const ws = new WebSocket(parsed.wsUrl);
+      const ws = new WebSocket(parsed.wsUrl, { maxPayload: 256 * 1024 * 1024 });
       this.ws = ws;
       let settled = false;
 

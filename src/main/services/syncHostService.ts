@@ -63,6 +63,17 @@ interface HostCallbacks {
   syncLog?: SyncLogService;
 }
 
+/** Upper bound for a single encrypted sync frame. Attachments travel whole, so keep this generous. */
+export const SYNC_MAX_FRAME_BYTES = 256 * 1024 * 1024;
+
+/** Constant-time comparison so the invite token can't be recovered via response timing. */
+function tokensEqual(a: unknown, b: string): boolean {
+  if (typeof a !== 'string') return false;
+  const ba = crypto.createHash('sha256').update(a).digest();
+  const bb = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(ba, bb);
+}
+
 export class SyncHostService {
   private vaultService: VaultService;
   private cloudflared: CloudflaredService;
@@ -258,7 +269,8 @@ export class SyncHostService {
       );
     });
 
-    this.wss = new WebSocketServer({ server: this.server });
+    // Cap frame size so a malicious peer can't exhaust memory with one giant frame.
+    this.wss = new WebSocketServer({ server: this.server, maxPayload: SYNC_MAX_FRAME_BYTES });
     this.wss.on('connection', (ws) => this.handleConnection(ws));
 
     const bindPort = options?.port ?? 0;
@@ -467,7 +479,7 @@ export class SyncHostService {
             ws.close(4003, 'Upgrade required');
             return;
           }
-          if (!this.sessionToken || parsed.token !== this.sessionToken) {
+          if (!this.sessionToken || !tokensEqual(parsed.token, this.sessionToken)) {
             const errFrame: PlainHelloErrorFrame = {
               kind: 'auth-error',
               message: 'Invalid or expired sync invite token.',

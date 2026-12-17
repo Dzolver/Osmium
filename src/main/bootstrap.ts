@@ -2,6 +2,7 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import Module from 'node:module';
 import { app } from 'electron';
+import { computeTreeHash, verifyPatchPayload, type SignedPatchPayload } from './livePatchSignature';
 
 export function compareSemver(a: string, b: string): number {
   const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -39,8 +40,22 @@ try {
   ) {
     const manifest = JSON.parse(fsSync.readFileSync(manifestPath, 'utf-8')) as {
       version?: string;
+      payload?: SignedPatchPayload;
+      signature?: string;
     };
-    if (manifest.version && compareSemver(manifest.version, app.getVersion()) > 0) {
+    // SECURITY: only run a live patch that is (1) newer than the installer, (2) signed by the
+    // Osmium release key, and (3) byte-for-byte identical to what was signed. Legacy unsigned
+    // patches written by pre-0.8 updaters are ignored, falling back to the bundled app.
+    const isNewer = !!manifest.version && compareSemver(manifest.version, app.getVersion()) > 0;
+    const signed =
+      isNewer &&
+      verifyPatchPayload(manifest.payload, manifest.signature) &&
+      manifest.payload!.version === manifest.version &&
+      computeTreeHash(livePatchDir) === manifest.payload!.treeHash;
+    if (isNewer && !signed) {
+      process.env.OSMIUM_LIVE_PATCH_REJECTED = manifest.version ?? 'unknown';
+    }
+    if (signed && manifest.version) {
       process.env.OSMIUM_APP_ROOT = livePatchDir;
       process.env.OSMIUM_APP_VERSION = manifest.version;
       process.env.OSMIUM_BUNDLED_ROOT = bundledRoot;

@@ -40,7 +40,8 @@ function readWavAs16kFloat32(buf: Buffer): Float32Array {
 }
 
 describe('Offline Neural DictationService (Moonshine-tiny ONNX)', () => {
-  it('warms up bundled local model offline and transcribes speech accurately in <1s', async () => {
+  // Generates speech with Windows SAPI via PowerShell, so it can only run on Windows.
+  it.skipIf(process.platform !== 'win32')('warms up bundled local model offline and transcribes speech accurately in <1s', async () => {
     const tmpWav = path.join(os.tmpdir(), `osmium-moonshine-${Date.now()}.wav`);
     try {
       const synthScript = `

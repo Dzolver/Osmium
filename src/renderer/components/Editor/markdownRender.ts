@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { classifyAttachment, getPosixBasename, stripMdExtension } from '../../../shared/constants';
 import { extractFrontmatter, parseWikiLinkContent } from '../../../shared/parser/markdownParser';
@@ -9,6 +10,25 @@ export function escapeHtml(str: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/**
+ * SECURITY: every HTML string produced from note content MUST pass through here before it
+ * reaches innerHTML / dangerouslySetInnerHTML. Notes can come from untrusted sources
+ * (SSS collaborators, downloaded vaults, MCP clients), and the renderer has access to the
+ * privileged `window.osmium` bridge, so a single unsanitized `<img onerror>` would be a
+ * full-vault (and potentially code-execution) compromise.
+ */
+const SAFE_URI = /^(?:(?:https?|mailto|osmium-vault):|#|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
+
+export function sanitizeRenderedHtml(html: string): string {
+  return DOMPurify.sanitize(html, {
+    USE_PROFILES: { html: true },
+    ALLOWED_URI_REGEXP: SAFE_URI,
+    ADD_ATTR: ['data-target', 'data-heading', 'data-osmium-col-placeholder'],
+    FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'base', 'meta', 'link'],
+    FORBID_ATTR: ['srcset', 'formaction', 'action', 'ping'],
+  });
 }
 
 export function createTargetResolver(entries: VaultEntry[]) {
@@ -97,6 +117,15 @@ export function renderColumnsHtml(
   resolveEntry: (target: string) => VaultEntry | null,
   notes: Record<string, ParsedNote>
 ): string {
+  return sanitizeRenderedHtml(renderColumnsHtmlUnsafe(columnCount, innerBlock, resolveEntry, notes));
+}
+
+function renderColumnsHtmlUnsafe(
+  columnCount: number,
+  innerBlock: string,
+  resolveEntry: (target: string) => VaultEntry | null,
+  notes: Record<string, ParsedNote>
+): string {
   const clampedCount = Math.max(1, Math.min(3, columnCount));
   const rawCols = innerBlock.split(/^\|\|\|[ \t]*$/m).slice(0, clampedCount);
   while (rawCols.length < clampedCount) rawCols.push('');
@@ -137,7 +166,7 @@ export function renderMarkdownToHtml(
     /^:::columns(?:\s+(\d+))?[ \t]*\r?\n([\s\S]*?)^:::[ \t]*$/gm,
     (_full, countStr: string | undefined, inner: string) => {
       const count = countStr ? Number(countStr) : 2;
-      const html = renderColumnsHtml(count, inner, resolveEntry, notes);
+      const html = renderColumnsHtmlUnsafe(count, inner, resolveEntry, notes);
       const token = `\n\n<div data-osmium-col-placeholder="${columnPlaceholders.length}"></div>\n\n`;
       columnPlaceholders.push(html);
       return token;
@@ -146,8 +175,8 @@ export function renderMarkdownToHtml(
 
   let html = renderInlineMarkdownFragment(withPlaceholders, resolveEntry, notes);
   columnPlaceholders.forEach((colHtml, idx) => {
-    html = html.replace(`<div data-osmium-col-placeholder="${idx}"></div>`, colHtml);
+    html = html.replace(`<div data-osmium-col-placeholder="${idx}"></div>`, () => colHtml);
   });
 
-  return html;
+  return sanitizeRenderedHtml(html);
 }

@@ -8,12 +8,29 @@ import { app, net } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { expandUpdateFeedUrls } from '../../shared/updateFeed';
 import type { UpdaterStatus } from '../../shared/types';
+import {
+  computeTreeHash,
+  isSafeZipEntryName,
+  verifyPatchPayload,
+} from '../livePatchSignature';
+
+/**
+ * Installers older than this lack the signed-live-patch bootstrap. When running on one, skip
+ * live patches and steer the user to the full (electron-updater) installer instead.
+ */
+export const MIN_SECURE_INSTALLER_VERSION = '0.8.0';
 
 export interface LivePatchManifest {
   version: string;
   file: string;
   sha256: string;
+  treeHash?: string;
+  signature?: string;
   releaseDate?: string;
+}
+
+export function isInstallerSecure(): boolean {
+  return compareSemver(app.getVersion(), MIN_SECURE_INSTALLER_VERSION) >= 0;
 }
 
 export function compareSemver(a: string, b: string): number {
@@ -42,6 +59,11 @@ export class UpdaterService {
   private localServerUrl: string | null = null;
   private configuredFeed: string = '';
   private livePatchReady = false;
+  private lastRejection: string | null = null;
+
+  getLastRejection(): string | null {
+    return this.lastRejection;
+  }
 
   constructor(onStatusChange?: (status: UpdaterStatus) => void) {
     this.onStatusChange = onStatusChange;
@@ -234,6 +256,14 @@ export class UpdaterService {
         return false;
       }
 
+      // SECURITY: authenticate BEFORE downloading/extracting anything. Unsigned or forged
+      // manifests are ignored entirely.
+      if (!verifyPatchPayload(manifest, manifest.signature)) {
+        this.lastRejection = `Live patch v${manifest.version} rejected: missing or invalid signature.`;
+        return false;
+      }
+      if (!/^[\w.\-]+\.zip$/.test(manifest.file)) return false;
+
       this.setStatus({
         state: 'downloading',
         availableVersion: manifest.version,
@@ -247,11 +277,10 @@ export class UpdaterService {
       if (!zipResp.ok) return false;
 
       const zipBuf = Buffer.from(await zipResp.arrayBuffer());
-      if (manifest.sha256) {
-        const actualHash = crypto.createHash('sha256').update(zipBuf).digest('hex');
-        if (actualHash.toLowerCase() !== manifest.sha256.toLowerCase()) {
-          return false;
-        }
+      const actualHash = crypto.createHash('sha256').update(zipBuf).digest('hex');
+      if (actualHash.toLowerCase() !== manifest.sha256.toLowerCase()) {
+        this.lastRejection = `Live patch v${manifest.version} rejected: checksum mismatch.`;
+        return false;
       }
 
       this.setStatus({
@@ -262,26 +291,50 @@ export class UpdaterService {
       });
 
       const userData = app.getPath('userData');
-      const stagingZip = path.join(userData, 'live-patch-download.zip');
       const stagingDir = path.join(userData, 'live-patch-staging');
       const liveDir = path.join(userData, 'live-patch');
 
       await fs.rm(stagingDir, { recursive: true, force: true });
       await fs.mkdir(stagingDir, { recursive: true });
-      await fs.writeFile(stagingZip, zipBuf);
 
-      const zip = new AdmZip(stagingZip);
+      const zip = new AdmZip(zipBuf);
+      for (const entry of zip.getEntries()) {
+        if (!isSafeZipEntryName(entry.entryName)) {
+          await fs.rm(stagingDir, { recursive: true, force: true });
+          this.lastRejection = `Live patch v${manifest.version} rejected: unsafe archive entry.`;
+          return false;
+        }
+      }
       zip.extractAllTo(stagingDir, true);
+
+      if (computeTreeHash(stagingDir) !== manifest.treeHash!.toLowerCase()) {
+        await fs.rm(stagingDir, { recursive: true, force: true });
+        this.lastRejection = `Live patch v${manifest.version} rejected: contents differ from signed manifest.`;
+        return false;
+      }
 
       await fs.writeFile(
         path.join(stagingDir, 'manifest.json'),
-        JSON.stringify({ version: manifest.version, appliedAt: Date.now() }, null, 2),
+        JSON.stringify(
+          {
+            version: manifest.version,
+            payload: {
+              version: manifest.version,
+              file: manifest.file,
+              sha256: manifest.sha256,
+              treeHash: manifest.treeHash,
+            },
+            signature: manifest.signature,
+            appliedAt: Date.now(),
+          },
+          null,
+          2
+        ),
         'utf-8'
       );
 
       await fs.rm(liveDir, { recursive: true, force: true });
       await fs.rename(stagingDir, liveDir);
-      await fs.rm(stagingZip, { force: true });
 
       this.livePatchReady = true;
       this.setStatus({
@@ -309,7 +362,10 @@ export class UpdaterService {
     this.setStatus({ state: 'checking', message: 'Checking for updates...' });
 
     const { httpFeeds, githubRepo } = await this.resolveCandidateFeeds();
-    for (const feedUrl of httpFeeds) {
+    // Pre-0.8 installers can't verify signed patches at boot, so they must move to a full
+    // installer first; only then are live patches used again.
+    const livePatchFeeds = isInstallerSecure() ? httpFeeds : [];
+    for (const feedUrl of livePatchFeeds) {
       const appliedLive = await this.tryApplyLivePatch(feedUrl);
       if (appliedLive) {
         return this.status;

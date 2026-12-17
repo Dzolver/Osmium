@@ -1,0 +1,147 @@
+/**
+ * Centralised Electron hardening for Osmium.
+ * See docs/SECURITY-MODEL.md for the threat model these controls address.
+ */
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import {
+  app,
+  dialog,
+  ipcMain,
+  safeStorage,
+  session,
+  shell,
+  type BrowserWindow,
+  type IpcMainInvokeEvent,
+  type WebContents,
+} from 'electron';
+
+/** Renderer origins allowed to talk to the privileged IPC API. */
+function trustedRendererUrlPrefixes(): string[] {
+  const appRoot = process.env.OSMIUM_APP_ROOT || path.resolve(__dirname, '..');
+  const prefixes = [pathToFileURL(path.join(appRoot, 'dist')).toString() + '/'];
+  const dev = process.env.VITE_DEV_SERVER_URL;
+  if (dev && !app.isPackaged) prefixes.push(dev.endsWith('/') ? dev : `${dev}/`);
+  return prefixes;
+}
+
+export function isTrustedSender(event: IpcMainInvokeEvent): boolean {
+  const frame = event.senderFrame;
+  if (!frame) return false;
+  // Only the top-level app document — never a sub-frame (none should exist, CSP frame-src 'none').
+  if (frame.parent) return false;
+  const url = frame.url;
+  return trustedRendererUrlPrefixes().some((p) => url === p.slice(0, -1) || url.startsWith(p));
+}
+
+/**
+ * Drop-in replacement for ipcMain.handle that rejects calls from any frame other than the
+ * Osmium UI itself (defence in depth if a page is ever navigated / framed unexpectedly).
+ */
+export function secureHandle(
+  channel: string,
+  listener: (event: IpcMainInvokeEvent, ...args: any[]) => any
+): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isTrustedSender(event)) {
+      throw new Error(`Blocked IPC "${channel}" from untrusted frame`);
+    }
+    return listener(event, ...args);
+  });
+}
+
+export function isSafeExternalUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' || u.protocol === 'http:' || u.protocol === 'mailto:';
+  } catch {
+    return false;
+  }
+}
+
+/** Blocks navigation away from the app, popups, <webview>, and unexpected permission prompts. */
+export function installWebContentsGuards(): void {
+  app.on('web-contents-created', (_e, contents: WebContents) => {
+    contents.setWindowOpenHandler(({ url }) => {
+      if (isSafeExternalUrl(url)) void shell.openExternal(url);
+      return { action: 'deny' };
+    });
+    contents.on('will-navigate', (event, url) => {
+      const allowed = trustedRendererUrlPrefixes().some((p) => url.startsWith(p));
+      if (!allowed) {
+        event.preventDefault();
+        if (isSafeExternalUrl(url)) void shell.openExternal(url);
+      }
+    });
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+  });
+
+  app.whenReady().then(() => {
+    const ses = session.defaultSession;
+    // Microphone (offline dictation) and clipboard writes are the only capabilities Osmium uses.
+    const allowed = new Set(['media', 'clipboard-sanitized-write']);
+    ses.setPermissionRequestHandler((_wc, permission, callback, details) => {
+      if (permission === 'media') {
+        const types = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
+        callback(types.every((t) => t === 'audio'));
+        return;
+      }
+      callback(allowed.has(permission));
+    });
+    ses.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
+  });
+}
+
+/**
+ * Changing the update feed means "download and RUN code from this location". The renderer can
+ * request it, but only an explicit click in a native dialog (unreachable from page script) applies it.
+ */
+export async function confirmUpdateFeedChange(
+  win: BrowserWindow | null,
+  nextFeed: string
+): Promise<boolean> {
+  const trimmed = nextFeed.trim();
+  if (!trimmed) return true; // Resetting to the official GitHub feed is always allowed.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !/^https:\/\//i.test(trimmed) && !/^[a-zA-Z]:[\\/]/.test(trimmed)) {
+    return false; // Only https:// URLs or local folders.
+  }
+  const opts = {
+    type: 'warning' as const,
+    buttons: ['Cancel', 'Use this update source'],
+    defaultId: 0,
+    cancelId: 0,
+    title: 'Change update source?',
+    message: 'Change where Osmium downloads updates from?',
+    detail:
+      `New source:\n${trimmed}\n\nUpdates are programs that run on this computer. Only continue if you ` +
+      `trust this source. Osmium will still refuse any update that isn't signed by the official ` +
+      `Osmium release key.`,
+  };
+  const res = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+  return res.response === 1;
+}
+
+// ---- Secrets at rest (OS keychain / DPAPI via Electron safeStorage) ----
+
+const ENC_PREFIX = 'enc:v1:';
+
+export function protectSecret(plain: string | undefined): string | undefined {
+  if (!plain) return plain;
+  try {
+    if (safeStorage.isEncryptionAvailable()) {
+      return ENC_PREFIX + safeStorage.encryptString(plain).toString('base64');
+    }
+  } catch {
+    // fall through: keep plaintext rather than lose the user's identity key
+  }
+  return plain;
+}
+
+export function unprotectSecret(stored: string | undefined): string | undefined {
+  if (!stored || !stored.startsWith(ENC_PREFIX)) return stored;
+  try {
+    return safeStorage.decryptString(Buffer.from(stored.slice(ENC_PREFIX.length), 'base64'));
+  } catch {
+    return undefined;
+  }
+}

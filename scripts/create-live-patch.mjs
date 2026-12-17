@@ -4,9 +4,46 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AdmZip from 'adm-zip';
+import { createRequire } from 'node:module';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
+
+/**
+ * Loads the Ed25519 patch-signing private key WITHOUT ever writing it anywhere:
+ *   1. OSMIUM_PATCH_SIGNING_KEY       (PEM contents; used by the GitHub Actions release job)
+ *   2. OSMIUM_PATCH_SIGNING_KEY_FILE  (path to PEM)
+ *   3. .secrets/osmium-patch-signing.key (local default; .secrets/ is git-ignored)
+ * Unsigned patches are still produced for local testing but every client will REFUSE them.
+ */
+async function loadSigningKey() {
+  if (process.env.OSMIUM_PATCH_SIGNING_KEY) return process.env.OSMIUM_PATCH_SIGNING_KEY;
+  const file =
+    process.env.OSMIUM_PATCH_SIGNING_KEY_FILE ||
+    path.join(rootDir, '.secrets', 'osmium-patch-signing.key');
+  try {
+    return await fs.readFile(file, 'utf-8');
+  } catch {
+    return null;
+  }
+}
+
+async function loadSignatureHelpers() {
+  // Re-use the exact canonicalisation + tree hashing compiled into the app (no drift).
+  const esbuild = (await import('esbuild')).default;
+  const out = path.join(os.tmpdir(), `osmium-sig-${process.pid}.cjs`);
+  await esbuild.build({
+    entryPoints: [path.join(rootDir, 'src/main/livePatchSignature.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    outfile: out,
+    logLevel: 'silent',
+  });
+  const mod = createRequire(import.meta.url)(out);
+  await fs.rm(out, { force: true });
+  return mod;
+}
 
 async function buildLivePatch() {
   const pkg = JSON.parse(await fs.readFile(path.join(rootDir, 'package.json'), 'utf-8'));
@@ -39,13 +76,31 @@ async function buildLivePatch() {
   const zipBuf = await fs.readFile(zipPath);
   const sha256 = crypto.createHash('sha256').update(zipBuf).digest('hex');
 
+  const sig = await loadSignatureHelpers();
+  const treeHash = sig.computeTreeHash(stageDir);
+  const payload = { version, file: zipName, sha256, treeHash };
+  const keyPem = await loadSigningKey();
+  let signature;
+  if (keyPem) {
+    signature = sig.signPatchPayload(payload, keyPem);
+    if (!sig.verifyPatchPayload(payload, signature)) {
+      throw new Error(
+        'Signing key does not match LIVE_PATCH_PUBLIC_KEY_PEM in src/main/livePatchSignature.ts — refusing to publish.'
+      );
+    }
+  } else {
+    console.warn(
+      '\n⚠  No patch-signing key found (OSMIUM_PATCH_SIGNING_KEY / .secrets/osmium-patch-signing.key).\n' +
+        '   The live patch was built UNSIGNED and every Osmium >= 0.8.0 client will reject it.\n'
+    );
+  }
+
   await fs.writeFile(
     path.join(patchDir, 'live-patch.json'),
     JSON.stringify(
       {
-        version,
-        file: zipName,
-        sha256,
+        ...payload,
+        ...(signature ? { signature } : {}),
         releaseDate: new Date().toISOString(),
       },
       null,
