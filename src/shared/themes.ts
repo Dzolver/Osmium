@@ -198,29 +198,78 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   glassBlur: 36,
   glassOpacity: 0.55,
   glassAnimate: true,
+  einkBrightness: 0.55, // same as EINK_DEFAULT_BRIGHTNESS (declared below)
 };
 
-/** E-ink: paper white, ink black, greys only — like an electronic-paper display. */
-export const EINK_COLORS: ThemeColors = {
-  bgPrimary: '#ECECE6',
-  bgEditor: '#F4F4EF',
-  bgElevated: '#E6E6DF',
-  bgSurface: '#DEDED7',
-  bgHover: '#D2D2CB',
-  bgActive: '#C4C4BC',
-  textPrimary: '#111111',
-  textSecondary: '#3B3B3B',
-  textMuted: '#6A6A66',
-  borderSubtle: '#9A9A93',
-  borderStrong: '#2B2B2B',
-  accentTeal: '#111111',
-  accentBlue: '#2B2B2B',
-  accentAmber: '#3B3B3B',
-  accentSage: '#4A4A4A',
-  accentRose: '#2B2B2B',
-  accentPlum: '#3B3B3B',
-  cursorColor: '#000000',
-};
+/** E-ink: warm grey paper, near-black ink, greys only — like an electronic-paper display. */
+export const EINK_DEFAULT_BRIGHTNESS = 0.55;
+
+function hslHex(h: number, sat: number, light: number): string {
+  const s = sat / 100;
+  const l = Math.min(1, Math.max(0, light / 100));
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  const hex = (x: number) => Math.round(x * 255).toString(16).padStart(2, '0');
+  return `#${hex(f(0))}${hex(f(8))}${hex(f(4))}`.toUpperCase();
+}
+
+/**
+ * E-ink palette: warm grey "paper" whose brightness the user chooses, with near-black ink. At
+ * 1.0 the paper is almost white; the default is a much dimmer, glare-free grey. Ink stays dark
+ * enough for strong contrast at every brightness (lowest paper lightness 52%).
+ */
+function relLum(hex: string): number {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const lin = c.map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+}
+export function contrastRatio(a: string, b: string): number {
+  const [x, y] = [relLum(a), relLum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+export function einkColors(brightness = EINK_DEFAULT_BRIGHTNESS): ThemeColors {
+  const b = Math.min(1, Math.max(0.45, brightness));
+  const paper = 30 + 62 * b; // lightness %: 51.7 (0.35) … 92 (1.0)
+  const p = (delta: number) => hslHex(45, 9, paper + delta);
+  // The lightest ink that still reaches `target` contrast on the darkest panel colour it is used
+  // on, so muted text stays readable (WCAG AA 4.5:1) even on the dimmest paper.
+  const darkestPanel = p(-8);
+  const ink = (target: number, maxLight: number) => {
+    for (let l = maxLight; l > 0; l -= 1) {
+      const c = hslHex(40, 6, l);
+      if (contrastRatio(c, darkestPanel) >= target) return c;
+    }
+    return '#000000';
+  };
+  const primary = ink(7, 10);
+  const secondary = ink(6, 24);
+  const muted = ink(4.5, 40);
+  return {
+    bgPrimary: p(-3),
+    bgEditor: p(0),
+    bgElevated: p(-5),
+    bgSurface: p(-8),
+    bgHover: p(-12),
+    bgActive: p(-17),
+    textPrimary: primary,
+    textSecondary: secondary,
+    textMuted: muted,
+    borderSubtle: p(-24),
+    borderStrong: primary,
+    accentTeal: primary,
+    accentBlue: secondary,
+    accentAmber: secondary,
+    accentSage: muted,
+    accentRose: secondary,
+    accentPlum: muted,
+    cursorColor: primary,
+  };
+}
+
+/** @deprecated kept for callers that want the default e-ink palette */
+export const EINK_COLORS: ThemeColors = einkColors();
 
 function clampNum(v: unknown, min: number, max: number, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
@@ -239,6 +288,7 @@ export function resolveAppearance(raw?: Partial<AppearanceSettings>): Appearance
     glassBlur: clampNum(raw?.glassBlur, 0, 60, DEFAULT_APPEARANCE.glassBlur),
     glassOpacity: clampNum(raw?.glassOpacity, 0.2, 0.95, DEFAULT_APPEARANCE.glassOpacity),
     glassAnimate: raw?.glassAnimate !== false,
+    einkBrightness: clampNum(raw?.einkBrightness, 0.45, 1, EINK_DEFAULT_BRIGHTNESS),
   };
 }
 
@@ -252,7 +302,7 @@ export function resolveTheme(settings?: ThemeSettings): {
     THEME_PRESETS.find((p) => p.id === settings?.presetId) ?? THEME_PRESETS[0];
   const appearance = resolveAppearance(settings?.appearance);
   if (appearance.style === 'eink') {
-    return { preset, mode: 'light', colors: { ...EINK_COLORS }, appearance };
+    return { preset, mode: 'light', colors: einkColors(appearance.einkBrightness), appearance };
   }
   const colors: ThemeColors = {
     ...preset.colors,

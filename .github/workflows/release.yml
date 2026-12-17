@@ -79,6 +79,9 @@ jobs:
     needs: draft
     if: ${{ !contains(needs.draft.outputs.matrix, '"none"') }}
     runs-on: ${{ matrix.os }}
+    # GitHub sometimes has no macOS runners free; Windows + Linux still publish and the release notes
+    # show "Mac coming soon". Add the Mac build later with a manual run (platforms: macos).
+    continue-on-error: ${{ matrix.key == 'macos' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.draft.outputs.matrix) }}
@@ -135,8 +138,17 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - id: lp
+        name: Decide whether to attach a live patch
+        env:
+          DISPATCH_LIVE_PATCH: ${{ github.event_name != 'workflow_dispatch' || inputs.live_patch }}
+        run: |
+          # package.json "osmium.livePatch": false turns the live patch off for a release (e.g. one that
+          # adds a native module), so existing installs take the full installer. See docs/RELEASING.md.
+          PKG=$(node -p "require('./package.json').osmium?.livePatch !== false")
+          if [ "$DISPATCH_LIVE_PATCH" = "true" ] && [ "$PKG" = "true" ]; then echo "enabled=true" >> "$GITHUB_OUTPUT"; else echo "enabled=false" >> "$GITHUB_OUTPUT"; fi
       - name: Build signed live patch
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.live_patch }}
+        if: ${{ steps.lp.outputs.enabled == 'true' }}
         env:
           OSMIUM_PATCH_SIGNING_KEY: ${{ secrets.OSMIUM_PATCH_SIGNING_KEY }}
         run: |
@@ -161,7 +173,7 @@ jobs:
           gh release edit "$TAG" --notes-file notes.md
       - name: Attach assets & publish
         env:
-          LIVE_PATCH: ${{ github.event_name != 'workflow_dispatch' || inputs.live_patch }}
+          LIVE_PATCH: ${{ steps.lp.outputs.enabled }}
         run: |
           V=${{ needs.draft.outputs.version }}
           FILES=("release/Osmium-$V.mcpb")

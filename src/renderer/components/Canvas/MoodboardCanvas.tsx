@@ -12,6 +12,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { CANVAS_CARD_COLORS, classifyAttachment } from '../../../shared/constants';
+import { findFreeSpot, placeAtConnectorEnd } from '../../../shared/canvasLayout';
+import { useAppearance } from '../../theme/useAppearance';
 import type {
   CanvasDocument,
   CanvasEdge,
@@ -75,6 +77,20 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [showNotePicker, setShowNotePicker] = useState(false);
   const [noteQuery, setNoteQuery] = useState('');
+  /** Text card being edited (double-click); otherwise the whole card drags. */
+  const [editingId, setEditingId] = useState<string | null>(null);
+  /** A connector dropped on empty space: offer what to create there. */
+  const [pendingConnect, setPendingConnect] = useState<{
+    fromNodeId: string;
+    fromSide: CanvasSide;
+    wx: number;
+    wy: number;
+    sx: number;
+    sy: number;
+    mode: 'menu' | 'note';
+  } | null>(null);
+  const [connectQuery, setConnectQuery] = useState('');
+  const eink = useAppearance() === 'eink';
 
   // Pending edge drag state
   const [connectingFrom, setConnectingFrom] = useState<{
@@ -116,6 +132,15 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
     };
   };
 
+  /** A free spot near the middle of the view, so new cards never stack on top of each other. */
+  const spotNearCenter = (w: number, h: number, extra: CanvasNode[] = []) => {
+    const center = screenToWorld(
+      (stageRef.current?.getBoundingClientRect().left ?? 0) + (stageRef.current?.clientWidth ?? 800) / 2,
+      (stageRef.current?.getBoundingClientRect().top ?? 0) + (stageRef.current?.clientHeight ?? 600) / 2
+    );
+    return findFreeSpot([...docRef.current.nodes, ...extra], center.x, center.y, w, h, GRID_SIZE);
+  };
+
   // Panning background
   const handleStageMouseDown = (e: React.MouseEvent) => {
     if (e.target !== stageRef.current && !(e.target as HTMLElement).dataset.canvasBg) {
@@ -123,6 +148,8 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
     }
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
+    setEditingId(null);
+    setPendingConnect(null);
     const startX = e.clientX;
     const startY = e.clientY;
     const origX = viewport.x;
@@ -281,6 +308,22 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
           edges: [...docRef.current.edges, newEdge],
         });
         setSelectedEdgeId(newEdge.id);
+      } else {
+        // Dropped on empty space: offer to create something there, already connected.
+        const start = getPortPosition(node, side);
+        const rect = stageRef.current?.getBoundingClientRect();
+        if (rect && Math.hypot(w.x - start.x, w.y - start.y) > 30) {
+          setConnectQuery('');
+          setPendingConnect({
+            fromNodeId: node.id,
+            fromSide: side,
+            wx: w.x,
+            wy: w.y,
+            sx: ev.clientX - rect.left,
+            sy: ev.clientY - rect.top,
+            mode: 'menu',
+          });
+        }
       }
       setConnectingFrom(null);
     };
@@ -290,40 +333,83 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
   };
 
   const addTextCard = () => {
-    const center = screenToWorld(
-      (stageRef.current?.clientWidth ?? 800) / 2,
-      (stageRef.current?.clientHeight ?? 600) / 2
-    );
+    const spot = spotNearCenter(264, 144);
     const card: CanvasNode = {
       id: `node-${Date.now()}`,
       type: 'text',
-      x: snap(center.x - 130),
-      y: snap(center.y - 75),
+      x: spot.x,
+      y: spot.y,
       width: 264,
       height: 144,
       color: 'default',
-      text: 'New moodboard note...',
+      text: '',
     };
-    scheduleSave({ ...doc, nodes: [...doc.nodes, card] });
+    scheduleSave({ ...docRef.current, nodes: [...docRef.current.nodes, card] });
     setSelectedNodeId(card.id);
+    setEditingId(card.id);
+  };
+
+  /** Create a card at the end of a connector dropped on empty space, connected to its start. */
+  const createConnected = (kind: 'text' | 'note' | 'image', file?: string) => {
+    const pc = pendingConnect;
+    if (!pc) return;
+    const from = docRef.current.nodes.find((n) => n.id === pc.fromNodeId);
+    if (!from) return setPendingConnect(null);
+    const size =
+      kind === 'text' ? { w: 264, h: 144 } : kind === 'note' ? { w: 288, h: 168 } : { w: 288, h: 216 };
+    const start = getPortPosition(from, pc.fromSide);
+    const place = placeAtConnectorEnd(start, { x: pc.wx, y: pc.wy }, size.w, size.h);
+    const card: CanvasNode = {
+      id: `node-${Date.now()}`,
+      type: kind === 'note' ? 'file' : kind,
+      x: Math.round(place.x),
+      y: Math.round(place.y),
+      width: size.w,
+      height: size.h,
+      color: kind === 'note' ? 'teal' : 'default',
+      ...(kind === 'text' ? { text: '' } : { file }),
+    };
+    const edge: CanvasEdge = {
+      id: `edge-${Date.now()}`,
+      fromNode: from.id,
+      fromSide: pc.fromSide,
+      toNode: card.id,
+      toSide: place.side,
+      fromEnd: 'none',
+      toEnd: 'arrow',
+      color: 'default',
+    };
+    scheduleSave({
+      ...docRef.current,
+      nodes: [...docRef.current.nodes, card],
+      edges: [...docRef.current.edges, edge],
+    });
+    setSelectedNodeId(card.id);
+    if (kind === 'text') setEditingId(card.id);
+    setPendingConnect(null);
+  };
+
+  const createConnectedImage = async () => {
+    const paths = await window.osmium.pickImageFiles();
+    if (paths.length === 0) return setPendingConnect(null);
+    const rel = await onImportImage(paths[0]);
+    if (rel) createConnected('image', rel);
+    else setPendingConnect(null);
   };
 
   const addNoteCard = (notePath: string) => {
-    const center = screenToWorld(
-      (stageRef.current?.clientWidth ?? 800) / 2,
-      (stageRef.current?.clientHeight ?? 600) / 2
-    );
+    const spot = spotNearCenter(288, 168);
     const card: CanvasNode = {
       id: `node-${Date.now()}`,
       type: 'file',
-      x: snap(center.x - 140),
-      y: snap(center.y - 80),
+      x: spot.x,
+      y: spot.y,
       width: 288,
       height: 168,
       color: 'teal',
       file: notePath,
     };
-    scheduleSave({ ...doc, nodes: [...doc.nodes, card] });
+    scheduleSave({ ...docRef.current, nodes: [...docRef.current.nodes, card] });
     setSelectedNodeId(card.id);
     setShowNotePicker(false);
     setNoteQuery('');
@@ -332,19 +418,16 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
   const addImagesFromPicker = async () => {
     const paths = await window.osmium.pickImageFiles();
     if (paths.length === 0) return;
-    const center = screenToWorld(
-      (stageRef.current?.clientWidth ?? 800) / 2,
-      (stageRef.current?.clientHeight ?? 600) / 2
-    );
     const added: CanvasNode[] = [];
     for (let i = 0; i < paths.length; i++) {
       const vaultRel = await onImportImage(paths[i]);
       if (vaultRel) {
+        const spot = spotNearCenter(288, 216, added);
         added.push({
           id: `node-${Date.now()}-${i}`,
           type: 'image',
-          x: snap(center.x - 140 + i * 32),
-          y: snap(center.y - 100 + i * 32),
+          x: spot.x,
+          y: spot.y,
           width: 288,
           height: 216,
           color: 'default',
@@ -353,7 +436,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
       }
     }
     if (added.length > 0) {
-      scheduleSave({ ...doc, nodes: [...doc.nodes, ...added] });
+      scheduleSave({ ...docRef.current, nodes: [...docRef.current.nodes, ...added] });
       setSelectedNodeId(added[0].id);
     }
   };
@@ -369,11 +452,12 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
       if (!entry || entry.kind === 'folder') return;
       const isImg =
         entry.kind === 'attachment' && classifyAttachment(entry.extension) === 'image';
+      const spot = findFreeSpot(docRef.current.nodes, world.x, world.y, 264, isImg ? 216 : 168, GRID_SIZE);
       const card: CanvasNode = {
         id: `node-${Date.now()}`,
         type: isImg ? 'image' : 'file',
-        x: snap(world.x - 130),
-        y: snap(world.y - 80),
+        x: spot.x,
+        y: spot.y,
         width: 264,
         height: isImg ? 216 : 168,
         color: isImg ? 'default' : 'teal',
@@ -393,11 +477,12 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
         if (!f.path) continue;
         const imported = await onImportImage(f.path);
         if (imported) {
+          const spot = findFreeSpot([...docRef.current.nodes, ...added], world.x, world.y, 288, 216, GRID_SIZE);
           added.push({
             id: `node-${Date.now()}-${i}`,
             type: 'image',
-            x: snap(world.x - 130 + i * 24),
-            y: snap(world.y - 100 + i * 24),
+            x: spot.x,
+            y: spot.y,
             width: 288,
             height: 216,
             color: 'default',
@@ -406,7 +491,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
         }
       }
       if (added.length > 0) {
-        scheduleSave({ ...doc, nodes: [...doc.nodes, ...added] });
+        scheduleSave({ ...docRef.current, nodes: [...docRef.current.nodes, ...added] });
       }
     }
   };
@@ -499,7 +584,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
                 markerHeight="6"
                 orient="auto-start-reverse"
               >
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C8596" />
+                <path d="M 0 1 L 10 5 L 0 9 z" fill={eink ? 'var(--text-primary)' : '#7C8596'} />
               </marker>
             </defs>
             <g transform="translate(5000, 5000)">
@@ -514,7 +599,9 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
                 const midY = (p1.y + p2.y) / 2;
                 const isSel = edge.id === selectedEdgeId;
                 const palette = CANVAS_CARD_COLORS[edge.color ?? 'default'] ?? CANVAS_CARD_COLORS.default;
-                const stroke = isSel
+                const stroke = eink
+                  ? 'var(--text-primary)'
+                  : isSel
                   ? '#5E9EA0'
                   : edge.color && edge.color !== 'default'
                     ? palette.border
@@ -553,14 +640,14 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
                           width={edge.label.length * 7.6 + 16}
                           height={22}
                           rx={4}
-                          fill="#20242C"
+                          fill={eink ? 'var(--bg-editor)' : '#20242C'}
                           stroke={stroke}
                           strokeWidth={1}
                         />
                         <text
                           textAnchor="middle"
                           dominantBaseline="central"
-                          fill="#C8CDD6"
+                          fill={eink ? 'var(--text-primary)' : '#C8CDD6'}
                           fontSize={11.5}
                           fontFamily="Inter, sans-serif"
                         >
@@ -593,15 +680,30 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
 
           {/* Cards */}
           {doc.nodes.map((node) => {
-            const palette =
+            const basePalette =
               CANVAS_CARD_COLORS[node.color ?? 'default'] ?? CANVAS_CARD_COLORS.default;
+            // E-ink: paper-coloured cards with ink text and borders.
+            const palette = eink
+              ? { ...basePalette, bg: 'var(--bg-editor)', border: 'var(--text-primary)' }
+              : basePalette;
             const isSel = node.id === selectedNodeId;
+            const isEditing = editingId === node.id;
             const linkedNote = node.file ? notes[node.file] : undefined;
+            const selColor = eink ? 'var(--text-primary)' : '#5E9EA0';
 
             return (
               <div
                 key={node.id}
+                className="canvas-card"
                 onMouseDown={(e) => startDragNode(e, node)}
+                onDoubleClick={(e) => {
+                  if (node.type === 'text') {
+                    e.stopPropagation();
+                    setEditingId(node.id);
+                  } else if (node.type === 'file' && node.file) {
+                    onOpenNote(node.file);
+                  }
+                }}
                 style={{
                   position: 'absolute',
                   left: node.x,
@@ -609,15 +711,18 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
                   width: node.width,
                   height: node.height,
                   background: palette.bg,
-                  border: `1.5px solid ${isSel ? '#5E9EA0' : palette.border}`,
-                  borderRadius: 8,
-                  boxShadow: isSel
-                    ? '0 0 0 2px rgba(94, 158, 160, 0.25)'
-                    : '0 6px 20px rgba(10, 12, 16, 0.35)',
+                  border: `${eink ? (isSel ? 3 : 2) : 1.5}px solid ${isSel ? selColor : palette.border}`,
+                  borderRadius: eink ? 3 : 8,
+                  boxShadow: eink
+                    ? 'none'
+                    : isSel
+                      ? '0 0 0 2px rgba(94, 158, 160, 0.25)'
+                      : '0 6px 20px rgba(10, 12, 16, 0.35)',
                   display: 'flex',
                   flexDirection: 'column',
                   overflow: 'visible',
-                  cursor: 'move',
+                  cursor: isEditing ? 'auto' : 'move',
+                  color: eink ? 'var(--text-primary)' : undefined,
                 }}
               >
                 {/* Port Handles */}
@@ -641,8 +746,8 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
                         width: 11,
                         height: 11,
                         borderRadius: '50%',
-                        background: isSel ? '#5E9EA0' : '#3B4252',
-                        border: '2px solid #181A1F',
+                        background: eink ? (isSel ? 'var(--text-primary)' : 'var(--bg-editor)') : isSel ? '#5E9EA0' : '#3B4252',
+                        border: eink ? '2px solid var(--text-primary)' : '2px solid #181A1F',
                         cursor: 'crosshair',
                         zIndex: 5,
                         ...posStyle,
@@ -662,31 +767,32 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
                     flexDirection: 'column',
                   }}
                 >
-                  {node.type === 'text' && (
-                    <textarea
-                      value={node.text ?? ''}
-                      onChange={(e) =>
-                        scheduleSave({
-                          ...doc,
-                          nodes: doc.nodes.map((n) =>
-                            n.id === node.id ? { ...n, text: e.target.value } : n
-                          ),
-                        })
-                      }
-                      style={{
-                        flex: 1,
-                        width: '100%',
-                        resize: 'none',
-                        border: 'none',
-                        outline: 'none',
-                        background: 'transparent',
-                        color: 'var(--text-primary)',
-                        padding: 12,
-                        fontSize: 13,
-                        lineHeight: 1.55,
-                      }}
-                    />
-                  )}
+                  {node.type === 'text' &&
+                    (isEditing ? (
+                      <textarea
+                        autoFocus
+                        value={node.text ?? ''}
+                        placeholder="Type something…"
+                        onBlur={() => setEditingId(null)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') (e.target as HTMLTextAreaElement).blur();
+                        }}
+                        onChange={(e) =>
+                          scheduleSave({
+                            ...docRef.current,
+                            nodes: docRef.current.nodes.map((n) =>
+                              n.id === node.id ? { ...n, text: e.target.value } : n
+                            ),
+                          })
+                        }
+                        className="canvas-card-text"
+                        style={{ resize: 'none', border: 'none', outline: 'none', background: 'transparent' }}
+                      />
+                    ) : (
+                      <div className="canvas-card-text" title="Double-click to edit">
+                        {node.text ? node.text : <span className="canvas-card-placeholder">Double-click to write…</span>}
+                      </div>
+                    ))}
 
                   {node.type === 'image' && node.file && (
                     <div
@@ -749,7 +855,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
                           style={{
                             fontWeight: 600,
                             fontSize: 13.5,
-                            color: '#D4D9E2',
+                            color: eink ? 'var(--text-primary)' : '#D4D9E2',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
@@ -801,8 +907,8 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
                     width: 12,
                     height: 12,
                     cursor: 'nwse-resize',
-                    borderRight: '2px solid #4B5363',
-                    borderBottom: '2px solid #4B5363',
+                    borderRight: `2px solid ${eink ? 'var(--text-primary)' : '#4B5363'}`,
+                    borderBottom: `2px solid ${eink ? 'var(--text-primary)' : '#4B5363'}`,
                     borderRadius: 1,
                   }}
                 />
@@ -811,6 +917,69 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
           })}
         </div>
       </div>
+
+      {/* Connector dropped on empty space: create something there, already connected */}
+      {pendingConnect && (
+        <div
+          className="context-menu canvas-connect-menu"
+          style={{
+            position: 'absolute',
+            left: Math.min(pendingConnect.sx, (stageRef.current?.clientWidth ?? 600) - 250),
+            top: Math.min(pendingConnect.sy, (stageRef.current?.clientHeight ?? 400) - 260),
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          {pendingConnect.mode === 'menu' ? (
+            <>
+              <div className="context-menu-title">Create and connect</div>
+              <button className="context-menu-item" onClick={() => createConnected('text')}>
+                <StickyNote size={14} /> Text card
+              </button>
+              <button
+                className="context-menu-item"
+                onClick={() => setPendingConnect({ ...pendingConnect, mode: 'note' })}
+              >
+                <FileText size={14} /> Linked note…
+              </button>
+              <button className="context-menu-item" onClick={() => void createConnectedImage()}>
+                <ImagePlus size={14} /> Image…
+              </button>
+              <button className="context-menu-item muted" onClick={() => setPendingConnect(null)}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <div className="canvas-connect-search">
+              <input
+                className="low-input"
+                autoFocus
+                placeholder="Search notes…"
+                value={connectQuery}
+                onChange={(e) => setConnectQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setPendingConnect(null);
+                  if (e.key === 'Enter') {
+                    const first = entries.find(
+                      (en) => en.kind === 'markdown' && en.path.toLowerCase().includes(connectQuery.toLowerCase())
+                    );
+                    if (first) createConnected('note', first.path);
+                  }
+                }}
+              />
+              <div className="canvas-connect-results">
+                {entries
+                  .filter((en) => en.kind === 'markdown' && en.path.toLowerCase().includes(connectQuery.toLowerCase()))
+                  .slice(0, 8)
+                  .map((en) => (
+                    <button key={en.path} className="context-menu-item" onClick={() => createConnected('note', en.path)}>
+                      <FileText size={13} /> <span className="ellipsis">{notes[en.path]?.title ?? en.name}</span>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Bottom Floating Toolbar */}
       <div
@@ -823,10 +992,10 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
           alignItems: 'center',
           gap: 6,
           padding: '6px 10px',
-          background: 'rgba(32, 36, 44, 0.94)',
+          background: 'color-mix(in srgb, var(--bg-elevated) 94%, transparent)',
           border: '1px solid var(--border-strong)',
           borderRadius: 10,
-          boxShadow: '0 10px 30px rgba(10, 12, 16, 0.5)',
+          boxShadow: eink ? 'none' : '0 10px 30px rgba(10, 12, 16, 0.5)',
         }}
       >
         <button className="low-btn" onClick={addTextCard} title="Add Text Card">
@@ -910,7 +1079,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
             alignItems: 'center',
             gap: 8,
             padding: '6px 10px',
-            background: 'rgba(32, 36, 44, 0.94)',
+            background: 'color-mix(in srgb, var(--bg-elevated) 94%, transparent)',
             border: '1px solid var(--border-strong)',
             borderRadius: 8,
             fontSize: 12,

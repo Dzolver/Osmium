@@ -101,6 +101,9 @@ async function buildLivePatch() {
       {
         ...payload,
         ...(signature ? { signature } : {}),
+        // Oldest installed app this patch works on (bump when native modules or Electron change).
+        // Older installs are offered the full installer instead. Read by Osmium 0.10.0+.
+        ...(pkg.osmium?.minInstallerVersion ? { minInstallerVersion: pkg.osmium.minInstallerVersion } : {}),
         releaseDate: new Date().toISOString(),
       },
       null,

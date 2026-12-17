@@ -45,6 +45,7 @@ import { VaultService } from './services/vaultService';
 import { TerminalService, type TerminalInfo } from './services/terminalService';
 import { setupMcpIntegration } from './mcp/mcpIntegration';
 import { MCP_CLAUDE_AUTHOR } from '../shared/mcp';
+import { attachmentFileName, attachmentsFolder, isImagePath, MAX_IMAGE_BYTES, sniffImageType } from '../shared/images';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -539,20 +540,14 @@ function registerIpcHandlers(): void {
 
   secureHandle('osmium:checkForUpdates', () => updaterService.checkForUpdates());
   secureHandle('osmium:installUpdateNow', () => updaterService.installUpdateNow());
+  secureHandle('osmium:downloadUpdate', () => updaterService.downloadUpdate());
+  secureHandle('osmium:getUpdaterStatus', () => updaterService.getStatus());
+  secureHandle('osmium:openReleasePage', () => updaterService.openReleasePage());
   secureHandle('osmium:startDictation', () => dictationService.start());
   secureHandle('osmium:transcribeAudio', (_e, pcm16k: number[]) =>
     dictationService.transcribeChunk(pcm16k)
   );
   secureHandle('osmium:stopDictation', () => dictationService.stop());
-
-  secureHandle('osmium:pickUpdateFolder', async () => {
-    const result = await dialog.showOpenDialog({
-      properties: ['openDirectory'],
-      title: 'Select Update Patch Folder (containing latest.yml)',
-    });
-    if (result.canceled || result.filePaths.length === 0) return null;
-    return result.filePaths[0];
-  });
 
   secureHandle('osmium:pickVaultFolder', async () => {
     const result = await dialog.showOpenDialog({
@@ -735,6 +730,51 @@ function registerIpcHandlers(): void {
     if (syncHostService.isHosting()) {
       await syncHostService.notifyMasterFileOp('deleteEntry', relPath);
     }
+    return snap;
+  });
+
+  // ---- Images in notes (0.10) ----
+  const syncNewFile = async (relPath: string) => {
+    if (syncHostService.isHosting()) {
+      await syncHostService.notifyMasterFileOp('writeFile', relPath);
+    } else if (syncClientService.isConnected()) {
+      const buf = await vaultService.readBinaryFile(relPath);
+      await syncClientService.sendFileOp('writeFile', relPath, { contentBase64: buf.toString('base64') });
+    }
+  };
+
+  /** Save an image (compressed by the window) into the vault's attachments folder. */
+  const saveImageAttachment = async (bytes: unknown, notePath: unknown) => {
+    if (!(bytes instanceof Uint8Array) || bytes.length === 0) throw new Error('No image data.');
+    if (bytes.length > MAX_IMAGE_BYTES) throw new Error('Image is larger than 40 MB.');
+    const ext = sniffImageType(bytes);
+    if (!ext) throw new Error('That file is not a supported image.');
+    const snapNow = vaultService.getSnapshot();
+    const note = typeof notePath === 'string' ? snapNow.notes[notePath] : undefined;
+    const folder = attachmentsFolder(vaultService.getConfig()?.attachmentsFolder);
+    const name = attachmentFileName(note?.title ?? 'Image', ext);
+    const res = await vaultService.writeNewBinaryFile(`${folder}/${name}`, Buffer.from(bytes));
+    await syncNewFile(res.path);
+    return res;
+  };
+  secureHandle('osmium:saveImageAttachment', (_e, bytes: unknown, notePath: unknown) =>
+    saveImageAttachment(bytes, notePath)
+  );
+
+  /**
+   * Permanently delete an image — only when it is an image file that no note embeds or links any
+   * more (the Gallery / "image removed" prompt). Never touches anything else.
+   */
+  secureHandle('osmium:deleteImagePermanently', async (_e, relPath: unknown) => {
+    if (typeof relPath !== 'string' || !isImagePath(relPath)) throw new Error('Not an image.');
+    const snapNow = vaultService.getSnapshot();
+    const entry = snapNow.entries.find((en) => en.path === relPath);
+    if (!entry || entry.kind !== 'attachment') throw new Error('Image not found.');
+    const refs = (snapNow.backlinksByTarget[relPath] ?? []).filter((l) => l.sourcePath !== relPath);
+    if (refs.length > 0) throw new Error('This image is still used in a note.');
+    if (syncClientService.isConnected()) await syncClientService.sendFileOp('deleteEntry', relPath);
+    const snap = await vaultService.deletePermanently(relPath);
+    if (syncHostService.isHosting()) await syncHostService.notifyMasterFileOp('deleteEntry', relPath);
     return snap;
   });
 

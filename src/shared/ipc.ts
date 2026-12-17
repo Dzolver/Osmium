@@ -46,14 +46,22 @@ export interface OsmiumAPI {
   getLocalUserProfile: () => Promise<UserProfile | null>;
   checkForUpdates: () => Promise<UpdaterStatus>;
   installUpdateNow: () => Promise<void>;
+  /** Download + install the update found by checkForUpdates (progress via onUpdaterStatus). */
+  downloadUpdate: () => Promise<UpdaterStatus>;
+  getUpdaterStatus: () => Promise<UpdaterStatus>;
+  /** Open the latest release page on GitHub. */
+  openReleasePage: () => Promise<void>;
   onUpdaterStatus: (callback: (status: UpdaterStatus) => void) => () => void;
   startDictation: () => Promise<{ ok: boolean; engine: 'native' | 'none'; message?: string }>;
   transcribeAudio: (pcm16k: number[]) => Promise<string>;
   stopDictation: () => Promise<void>;
   onDictationEvent: (callback: (event: DictationEvent) => void) => () => void;
   pickVaultFolder: () => Promise<string | null>;
-  pickUpdateFolder: () => Promise<string | null>;
   pickImageFiles: () => Promise<string[]>;
+  /** Save image bytes (compressed in the window) to the attachments folder; returns its vault path. */
+  saveImageAttachment: (bytes: Uint8Array, notePath: string | null) => Promise<{ path: string; snapshot: VaultSnapshot }>;
+  /** Permanently delete an image that no note uses any more. */
+  deleteImagePermanently: (relPath: string) => Promise<VaultSnapshot>;
   openVault: (vaultPath: string) => Promise<VaultSnapshot>;
   createVault: (vaultPath: string, withSample: boolean) => Promise<VaultSnapshot>;
   saveVaultConfig: (config: VaultConfig) => Promise<void>;
@@ -83,6 +91,10 @@ export interface OsmiumAPI {
   onVaultUpdated: (
     callback: (payload: { snapshot: VaultSnapshot; events: VaultFsChangeEvent[] }) => void
   ) => () => void;
+  /** Vault settings changed outside this window (e.g. by Claude through the MCP plugin). */
+  onVaultConfigChanged: (callback: (config: VaultConfig) => void) => () => void;
+  /** App settings changed outside this window (e.g. Claude switched the appearance). */
+  onAppConfigChanged: (callback: (config: AppConfig) => void) => () => void;
   getAssetUrl: (relativePath: string) => string;
 
   // ---- Real-Time Collaboration & Syncing (v0.2.0+) ----

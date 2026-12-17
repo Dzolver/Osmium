@@ -38,15 +38,21 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 | Ubuntu / Debian | `Osmium-<version>-linux-amd64.deb` |
 | Other Linux | `Osmium-<version>-linux-x86_64.AppImage` |
 
-Once installed, Osmium updates itself — every update is signed and verified before it runs.
+Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
-## What's new in 0.9.0
+## What's new in 0.10.0
 
-- **A graph that moves with you.** Nodes follow your cursor instantly, dragging to the edge scrolls the view, crowded nodes are easy to grab, and heavily linked notes spread out.
-- **Fonts for every note.** 22 open-source fonts, chosen per note from the toolbar (saved as the note's `font` property), with a default in Settings.
-- **Frosted Glass and E-ink appearances.** A blurred gradient behind the side panels, or a paper-and-ink look with a segment-display font. The graph and startup screen follow your choice.
-- **Built-in terminal.** Ctrl+` opens a terminal that starts in your vault folder.
-- **About menu** in the window header with version, documentation and support links.
+- **Images in notes.** Paste or drop images into a note; they're compressed automatically (WebP, up to 2560 px) and kept in `Attachments/`. Remove one and Osmium asks whether to move it to another note or delete it.
+- **Gallery.** Every image in the vault as a collage you can rearrange. Click to focus: arrow keys, wheel zoom, magnifier, and the image's note and local graph beside it.
+- **Graph controls.** Node shapes and outline style, node/link opacity, labels, curved links, link pulses, glow, hover focus, physics presets, group clustering, pinning/freezing, minimap and saved views.
+- **Canvas.** No more stacked cards, drag cards from anywhere, and drag a connector into empty space to create a connected card.
+- **E-ink** with one readable font and a dimmable paper (brightness slider).
+- **Updates inside Osmium**, straight from GitHub releases with progress.
+- **More Claude tools**: images, Gallery, graph groups/looks/views, appearance, auto-placed canvas cards.
+
+### 0.9.0
+
+- Smoother graph dragging, 22 note fonts, Frosted Glass and E-ink appearances, a built-in terminal and an About menu.
 
 ### Since 0.8.0
 
@@ -59,8 +65,9 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 
 - **Local-first vaults** — a vault is just a folder. File tree with drag-and-drop, rename with automatic `[[wikilink]]` / canvas / kanban link rewriting, safe trash deletion, live filesystem watching.
 - **CodeMirror 6 editor** — Live Preview, Source, Reading and two-page Book modes; tables with drag-to-reorder rows/columns; page breaks (`---pagebreak---`); columns (`:::columns 2`); colored text; Fix Grammar / Summarize context actions.
-- **Relationship graph** — fluid force-directed graph with global and local views, hover previews, `folder:` / `path:` / `tag:` / `prop:` filters and color groups.
-- **Moodboard canvas** (`.canvas`) — infinite pan/zoom board with text, image and linked-note cards and labelled edges.
+- **Relationship graph** — fluid force-directed graph with global and local views, hover previews, `folder:` / `path:` / `tag:` / `prop:` filters, colour groups (or colour by folder), node shapes and styles, opacity, curved links, link pulses, physics presets, pinning, minimap and saved views.
+- **Moodboard canvas** (`.canvas`) — infinite pan/zoom board with text, image and linked-note cards and labelled edges; drag a connector into empty space to create a connected card.
+- **Images & Gallery** — paste or drop images into notes (compressed automatically); browse them all as a rearrangeable collage with a focus view, magnifier and the note beside each image.
 - **Kanban boards** (`.kanban`) — multiple boards, custom columns, simple/detailed cards, comments, linked notes and an archive.
 - **Real-time collaboration (SSS)** — host an end-to-end encrypted (AES-256-GCM) Yjs session over LAN/VPN or a Cloudflare tunnel; selection locking, per-note version history with diff & restore, divergence handling.
 - **Offline voice dictation** — bundled Moonshine-tiny ONNX model, runs entirely on-device.

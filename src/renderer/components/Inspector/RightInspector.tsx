@@ -166,7 +166,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           cursor: 'pointer',
                         }}
                       >
-                        <div style={{ fontSize: 12.5, fontWeight: 500, color: '#5E9EA0' }}>
+                        <div style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--accent-teal)' }}>
                           {bl.sourcePath.split('/').pop()?.replace(/\.md$/i, '')}
                         </div>
                         <div
@@ -281,7 +281,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                           <Link2
                             size={12}
-                            color={ol.isResolved ? '#5E9EA0' : '#C49A6C'}
+                            color={ol.isResolved ? 'var(--accent-teal)' : 'var(--accent-amber)'}
                           />
                           <span
                             style={{

@@ -11,7 +11,7 @@ interface Props {
 const STYLES: Array<{ id: AppearanceStyle; title: string; hint: string; icon: React.ReactNode }> = [
   { id: 'flat', title: 'Flat', hint: 'Solid, low-contrast surfaces.', icon: <Square size={15} /> },
   { id: 'glass', title: 'Frosted Glass', hint: 'Blurred gradient behind see-through panels.', icon: <Layers size={15} /> },
-  { id: 'eink', title: 'E-ink', hint: 'Paper & ink, segment-display font, no motion.', icon: <BookOpen size={15} /> },
+  { id: 'eink', title: 'E-ink', hint: 'Dim paper & ink, one readable font, no motion.', icon: <BookOpen size={15} /> },
 ];
 
 const label: React.CSSProperties = {
@@ -121,9 +121,23 @@ export const AppearanceSection: React.FC<Props> = ({ themeSettings, onUpdateThem
         </div>
       )}
       {a.style === 'eink' && (
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
-          E-ink replaces the colour theme below with paper and ink. Menus and headings use a segment-display font;
-          note text uses a crisp monospace so long paragraphs stay readable.
+        <div className="glass-controls">
+          <label className="glass-row">
+            <span className="glass-label">Paper brightness</span>
+            <input
+              type="range"
+              min={0.45}
+              max={1}
+              step={0.05}
+              value={a.einkBrightness}
+              onChange={(e) => update({ einkBrightness: Number(e.target.value) })}
+            />
+            <span className="glass-value">{Math.round(a.einkBrightness * 100)}%</span>
+          </label>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            E-ink replaces the colour theme below with paper and ink in one crisp monospace font. Lower the
+            brightness for long sessions; text contrast is kept readable at every level.
+          </div>
         </div>
       )}
     </section>

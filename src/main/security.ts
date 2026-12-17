@@ -129,8 +129,8 @@ export async function confirmUpdateFeedChange(
 ): Promise<boolean> {
   const trimmed = nextFeed.trim();
   if (!trimmed) return true; // Resetting to the official GitHub feed is always allowed.
-  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !/^https:\/\//i.test(trimmed) && !/^[a-zA-Z]:[\\/]/.test(trimmed)) {
-    return false; // Only https:// URLs or local folders.
+  if (!/^https:\/\/[^\s]+$/i.test(trimmed)) {
+    return false; // Only https:// sources (a GitHub repository or a folder with live-patch.json).
   }
   const opts = {
     type: 'warning' as const,

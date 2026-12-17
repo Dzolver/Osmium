@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { BookOpen, Bot, Bug, ExternalLink, Github, Globe, Info, Sparkles } from 'lucide-react';
 
 interface Props {
@@ -18,11 +19,32 @@ const LINKS = {
 export const AboutMenu: React.FC<Props> = ({ version, onShowWhatsNew }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+
+  // The menu is rendered at the top of the document (a portal). Inside the title bar it would be
+  // trapped in the bar's layer: with Frosted Glass the bar's blur makes it a separate layer that
+  // the side panels draw over, so the menu was hidden behind them.
+  useLayoutEffect(() => {
+    if (!open || !ref.current) return;
+    const place = () => {
+      const r = ref.current!.getBoundingClientRect();
+      setPos({
+        top: r.bottom + 6,
+        right: Math.max(8, window.innerWidth - r.right),
+      });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (ref.current?.contains(t) || menuRef.current?.contains(t)) return;
+      setOpen(false);
     };
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     window.addEventListener('mousedown', close);
@@ -34,7 +56,13 @@ export const AboutMenu: React.FC<Props> = ({ version, onShowWhatsNew }) => {
   }, [open]);
 
   const link = (href: string, icon: React.ReactNode, text: string) => (
-    <a className="about-item" href={href} target="_blank" rel="noreferrer" onClick={() => setOpen(false)}>
+    <a
+      className="about-item"
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      onClick={() => setOpen(false)}
+    >
       {icon}
       <span>{text}</span>
       <ExternalLink size={11} className="about-ext" />
@@ -43,35 +71,48 @@ export const AboutMenu: React.FC<Props> = ({ version, onShowWhatsNew }) => {
 
   return (
     <div className="about-wrap titlebar-interactive" ref={ref}>
-      <button className="about-trigger" onClick={() => setOpen((v) => !v)} aria-expanded={open} title="About Osmium">
+      <button
+        className="about-trigger"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        title="About Osmium"
+      >
         <Info size={13} />
         <span>About</span>
       </button>
-      {open && (
-        <div className="about-menu" role="menu">
-          <div className="about-head">
-            <div className="about-title">Osmium</div>
-            <div className="about-sub">Version {version}</div>
-            <div className="about-sub">by Soul Render Studios · AGPL-3.0</div>
-          </div>
-          <button
-            className="about-item"
-            onClick={() => {
-              setOpen(false);
-              onShowWhatsNew();
-            }}
+      {open &&
+        pos &&
+        createPortal(
+          <div
+            className="about-menu"
+            role="menu"
+            ref={menuRef}
+            style={{ top: pos.top, right: pos.right }}
           >
-            <Sparkles size={14} />
-            <span>What's new in {version}</span>
-          </button>
-          {link(LINKS.docs, <BookOpen size={14} />, 'Documentation')}
-          {link(LINKS.mcp, <Bot size={14} />, 'Claude plugin guide')}
-          <div className="about-sep" />
-          {link(LINKS.website, <Globe size={14} />, 'Soul Render Studios')}
-          {link(LINKS.source, <Github size={14} />, 'Source code')}
-          {link(LINKS.issues, <Bug size={14} />, 'Report a problem')}
-        </div>
-      )}
+            <div className="about-head">
+              <div className="about-title">Osmium</div>
+              <div className="about-sub">Version {version}</div>
+              <div className="about-sub">by Soul Render Studios · AGPL-3.0</div>
+            </div>
+            <button
+              className="about-item"
+              onClick={() => {
+                setOpen(false);
+                onShowWhatsNew();
+              }}
+            >
+              <Sparkles size={14} />
+              <span>What's new in {version}</span>
+            </button>
+            {link(LINKS.docs, <BookOpen size={14} />, 'Documentation')}
+            {link(LINKS.mcp, <Bot size={14} />, 'Claude plugin guide')}
+            <div className="about-sep" />
+            {link(LINKS.website, <Globe size={14} />, 'Soul Render Studios')}
+            {link(LINKS.source, <Github size={14} />, 'Source code')}
+            {link(LINKS.issues, <Bug size={14} />, 'Report a problem')}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

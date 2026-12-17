@@ -120,6 +120,8 @@ interface MarkdownEditorProps {
   onZoomDelta?: (delta: number) => void;
   onChange: (nextContent: string) => void;
   onNavigateLink: (target: string, heading?: string) => void;
+  /** Save pasted/dropped images into the vault; resolves to their vault paths. */
+  onAddImages?: (files: File[]) => Promise<string[]>;
 }
 
 interface EditorContextData {
@@ -990,12 +992,15 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   onZoomDelta,
   onChange,
   onNavigateLink,
+  onAddImages,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const latestOnChange = useRef(onChange);
   latestOnChange.current = onChange;
   const latestZoomDelta = useRef(onZoomDelta);
+  const addImagesRef = useRef(onAddImages);
+  addImagesRef.current = onAddImages;
   latestZoomDelta.current = onZoomDelta;
 
   const syncActiveRef = useRef(syncActive);
@@ -1185,7 +1190,57 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       }
     );
 
+    /** Insert image embeds at `pos`, each on its own line. */
+    const insertImageEmbeds = (view: EditorView, pos: number, paths: string[]) => {
+      if (paths.length === 0) return;
+      const line = view.state.doc.lineAt(pos);
+      const before = pos > line.from ? '\n' : '';
+      const after = pos < line.to ? '\n' : '';
+      const text = before + paths.map((p) => `![[${p}]]`).join('\n') + after;
+      view.dispatch({
+        changes: { from: pos, to: pos, insert: text },
+        selection: { anchor: pos + text.length },
+        userEvent: 'input.paste',
+      });
+      view.focus();
+    };
+    const imageFiles = (list: FileList | null | undefined) =>
+      Array.from(list ?? []).filter((f) => f.type.startsWith('image/'));
+    const addImagesAt = (view: EditorView, pos: number, files: File[]) => {
+      const handler = addImagesRef.current;
+      if (!handler || files.length === 0) return false;
+      // Remember the position relative to the document end, in case the user keeps typing above.
+      const fromEnd = view.state.doc.length - pos;
+      void handler(files).then((paths) => {
+        const cur = view.state.doc.length - fromEnd;
+        insertImageEmbeds(view, Math.max(0, Math.min(view.state.doc.length, cur)), paths);
+      });
+      return true;
+    };
+
     const domHandlers = EditorView.domEventHandlers({
+      paste: (event, view) => {
+        const files = imageFiles(event.clipboardData?.files);
+        if (files.length === 0) return false;
+        event.preventDefault();
+        return addImagesAt(view, view.state.selection.main.head, files);
+      },
+      drop: (event, view) => {
+        const dt = event.dataTransfer;
+        if (!dt) return false;
+        const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view.state.selection.main.head;
+        // An image dragged from the file explorer: embed the existing file.
+        const vaultPath = dt.getData('text/osmium-path');
+        if (vaultPath && /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(vaultPath)) {
+          event.preventDefault();
+          insertImageEmbeds(view, pos, [vaultPath]);
+          return true;
+        }
+        const files = imageFiles(dt.files);
+        if (files.length === 0) return false;
+        event.preventDefault();
+        return addImagesAt(view, pos, files);
+      },
       mousedown: (event, view) => {
         setSelectionMenu(null);
         const targetEl = (event.target as HTMLElement | null)?.closest('[data-osmium-target]');

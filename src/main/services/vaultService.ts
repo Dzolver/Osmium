@@ -685,6 +685,30 @@ export class VaultService {
     return this.getSnapshot();
   }
 
+  /**
+   * Save image bytes (already validated by the caller) as a new file in `folder`, with a unique
+   * name. Returns the vault-relative path.
+   */
+  async writeNewBinaryFile(desiredRelPath: string, data: Buffer): Promise<{ path: string; snapshot: VaultSnapshot }> {
+    const unique = await this.ensureUniquePath(desiredRelPath);
+    const abs = this.resolveSafePath(unique);
+    await fs.mkdir(path.dirname(abs), { recursive: true });
+    this.markInternalWrite(unique);
+    await fs.writeFile(abs, data, { flag: 'wx' });
+    await this.fullRescan();
+    return { path: unique, snapshot: this.getSnapshot() };
+  }
+
+  /** Delete a file permanently (no system Trash). Callers decide when that is allowed. */
+  async deletePermanently(relativePath: string): Promise<VaultSnapshot> {
+    const norm = normalizeVaultPath(relativePath);
+    const abs = this.resolveSafePath(norm);
+    this.markInternalWrite(norm);
+    await fs.unlink(abs);
+    await this.fullRescan();
+    return this.getSnapshot();
+  }
+
   async importExternalFile(
     sourceAbsPath: string,
     targetFolder: string

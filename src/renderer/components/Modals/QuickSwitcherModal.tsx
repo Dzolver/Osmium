@@ -132,7 +132,7 @@ export const QuickSwitcherModal: React.FC<QuickSwitcherModalProps> = ({
                 marginTop: 4,
                 borderRadius: 'var(--radius-sm)',
                 background: candidates.length === 0 ? 'var(--bg-active)' : 'transparent',
-                color: '#5E9EA0',
+                color: 'var(--accent-teal)',
               }}
             >
               <FilePlus size={14} />

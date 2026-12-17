@@ -6,6 +6,9 @@ const api: OsmiumAPI = {
   saveAppConfig: (partial) => ipcRenderer.invoke('osmium:saveAppConfig', partial),
   checkForUpdates: () => ipcRenderer.invoke('osmium:checkForUpdates'),
   installUpdateNow: () => ipcRenderer.invoke('osmium:installUpdateNow'),
+  downloadUpdate: () => ipcRenderer.invoke('osmium:downloadUpdate'),
+  getUpdaterStatus: () => ipcRenderer.invoke('osmium:getUpdaterStatus'),
+  openReleasePage: () => ipcRenderer.invoke('osmium:openReleasePage'),
   onUpdaterStatus: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, status: any) => callback(status);
     ipcRenderer.on('osmium:updaterStatus', handler);
@@ -24,7 +27,8 @@ const api: OsmiumAPI = {
     };
   },
   pickVaultFolder: () => ipcRenderer.invoke('osmium:pickVaultFolder'),
-  pickUpdateFolder: () => ipcRenderer.invoke('osmium:pickUpdateFolder'),
+  saveImageAttachment: (bytes, notePath) => ipcRenderer.invoke('osmium:saveImageAttachment', bytes, notePath),
+  deleteImagePermanently: (relPath) => ipcRenderer.invoke('osmium:deleteImagePermanently', relPath),
   pickImageFiles: () => ipcRenderer.invoke('osmium:pickImageFiles'),
   openVault: (vaultPath) => ipcRenderer.invoke('osmium:openVault', vaultPath),
   createVault: (vaultPath, withSample) =>
@@ -59,6 +63,13 @@ const api: OsmiumAPI = {
     ),
   getGraphData: (settings, localCenterPath) =>
     ipcRenderer.invoke('osmium:getGraphData', settings, localCenterPath),
+  onVaultConfigChanged: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: any) => callback(payload);
+    ipcRenderer.on('osmium:vaultConfigChanged', handler);
+    return () => {
+      ipcRenderer.removeListener('osmium:vaultConfigChanged', handler);
+    };
+  },
   onVaultUpdated: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: any) => callback(payload);
     ipcRenderer.on('osmium:vaultUpdated', handler);
@@ -173,6 +184,7 @@ const api: OsmiumAPI = {
   onMcpStatus: (callback) => subscribe('osmium:mcpStatus', callback),
   onMcpActivity: (callback) => subscribe('osmium:mcpActivity', callback),
   onMcpUiRequest: (callback) => subscribe('osmium:mcpUiRequest', callback),
+  onAppConfigChanged: (callback) => subscribe('osmium:appConfigChanged', callback),
 
   // ---- Built-in terminal ----
   terminalCreate: (cols, rows) => ipcRenderer.invoke('osmium:terminalCreate', cols, rows),

@@ -1,8 +1,9 @@
 import React from 'react';
-import { Check, FolderOpen, Moon, Puzzle, RotateCcw, Settings2, Sun, X } from 'lucide-react';
+import { Check, Moon, Puzzle, RotateCcw, Settings2, Sun, X } from 'lucide-react';
 import { McpPluginPanel } from '../Plugins/McpPluginPanel';
 import soulRenderMark from '../../assets/soulrender-mark.svg';
 import { FontPicker } from '../Common/FontPicker';
+import { UpdatePanel } from '../Common/UpdatePanel';
 import { AppearanceSection } from './AppearanceSection';
 import { DEFAULT_EDITOR_FONT_ID, type FontOption } from '../../../shared/fonts';
 import { resolveTheme, THEME_PRESETS } from '../../../shared/themes';
@@ -18,9 +19,6 @@ interface SettingsModalProps {
   onUpdateZoom: (nextZoom: number) => void;
   onUpdateHoverPreview: (enabled: boolean) => void;
   onUpdateFeedUrl: (nextUrl: string) => void;
-  onPickUpdateFolder: () => void;
-  onCheckForUpdates: () => void;
-  onInstallUpdate: () => void;
   onShowReleaseNotes: () => void;
   onClose: () => void;
   onToast?: (msg: string) => void;
@@ -49,9 +47,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateZoom,
   onUpdateHoverPreview,
   onUpdateFeedUrl,
-  onPickUpdateFolder,
-  onCheckForUpdates,
-  onInstallUpdate,
   onShowReleaseNotes,
   onClose,
   onToast,
@@ -61,8 +56,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const { preset, colors } = resolveTheme(themeSettings);
   const [tab, setTab] = React.useState<'general' | 'plugins'>('general');
   // Changing the update source requires a native confirmation, so commit on Enter/blur only.
-  const [feedDraft, setFeedDraft] = React.useState(updateFeedUrl);
-  React.useEffect(() => setFeedDraft(updateFeedUrl), [updateFeedUrl]);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -358,69 +351,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </label>
           </section>
 
-          {/* Auto-Updater */}
-          <section
-            style={{
-              padding: '12px',
-              background: 'var(--bg-surface)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-              }}
-            >
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 500 }}>
-                  Osmium v{updaterStatus.currentVersion}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  {updaterStatus.message || 'Automatic updates enabled'}
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button className="low-btn" onClick={onShowReleaseNotes}>
-                  What&apos;s New
-                </button>
-                {updaterStatus.state === 'downloaded' ? (
-                  <button className="low-btn primary" onClick={onInstallUpdate}>
-                    Restart &amp; Install Update
-                  </button>
-                ) : (
-                  <button className="low-btn" onClick={onCheckForUpdates}>
-                    Check for Updates
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <input
-                className="low-input"
-                value={feedDraft}
-                onChange={(e) => setFeedDraft(e.target.value)}
-                onBlur={() => {
-                  if (feedDraft.trim() !== updateFeedUrl.trim()) onUpdateFeedUrl(feedDraft.trim());
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                  if (e.key === 'Escape') setFeedDraft(updateFeedUrl);
-                }}
-                placeholder="Default: https://github.com/Dzolver/Osmium (or enter custom URL / folder)"
-                style={{ flex: 1, fontSize: 12 }}
-              />
-              <button className="low-btn" onClick={onPickUpdateFolder} title="Browse Patch Folder">
-                <FolderOpen size={13} /> Patch Folder
-              </button>
-            </div>
+          {/* Updates (GitHub releases, installed in the app) */}
+          <section className="settings-updates">
+            <UpdatePanel
+              status={updaterStatus}
+              updateFeedUrl={updateFeedUrl}
+              onUpdateFeedUrl={onUpdateFeedUrl}
+              onShowReleaseNotes={onShowReleaseNotes}
+            />
           </section>
 
           <footer className="settings-about">

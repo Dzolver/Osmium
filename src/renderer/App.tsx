@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Columns2,
-  Download,
   FilePlus,
   FileText,
   FolderOpen,
@@ -20,6 +19,7 @@ import {
   Star,
   UserCheck,
   X,
+  Images,
 } from 'lucide-react';
 import { getReleaseNoteForVersion } from '../shared/changelog';
 import {
@@ -68,6 +68,10 @@ import { FileExplorer } from './components/Sidebar/FileExplorer';
 import { SearchPanel } from './components/Sidebar/SearchPanel';
 import { TagsPanel } from './components/Sidebar/TagsPanel';
 import { McpApprovalModal } from './components/Plugins/McpApprovalModal';
+import { UpdatePill } from './components/Common/UpdatePanel';
+import { ImageRemovedModal as RemovedImagePrompt, type RemovedImage } from './components/Modals/ImageRemovedModal';
+import { prepareImage } from './images/compressImage';
+import { GalleryView } from './components/Gallery/GalleryView';
 import { AboutMenu } from './components/Common/AboutMenu';
 import { TerminalPanel } from './components/Terminal/TerminalPanel';
 import { getEditorView } from './components/Editor/editorRegistry';
@@ -77,7 +81,7 @@ type LeftTab = 'files' | 'search' | 'tags' | 'starred';
 
 interface OpenTab {
   id: string;
-  kind: 'file' | 'graph';
+  kind: 'file' | 'graph' | 'gallery';
   path?: string;
   title: string;
 }
@@ -89,10 +93,14 @@ interface WorkspaceColumn {
 }
 
 const GRAPH_TAB_ID = '__osmium_global_graph__';
+const GALLERY_TAB_ID = '__osmium_gallery__';
 
 function createTabFromId(tabId: string, entries: VaultEntry[]): OpenTab | null {
   if (tabId === GRAPH_TAB_ID) {
     return { id: GRAPH_TAB_ID, kind: 'graph', title: 'Graph View' };
+  }
+  if (tabId === GALLERY_TAB_ID) {
+    return { id: GALLERY_TAB_ID, kind: 'gallery', title: 'Gallery' };
   }
   const entry = entries.find((e) => e.path === tabId);
   if (!entry || entry.kind === 'folder') return null;
@@ -172,6 +180,11 @@ export const App: React.FC = () => {
   const [scrollToLine, setScrollToLine] = useState<number | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [galleryFocus, setGalleryFocus] = useState<{ path: string; nonce: number } | null>(null);
+  /** Images the user just removed from the last note using them (asks: move or delete). */
+  const [removedImages, setRemovedImages] = useState<RemovedImage[]>([]);
+  const userEditedAtRef = useRef(new Map<string, number>());
+  const imageRefsRef = useRef<Map<string, Set<string>> | null>(null);
 
   const saveTimersRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
   const sessionTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -313,6 +326,24 @@ export const App: React.FC = () => {
       })
     );
   }, [activeColumnId]);
+
+  const openGalleryTab = useCallback(
+    (focusPath?: string) => {
+      setColumns((prev) =>
+        prev.map((col) => {
+          if (col.id !== activeColumnId) return col;
+          const exists = col.tabs.some((t) => t.id === GALLERY_TAB_ID);
+          return {
+            ...col,
+            tabs: exists ? col.tabs : [...col.tabs, { id: GALLERY_TAB_ID, kind: 'gallery', title: 'Gallery' }],
+            activeTabId: GALLERY_TAB_ID,
+          };
+        })
+      );
+      if (focusPath) setGalleryFocus({ path: focusPath, nonce: Date.now() });
+    },
+    [activeColumnId]
+  );
 
   const closeTab = useCallback((colId: string, tabId: string) => {
     setColumns((prev) =>
@@ -489,45 +520,28 @@ export const App: React.FC = () => {
 
   // Startup sequence: check updates with Rubik's cube splash -> if no update, restore last vault session
   useEffect(() => {
-    const unsubUpdater = window.osmium.onUpdaterStatus((status) => {
-      setUpdaterStatus(status);
-      if (status.message) setBootPhase(status.message);
-    });
+    const unsubUpdater = window.osmium.onUpdaterStatus((status) => setUpdaterStatus(status));
 
     (async () => {
       try {
         const cfg = await window.osmium.getAppConfig();
         setAppConfig(cfg);
-        setBootPhase('Checking for Osmium updates...');
-        const updateRes = await window.osmium.checkForUpdates();
-        setUpdaterStatus(updateRes);
-        const shouldShowUpdateWindow = cfg.lastSeenVersion !== updateRes.currentVersion;
+        const status = await window.osmium.getUpdaterStatus();
+        setUpdaterStatus(status);
+        const shouldShowUpdateWindow = cfg.lastSeenVersion !== status.currentVersion;
+        // The update check runs in the background and never delays opening the vault.
+        void window.osmium.checkForUpdates().catch(() => {});
 
-        if (updateRes.state === 'up-to-date' || updateRes.state === 'error' || updateRes.state === 'idle') {
-          if (cfg.lastVaultPath) {
-            setBootPhase('Restoring your last local vault session...');
-            try {
-              const snap = await window.osmium.openVault(cfg.lastVaultPath);
-              await applyVaultOpened(snap);
-              setBooting(false);
-              if (shouldShowUpdateWindow) setShowWhatsNew(true);
-              return;
-            } catch {
-              // Fall back to vault picker
-            }
-          }
-        } else {
-          // Update downloading/ready — still restore vault so user can continue working seamlessly
-          if (cfg.lastVaultPath) {
-            try {
-              const snap = await window.osmium.openVault(cfg.lastVaultPath);
-              await applyVaultOpened(snap);
-              setBooting(false);
-              if (shouldShowUpdateWindow) setShowWhatsNew(true);
-              return;
-            } catch {
-              // Fall through
-            }
+        if (cfg.lastVaultPath) {
+          setBootPhase('Restoring your last vault…');
+          try {
+            const snap = await window.osmium.openVault(cfg.lastVaultPath);
+            await applyVaultOpened(snap);
+            setBooting(false);
+            if (shouldShowUpdateWindow) setShowWhatsNew(true);
+            return;
+          } catch {
+            // Fall back to vault picker
           }
         }
         setShowVaultPicker(true);
@@ -580,6 +594,49 @@ export const App: React.FC = () => {
       unsubPrefs();
     };
   }, [showToast]);
+
+  // Detect images removed from the last note that used them, by an edit made in this window.
+  useEffect(() => {
+    if (!snapshot) {
+      imageRefsRef.current = null;
+      return;
+    }
+    const next = new Map<string, Set<string>>();
+    for (const e of snapshot.entries) {
+      if (e.kind !== 'attachment' || e.attachmentCategory !== 'image') continue;
+      next.set(e.path, new Set((snapshot.backlinksByTarget[e.path] ?? []).map((l) => l.sourcePath)));
+    }
+    const prev = imageRefsRef.current;
+    imageRefsRef.current = next;
+    if (!prev) return;
+    const now = Date.now();
+    const found: RemovedImage[] = [];
+    for (const [img, refs] of next) {
+      const before = prev.get(img);
+      if (!before || before.size === 0 || refs.size > 0) continue;
+      const editedNote = [...before].find((n) => now - (userEditedAtRef.current.get(n) ?? 0) < 15_000);
+      if (editedNote) found.push({ imagePath: img, fromNote: editedNote });
+    }
+    // Images that are used again (undo, paste elsewhere) drop out of the queue.
+    setRemovedImages((q) => {
+      const stillUnused = q.filter((r) => next.has(r.imagePath) && (next.get(r.imagePath)?.size ?? 0) === 0);
+      const add = found.filter((f) => !stillUnused.some((r) => r.imagePath === f.imagePath));
+      return add.length || stillUnused.length !== q.length ? [...stillUnused, ...add] : q;
+    });
+  }, [snapshot]);
+
+  // App settings changed outside this window (Claude changed the appearance or default font).
+  useEffect(() => {
+    return window.osmium.onAppConfigChanged((cfg) => setAppConfig(cfg));
+  }, []);
+
+  // Vault settings changed outside this window (Claude via MCP): apply them immediately.
+  useEffect(() => {
+    return window.osmium.onVaultConfigChanged((config) => {
+      setSnapshot((prev) => (prev ? { ...prev, config } : prev));
+      setRefreshToken((n) => n + 1);
+    });
+  }, []);
 
   // Listen to external filesystem watcher events
   useEffect(() => {
@@ -639,13 +696,6 @@ export const App: React.FC = () => {
     setAppConfig((prev) => ({ ...prev, updateFeedUrl: nextUrl }));
     const nextCfg = await window.osmium.saveAppConfig({ updateFeedUrl: nextUrl });
     setAppConfig(nextCfg);
-  };
-
-  const handlePickUpdateFolder = async () => {
-    const folder = await window.osmium.pickUpdateFolder();
-    if (!folder) return;
-    await handleUpdateFeedUrl(folder);
-    showToast('Update patch folder selected');
   };
 
   // Global keyboard shortcuts
@@ -884,6 +934,7 @@ export const App: React.FC = () => {
   };
 
   const handleContentChange = (relPath: string, nextContent: string) => {
+    userEditedAtRef.current.set(relPath, Date.now());
     setFileContents((prev) => ({ ...prev, [relPath]: nextContent }));
     if (syncIsLive && relPath.toLowerCase().endsWith('.md')) {
       return; // Handled cleanly via Yjs CRDT delta channel with zero duplicate disk bounce
@@ -899,6 +950,64 @@ export const App: React.FC = () => {
     }, 220);
 
     saveTimersRef.current.set(relPath, timer);
+  };
+
+  // ---- Images in notes (0.10) ----
+
+  /** Compress pasted/dropped images and save them to the attachments folder. */
+  const handleAddImages = async (notePath: string, files: File[]): Promise<string[]> => {
+    const paths: string[] = [];
+    let before = 0;
+    let after = 0;
+    for (const file of files) {
+      try {
+        const prepared = await prepareImage(file);
+        const res = await window.osmium.saveImageAttachment(prepared.bytes, notePath);
+        paths.push(res.path);
+        setSnapshot(res.snapshot);
+        before += prepared.originalBytes;
+        after += prepared.bytes.length;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Could not add the image');
+      }
+    }
+    if (paths.length > 0) {
+      const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+      showToast(
+        `${paths.length === 1 ? 'Image added' : `${paths.length} images added`} · ${kb(after)}${after < before ? ` (was ${kb(before)})` : ''}`
+      );
+      setRefreshToken((n) => n + 1);
+    }
+    return paths;
+  };
+
+  /** Append an image embed to the end of a note (used by "move to another note"). */
+  const appendImageToNote = async (imagePath: string, notePath: string) => {
+    const embed = `![[${imagePath}]]`;
+    const current = fileContents[notePath] ?? (await window.osmium.readFile(notePath));
+    if (current.includes(embed)) return;
+    const next = `${current.replace(/\s*$/, '')}\n\n${embed}\n`;
+    if (fileContents[notePath] !== undefined) {
+      handleContentChange(notePath, next);
+    } else {
+      const snap = await window.osmium.writeFile(notePath, next);
+      setSnapshot(snap);
+      setRefreshToken((n) => n + 1);
+    }
+  };
+
+  const handleMoveRemovedImage = async (imagePath: string, notePath: string) => {
+    await appendImageToNote(imagePath, notePath);
+    setRemovedImages((q) => q.filter((r) => r.imagePath !== imagePath));
+    showToast(`Image moved to “${snapshot?.notes[notePath]?.title ?? notePath}”`);
+  };
+
+  const handleDeleteRemovedImage = async (imagePath: string) => {
+    const snap = await window.osmium.deleteImagePermanently(imagePath);
+    setSnapshot(snap);
+    setRefreshToken((n) => n + 1);
+    setRemovedImages((q) => q.filter((r) => r.imagePath !== imagePath));
+    showToast('Image deleted');
   };
 
   const handleNavigateLink = async (target: string, heading?: string) => {
@@ -1043,6 +1152,13 @@ export const App: React.FC = () => {
     await window.osmium.saveVaultConfig(nextConfig);
   };
 
+  const handleSaveGalleryLayout = async (galleryLayout: NonNullable<VaultConfig["galleryLayout"]>) => {
+    if (!snapshot) return;
+    const nextConfig: VaultConfig = { ...snapshot.config, galleryLayout };
+    setSnapshot((prev) => (prev ? { ...prev, config: { ...prev.config, galleryLayout } } : prev));
+    await window.osmium.saveVaultConfig(nextConfig);
+  };
+
   const handleToggleStar = async (relPath: string) => {
     if (!snapshot) return;
     const exists = snapshot.config.starredPaths.includes(relPath);
@@ -1111,6 +1227,7 @@ export const App: React.FC = () => {
   const [mcpApprovals, setMcpApprovals] = useState<McpUiRequest[]>([]);
   const mcpCtxRef = useRef({
     openFileTab,
+    openGalleryTab,
     openGlobalGraphTab,
     setRightOpen,
     setViewMode,
@@ -1121,6 +1238,7 @@ export const App: React.FC = () => {
   });
   mcpCtxRef.current = {
     openFileTab,
+    openGalleryTab,
     openGlobalGraphTab,
     setRightOpen,
     setViewMode,
@@ -1174,6 +1292,18 @@ export const App: React.FC = () => {
           case 'setViewMode':
             ctx.setViewMode(cmd.mode);
             return reply({ ok: true });
+          case 'openGallery':
+            ctx.openGalleryTab(cmd.focusPath ?? undefined);
+            return reply({ ok: true });
+          case 'prepareImage': {
+            const bin = Uint8Array.from(atob(cmd.base64), (c) => c.charCodeAt(0));
+            const prepared = await prepareImage(new Blob([bin]));
+            let str = '';
+            for (let i = 0; i < prepared.bytes.length; i += 0x8000) {
+              str += String.fromCharCode(...prepared.bytes.subarray(i, i + 0x8000));
+            }
+            return reply({ ok: true, result: { base64: btoa(str), ext: prepared.ext } });
+          }
           case 'replaceSelection':
           case 'insertAtCursor': {
             const ed = getEditorView(activePath);
@@ -1267,15 +1397,7 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {updaterStatus.state === 'downloaded' && (
-          <button
-            className="low-btn primary titlebar-interactive"
-            style={{ padding: '2px 9px', fontSize: 11.5, marginLeft: 8 }}
-            onClick={() => void window.osmium.installUpdateNow()}
-          >
-            <Download size={12} /> Restart to install v{updaterStatus.availableVersion}
-          </button>
-        )}
+        <UpdatePill status={updaterStatus} onOpenDetails={() => setShowSettings(true)} />
 
         <div style={{ flex: 1 }} />
 
@@ -1353,6 +1475,13 @@ export const App: React.FC = () => {
             onClick={() => snapshot && openGlobalGraphTab()}
           >
             <GitFork size={17} />
+          </button>
+          <button
+            className={`ribbon-btn ${activeTab?.kind === 'gallery' ? 'active' : ''}`}
+            title="Gallery — every image in the vault"
+            onClick={() => snapshot && openGalleryTab()}
+          >
+            <Images size={17} />
           </button>
           <button
             className={`ribbon-btn ${terminalOpen ? 'active' : ''}`}
@@ -1719,6 +1848,8 @@ export const App: React.FC = () => {
                         >
                           {tab.kind === 'graph' ? (
                             <GitFork size={13} color="var(--accent-teal)" />
+                          ) : tab.kind === 'gallery' ? (
+                            <Images size={13} color="var(--accent-sage)" />
                           ) : tab.path?.endsWith('.kanban') ? (
                             <KanbanSquare size={13} color="var(--accent-plum)" />
                           ) : tab.path?.endsWith('.canvas') ? (
@@ -1800,6 +1931,32 @@ export const App: React.FC = () => {
                         </button>
                       </div>
                     </div>
+                  ) : colTab.kind === 'gallery' ? (
+                    <GalleryView
+                      entries={snapshot.entries}
+                      notes={snapshot.notes}
+                      backlinksByTarget={snapshot.backlinksByTarget}
+                      layout={snapshot.config.galleryLayout}
+                      onSaveLayout={(galleryLayout) => void handleSaveGalleryLayout(galleryLayout)}
+                      onOpenNote={(p, line) => void openFileTab(p, line)}
+                      focusRequest={galleryFocus}
+                      renderLocalGraph={(notePath) => (
+                        <GraphView
+                          settings={snapshot.config.graph}
+                          activeNotePath={notePath}
+                          entries={snapshot.entries}
+                          allTags={snapshot.allTags}
+                          notes={snapshot.notes}
+                          themeColors={resolvedTheme.colors}
+                          hoverPreviewEnabled={false}
+                          isLocal
+                          compact
+                          refreshToken={refreshToken}
+                          onUpdateSettings={(next) => void handleUpdateGraphSettings(next)}
+                          onSelectNode={(node) => void handleSelectGraphNode(node)}
+                        />
+                      )}
+                    />
                   ) : colTab.kind === 'graph' ? (
                     <GraphView
                       settings={snapshot.config.graph}
@@ -1855,6 +2012,7 @@ export const App: React.FC = () => {
                     />
                   ) : colTab.path ? (
                     <NoteWorkspace
+                      onAddImages={handleAddImages}
                       defaultFont={editorFont}
                       notePath={colTab.path}
                       content={fileContents[colTab.path] ?? ''}
@@ -1987,9 +2145,7 @@ export const App: React.FC = () => {
           onUpdateZoom={(z) => void handleUpdateZoom(z)}
           onUpdateHoverPreview={(enabled) => void handleUpdateHoverPreview(enabled)}
           onUpdateFeedUrl={(url) => void handleUpdateFeedUrl(url)}
-          onPickUpdateFolder={() => void handlePickUpdateFolder()}
-          onCheckForUpdates={() => void window.osmium.checkForUpdates()}
-          onInstallUpdate={() => void window.osmium.installUpdateNow()}
+
           onShowReleaseNotes={() => {
             setShowSettings(false);
             setShowWhatsNew(true);
@@ -2088,6 +2244,19 @@ export const App: React.FC = () => {
             showToast('Selection unlocked');
           }}
           onShowToast={showToast}
+        />
+      )}
+
+      {removedImages.length > 0 && snapshot && (
+        <RemovedImagePrompt
+          key={removedImages[0].imagePath}
+          item={removedImages[0]}
+          remaining={removedImages.length}
+          entries={snapshot.entries}
+          notes={snapshot.notes}
+          onMoveToNote={handleMoveRemovedImage}
+          onDeletePermanently={handleDeleteRemovedImage}
+          onKeep={() => setRemovedImages((q) => q.slice(1))}
         />
       )}
 

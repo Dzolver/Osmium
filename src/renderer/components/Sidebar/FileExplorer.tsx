@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ChevronDown,
   ChevronRight,
@@ -50,7 +51,10 @@ function sortEntries(entries: VaultEntry[], sortMode: SortMode): VaultEntry[] {
 
     switch (sortMode) {
       case 'name-desc':
-        return b.name.localeCompare(a.name, undefined, { numeric: true, sensitivity: 'base' });
+        return b.name.localeCompare(a.name, undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        });
       case 'modified-desc':
         return b.modifiedAt - a.modifiedAt;
       case 'modified-asc':
@@ -61,7 +65,10 @@ function sortEntries(entries: VaultEntry[], sortMode: SortMode): VaultEntry[] {
         return a.createdAt - b.createdAt;
       case 'name-asc':
       default:
-        return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+        return a.name.localeCompare(b.name, undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        });
     }
   });
 
@@ -253,7 +260,12 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 
   return (
     <div
-      style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        flex: 1,
+        minHeight: 0,
+      }}
       onClick={() => setContextMenu(null)}
     >
       {/* Explorer Toolbar */}
@@ -266,11 +278,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
           borderBottom: '1px solid var(--border-subtle)',
         }}
       >
-        <button
-          className="icon-btn"
-          title="New Note"
-          onClick={() => onCreateNote(activeFolder)}
-        >
+        <button className="icon-btn" title="New Note" onClick={() => onCreateNote(activeFolder)}>
           <FilePlus size={15} />
         </button>
         <button
@@ -319,7 +327,13 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 
       {/* Quick Filter */}
       <div style={{ padding: '6px 8px' }}>
-        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+        <div
+          style={{
+            position: 'relative',
+            display: 'flex',
+            alignItems: 'center',
+          }}
+        >
           <Search
             size={13}
             color="#636A78"
@@ -376,119 +390,121 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       </div>
 
       {/* Context Menu */}
-      {contextMenu && (
-        <div
-          className="context-menu"
-          style={{
-            left: Math.min(contextMenu.x, window.innerWidth - 210),
-            top: Math.min(contextMenu.y, window.innerHeight - 230),
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            className="context-menu-item"
-            onClick={() => {
-              const targetDir =
-                contextMenu.entry?.kind === 'folder'
-                  ? contextMenu.entry.path
-                  : contextMenu.entry
-                    ? getPosixDirname(contextMenu.entry.path)
-                    : '';
-              setContextMenu(null);
-              onCreateNote(targetDir);
+      {contextMenu &&
+        createPortal(
+          <div
+            className="context-menu"
+            style={{
+              left: Math.min(contextMenu.x, window.innerWidth - 210),
+              top: Math.min(contextMenu.y, window.innerHeight - 230),
             }}
+            onClick={(e) => e.stopPropagation()}
           >
-            <FilePlus size={14} /> New Note
-          </button>
-          <button
-            className="context-menu-item"
-            onClick={() => {
-              const targetDir =
-                contextMenu.entry?.kind === 'folder'
-                  ? contextMenu.entry.path
-                  : contextMenu.entry
-                    ? getPosixDirname(contextMenu.entry.path)
-                    : '';
-              setContextMenu(null);
-              onCreateFolder(targetDir);
-            }}
-          >
-            <FolderPlus size={14} /> New Folder
-          </button>
-          <button
-            className="context-menu-item"
-            onClick={() => {
-              const targetDir =
-                contextMenu.entry?.kind === 'folder'
-                  ? contextMenu.entry.path
-                  : contextMenu.entry
-                    ? getPosixDirname(contextMenu.entry.path)
-                    : '';
-              setContextMenu(null);
-              onCreateCanvas(targetDir);
-            }}
-          >
-            <LayoutGrid size={14} /> New Moodboard Canvas
-          </button>
-          <button
-            className="context-menu-item"
-            onClick={() => {
-              const targetDir =
-                contextMenu.entry?.kind === 'folder'
-                  ? contextMenu.entry.path
-                  : contextMenu.entry
-                    ? getPosixDirname(contextMenu.entry.path)
-                    : '';
-              setContextMenu(null);
-              onCreateKanban(targetDir);
-            }}
-          >
-            <KanbanSquare size={14} /> New Kanban Board
-          </button>
+            <button
+              className="context-menu-item"
+              onClick={() => {
+                const targetDir =
+                  contextMenu.entry?.kind === 'folder'
+                    ? contextMenu.entry.path
+                    : contextMenu.entry
+                      ? getPosixDirname(contextMenu.entry.path)
+                      : '';
+                setContextMenu(null);
+                onCreateNote(targetDir);
+              }}
+            >
+              <FilePlus size={14} /> New Note
+            </button>
+            <button
+              className="context-menu-item"
+              onClick={() => {
+                const targetDir =
+                  contextMenu.entry?.kind === 'folder'
+                    ? contextMenu.entry.path
+                    : contextMenu.entry
+                      ? getPosixDirname(contextMenu.entry.path)
+                      : '';
+                setContextMenu(null);
+                onCreateFolder(targetDir);
+              }}
+            >
+              <FolderPlus size={14} /> New Folder
+            </button>
+            <button
+              className="context-menu-item"
+              onClick={() => {
+                const targetDir =
+                  contextMenu.entry?.kind === 'folder'
+                    ? contextMenu.entry.path
+                    : contextMenu.entry
+                      ? getPosixDirname(contextMenu.entry.path)
+                      : '';
+                setContextMenu(null);
+                onCreateCanvas(targetDir);
+              }}
+            >
+              <LayoutGrid size={14} /> New Moodboard Canvas
+            </button>
+            <button
+              className="context-menu-item"
+              onClick={() => {
+                const targetDir =
+                  contextMenu.entry?.kind === 'folder'
+                    ? contextMenu.entry.path
+                    : contextMenu.entry
+                      ? getPosixDirname(contextMenu.entry.path)
+                      : '';
+                setContextMenu(null);
+                onCreateKanban(targetDir);
+              }}
+            >
+              <KanbanSquare size={14} /> New Kanban Board
+            </button>
 
-          {contextMenu.entry && (
-            <>
-              <div
-                style={{
-                  height: 1,
-                  background: 'var(--border-subtle)',
-                  margin: '4px 0',
-                }}
-              />
-              <button
-                className="context-menu-item"
-                onClick={() => {
-                  const target = contextMenu.entry!;
-                  setContextMenu(null);
-                  onRenameRequest(target);
-                }}
-              >
-                <Pencil size={14} /> Rename / Move
-              </button>
-              <button
-                className="context-menu-item"
-                onClick={() => {
-                  const target = contextMenu.entry!;
-                  setContextMenu(null);
-                  onRevealEntry(target);
-                }}
-              >
-                <FolderSearch size={14} /> Reveal in File Explorer
-              </button>
-              <button
-                className="context-menu-item danger"
-                onClick={() => {
-                  const target = contextMenu.entry!;
-                  setContextMenu(null);
-                  onDeleteEntry(target);
-                }}
-              >
-                <Trash2 size={14} /> Move to Trash
-              </button>
-            </>
-          )}
-        </div>
-      )}
+            {contextMenu.entry && (
+              <>
+                <div
+                  style={{
+                    height: 1,
+                    background: 'var(--border-subtle)',
+                    margin: '4px 0',
+                  }}
+                />
+                <button
+                  className="context-menu-item"
+                  onClick={() => {
+                    const target = contextMenu.entry!;
+                    setContextMenu(null);
+                    onRenameRequest(target);
+                  }}
+                >
+                  <Pencil size={14} /> Rename / Move
+                </button>
+                <button
+                  className="context-menu-item"
+                  onClick={() => {
+                    const target = contextMenu.entry!;
+                    setContextMenu(null);
+                    onRevealEntry(target);
+                  }}
+                >
+                  <FolderSearch size={14} /> Reveal in File Explorer
+                </button>
+                <button
+                  className="context-menu-item danger"
+                  onClick={() => {
+                    const target = contextMenu.entry!;
+                    setContextMenu(null);
+                    onDeleteEntry(target);
+                  }}
+                >
+                  <Trash2 size={14} /> Move to Trash
+                </button>
+              </>
+            )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

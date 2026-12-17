@@ -1,6 +1,6 @@
 /**
  * Bundles the font files for every font in FONT_CATALOG (Latin + accented Latin subsets,
- * regular/bold/italic where available) and the DSEG14 segment-display font used by e-ink mode.
+ * regular/bold/italic where available).
  * Generated list — see FONT_CATALOG in src/shared/fonts.ts.
  */
 import '@fontsource/atkinson-hyperlegible/latin-400.css';
@@ -79,16 +79,3 @@ import '@fontsource/source-serif-4/latin-700.css';
 import '@fontsource/source-serif-4/latin-400-italic.css';
 import '@fontsource/uncial-antiqua/latin-400.css';
 import '@fontsource/uncial-antiqua/latin-ext-400.css';
-
-import dsegRegular from 'dseg/fonts/DSEG14-Classic/DSEG14Classic-Regular.woff2?url';
-import dsegBold from 'dseg/fonts/DSEG14-Classic/DSEG14Classic-Bold.woff2?url';
-
-/** Register the DSEG14 Classic font (digital-stopwatch style) for e-ink mode. */
-export function registerSegmentFont(): void {
-  if (typeof document === 'undefined' || !('fonts' in document)) return;
-  for (const [url, weight] of [[dsegRegular, '400'], [dsegBold, '700']] as const) {
-    const face = new FontFace('DSEG14 Classic', `url(${url}) format('woff2')`, { weight, display: 'swap' });
-    document.fonts.add(face);
-    void face.load().catch(() => undefined);
-  }
-}

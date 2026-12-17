@@ -10,6 +10,53 @@ export interface ReleaseNoteEntry {
 
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.10.0',
+    title: 'Gallery, Images in Notes, Graph Controls & In-App Updates',
+    date: '2026-12-18',
+    highlights: [
+      {
+        category: 'Images in Notes',
+        description:
+          'Paste or drop images straight into a note. Osmium shrinks them automatically (a 16 MB photo becomes about 1.4 MB) and keeps them in an Attachments folder. If you remove an image from the last note that uses it, Osmium asks whether to move it to another note or delete it.',
+      },
+      {
+        category: 'Gallery',
+        description:
+          'A new Gallery tab shows every image in your vault as a collage you can rearrange; neighbours drift aside as you drag. Click an image to focus it: browse with the arrow keys, zoom with the wheel or the magnifier (M), and see its note and connected notes beside it. Click it again to open the note.',
+      },
+      {
+        category: 'Graph Controls',
+        description:
+          'A much bigger Graph Controls panel: node shapes, outline or ring style, opacity for nodes and links (great for busy graphs), label size and visibility, curved links, link pulses, glow, hover focus, physics presets, pulling groups together, pinning and freezing nodes, a minimap and saved views. Changes Claude makes to groups now show up instantly.',
+      },
+      {
+        category: 'Better Canvas',
+        description:
+          'New cards appear in a free spot instead of stacking, you can drag a card from anywhere (double-click to edit its text), and dragging a connector into empty space offers to create a connected card, note or image right there.',
+      },
+      {
+        category: 'Easier on the Eyes in E-ink',
+        description:
+          'E-ink now uses one readable font everywhere and a much dimmer paper, with a brightness slider in Settings. The graph draws outlined nodes, and canvas cards are paper with ink text.',
+      },
+      {
+        category: 'Updates from GitHub, Inside Osmium',
+        description:
+          'Check for updates now asks GitHub for the latest release, shows what’s new, and downloads and installs it inside Osmium with a progress bar. Then just restart.',
+      },
+      {
+        category: 'More for Claude',
+        description:
+          'Claude can now add images to notes, browse and show the Gallery, change graph groups, looks and saved views, switch the appearance, and grow canvases without overlapping cards.',
+      },
+      {
+        category: 'Fixes',
+        description:
+          'The About menu is readable in Frosted Glass, and right-click menus in the file explorer work there too.',
+      },
+    ],
+  },
+  {
     version: '0.9.0',
     title: 'Smoother Graph, Note Fonts, Frosted Glass & E-ink, Built-in Terminal',
     date: '2026-12-17',

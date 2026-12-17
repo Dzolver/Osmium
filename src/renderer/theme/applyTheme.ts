@@ -43,6 +43,8 @@ export function applyThemeToDocument(colors: Partial<ThemeColors>, appearance: A
   root.style.setProperty('--glass-blur', `${appearance.glassBlur}px`);
   root.style.setProperty('--glass-alpha', `${Math.round(appearance.glassOpacity * 100)}%`);
   root.style.setProperty('--glass-alpha-strong', `${Math.round(Math.min(0.97, appearance.glassOpacity + 0.25) * 100)}%`);
+  // Menus and popups float over busy content, so they stay nearly opaque at any panel opacity.
+  root.style.setProperty('--glass-alpha-menu', `${Math.round(Math.max(0.9, Math.min(0.97, appearance.glassOpacity + 0.3)) * 100)}%`);
 }
 
 /** Read the theme the main process put in the page URL (?theme=…) and apply it immediately. */

@@ -50,7 +50,7 @@ Claude can never modify the hidden `.osmium/` folder (vault config, ownership, h
 | `osmium_set_properties` | write | Set/remove YAML frontmatter properties |
 | `osmium_format_text` | write | Bold, italic, strikethrough, highlight, code, wikilink, color |
 | `osmium_table` | write | Create tables; add/delete/move rows & columns; set cells |
-| `osmium_canvas` | write | Read/create/edit `.canvas` cards and labelled edges |
+| `osmium_canvas` | write | Read/create/edit `.canvas` cards and labelled edges; cards without x/y are placed in a free spot, `connectFrom` grows a connected map |
 | `osmium_kanban` | write | Read/create boards; columns, cards, moves, archive, comments |
 | `osmium_create_folder` | write | New folder |
 | `osmium_link_mention` | write | Turn an unlinked mention into a `[[link]]` |
@@ -61,6 +61,11 @@ Claude can never modify the hidden `.osmium/` folder (vault config, ownership, h
 | `osmium_show_graph` | ui | Show global or local graph, optionally with a filter |
 | `osmium_set_view_mode` | ui | Live / source / reading / book |
 | `osmium_edit_selection` | ui + write | Replace the user's selection or insert at the cursor (undoable with Ctrl+Z) |
+| `osmium_add_image` | write | Add an image to a note from an https URL, a local file or base64 — compressed to WebP, saved in `Attachments/`, shown in the Gallery |
+| `osmium_remove_image` | write (+ destructive to delete) | Remove an image from a note, then keep it, move it to another note, or delete it permanently if unused |
+| `osmium_gallery` | read / ui | List images with the notes that use them; open the Gallery focused on one |
+| `osmium_graph_settings` | read / ui | Colour groups, node/label/link look, opacity, physics presets, saved views — applied live |
+| `osmium_appearance` | ui | Flat / Frosted Glass / E-ink, glass colours, E-ink brightness, default note font |
 
 ## How it works
 

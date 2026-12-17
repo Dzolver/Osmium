@@ -40,6 +40,8 @@ import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor';
 import { ReadingView } from './ReadingView';
 
 interface NoteWorkspaceProps {
+  /** Save pasted/dropped images for this note; resolves to their vault paths. */
+  onAddImages?: (notePath: string, files: File[]) => Promise<string[]>;
   notePath: string;
   content: string;
   parsedNote?: ParsedNote;
@@ -75,6 +77,7 @@ interface NoteWorkspaceProps {
 }
 
 export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
+  onAddImages,
   notePath,
   content,
   parsedNote,
@@ -885,6 +888,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
         />
       ) : (
         <MarkdownEditor
+          onAddImages={onAddImages ? (files) => onAddImages(notePath, files) : undefined}
           notePath={notePath}
           content={content}
           mode={viewMode}

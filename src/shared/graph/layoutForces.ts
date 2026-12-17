@@ -37,8 +37,9 @@ export function centerStrengthFor(centerSetting: number, nodeCount: number): num
 }
 
 /** Visual radius used for drawing, picking and collisions. */
-export function nodeRadiusFor(nodeSize: number, node: DegreeInfo): number {
-  return nodeSize + Math.min(8, node.degree * 0.55);
+/** `sizeByLinks` scales how much a node grows with its link count (0 = uniform, 1 = default). */
+export function nodeRadiusFor(nodeSize: number, node: DegreeInfo, sizeByLinks = 1): number {
+  return nodeSize + Math.min(8 * sizeByLinks, node.degree * 0.55 * sizeByLinks);
 }
 
 export interface PickableNode extends DegreeInfo {
@@ -58,14 +59,15 @@ export function pickNearestNode<T extends PickableNode>(
   nodeSize: number,
   zoom: number,
   isVisible: (n: T) => boolean = () => true,
-  tolerancePx = 6
+  tolerancePx = 6,
+  sizeByLinks = 1
 ): T | null {
   let best: T | null = null;
   let bestScore = Infinity;
   const tol = tolerancePx / Math.max(0.05, zoom);
   for (const n of nodes) {
     if (!isVisible(n)) continue;
-    const r = nodeRadiusFor(nodeSize, n) + tol;
+    const r = nodeRadiusFor(nodeSize, n, sizeByLinks) + tol;
     const dx = wx - n.x;
     const dy = wy - n.y;
     const d2 = dx * dx + dy * dy;

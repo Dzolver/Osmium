@@ -100,7 +100,10 @@ export type McpUiCommand =
   | { kind: 'setViewMode'; mode: 'live' | 'source' | 'reading' | 'book' }
   | { kind: 'replaceSelection'; text: string }
   | { kind: 'insertAtCursor'; text: string }
-  | { kind: 'toast'; message: string };
+  | { kind: 'toast'; message: string }
+  | { kind: 'openGallery'; focusPath?: string | null }
+  /** Compress image bytes in the window (WebP, balanced); returns { base64, ext }. */
+  | { kind: 'prepareImage'; base64: string };
 
 export interface McpUiRequest {
   id: string;

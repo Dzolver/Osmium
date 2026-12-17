@@ -1,18 +1,21 @@
 import crypto from 'node:crypto';
-import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
-import http from 'node:http';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
-import { app, net } from 'electron';
+import { app, net, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
-import { expandUpdateFeedUrls } from '../../shared/updateFeed';
-import type { UpdaterStatus } from '../../shared/types';
+import { GITHUB_REPO_NAME, GITHUB_REPO_OWNER } from '../../shared/constants';
 import {
-  computeTreeHash,
-  isSafeZipEntryName,
-  verifyPatchPayload,
-} from '../livePatchSignature';
+  chooseUpdateMethod,
+  compareVersions,
+  isTrustedReleaseUrl,
+  parseGitHubRelease,
+  type ReleaseInfo,
+  type UpdateMethod,
+} from '../../shared/releaseCheck';
+import { parseGitHubRepoUrl } from '../../shared/updateFeed';
+import type { UpdaterStatus } from '../../shared/types';
+import { computeTreeHash, isSafeZipEntryName, verifyPatchPayload } from '../livePatchSignature';
 
 /**
  * Installers older than this lack the signed-live-patch bootstrap. When running on one, skip
@@ -27,6 +30,11 @@ export interface LivePatchManifest {
   treeHash?: string;
   signature?: string;
   releaseDate?: string;
+  /**
+   * Oldest installed app (shell) this patch works on, e.g. when a release added a native module.
+   * Older installs take the full installer instead. Honoured from 0.10.0 on.
+   */
+  minInstallerVersion?: string;
 }
 
 export function isInstallerSecure(): boolean {
@@ -34,53 +42,82 @@ export function isInstallerSecure(): boolean {
 }
 
 export function compareSemver(a: string, b: string): number {
-  const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const va = pa[i] ?? 0;
-    const vb = pb[i] ?? 0;
-    if (va > vb) return 1;
-    if (va < vb) return -1;
-  }
-  return 0;
+  return compareVersions(a, b);
 }
 
 export function getRunningAppVersion(): string {
   return process.env.OSMIUM_APP_VERSION || app.getVersion();
 }
 
+const CHECK_TIMEOUT_MS = 12_000;
+const BACKGROUND_CHECK_MS = 6 * 60 * 60 * 1000;
+const MAX_PATCH_BYTES = 200 * 1024 * 1024;
+
+async function fetchWithTimeout(url: string, init: RequestInit = {}, ms = CHECK_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await net.fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * "Check for updates": asks GitHub for the latest release of the Osmium repository, shows what's
+ * new, and on request downloads and installs it inside the app — a signed live patch (no
+ * reinstall) when the release has one, otherwise the full installer through electron-updater.
+ * Nothing is downloaded until the user clicks Update.
+ */
 export class UpdaterService {
   private status: UpdaterStatus;
   private onStatusChange?: (status: UpdaterStatus) => void;
   private initialized = false;
   private intervalId: NodeJS.Timeout | null = null;
-  private localServer: http.Server | null = null;
-  private localServerDir: string | null = null;
-  private localServerUrl: string | null = null;
-  private configuredFeed: string = '';
+  private configuredFeed = '';
   private livePatchReady = false;
   private lastRejection: string | null = null;
+  private release: ReleaseInfo | null = null;
+  private method: UpdateMethod | null = null;
+  private busy: Promise<UpdaterStatus> | null = null;
+
+  constructor(onStatusChange?: (status: UpdaterStatus) => void) {
+    this.onStatusChange = onStatusChange;
+    this.status = { state: 'idle', currentVersion: getRunningAppVersion() };
+  }
 
   getLastRejection(): string | null {
     return this.lastRejection;
   }
 
-  constructor(onStatusChange?: (status: UpdaterStatus) => void) {
-    this.onStatusChange = onStatusChange;
-    this.status = {
-      state: 'idle',
-      currentVersion: getRunningAppVersion(),
-    };
+  getStatus(): UpdaterStatus {
+    return this.status;
   }
 
-  setConfiguredFeed(feedOrDir: string): void {
-    this.configuredFeed = feedOrDir.trim();
+  /** Optional custom source from Settings: another GitHub repo, or an https folder with live-patch.json. */
+  setConfiguredFeed(feed: string): void {
+    this.configuredFeed = feed.trim();
   }
 
-  private setStatus(partial: Partial<UpdaterStatus>): UpdaterStatus {
+  private repo(): { owner: string; repo: string } {
+    if (this.configuredFeed && /^https:\/\//i.test(this.configuredFeed)) {
+      const gh = parseGitHubRepoUrl(this.configuredFeed);
+      if (gh) return gh;
+    }
+    return { owner: GITHUB_REPO_OWNER, repo: GITHUB_REPO_NAME };
+  }
+
+  /** A custom non-GitHub https source (self-hosted live patches), if configured. */
+  private customHttpFeed(): string | null {
+    const f = this.configuredFeed;
+    if (!f || !/^https:\/\//i.test(f) || parseGitHubRepoUrl(f)) return null;
+    return f.replace(/\/$/, '');
+  }
+
+  private setStatus(next: Partial<UpdaterStatus>, replace = false): UpdaterStatus {
     this.status = {
-      ...this.status,
-      ...partial,
+      ...(replace ? { state: 'idle' as const } : this.status),
+      ...next,
       currentVersion: getRunningAppVersion(),
     };
     this.onStatusChange?.(this.status);
@@ -91,204 +128,324 @@ export class UpdaterService {
     if (this.initialized) return;
     this.initialized = true;
 
-    autoUpdater.autoDownload = true;
+    // Only download when the user clicks Update.
+    autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = true;
-
-    autoUpdater.on('checking-for-update', () => {
-      this.setStatus({ state: 'checking', message: 'Checking for updates...' });
-    });
-
-    autoUpdater.on('update-available', (info) => {
-      this.setStatus({
-        state: 'available',
-        availableVersion: info.version,
-        progress: 0,
-        message: `Update v${info.version} found. Downloading...`,
-      });
-    });
-
-    autoUpdater.on('download-progress', (progressObj) => {
+    autoUpdater.on('download-progress', (p) => {
+      if (this.method !== 'installer') return;
       this.setStatus({
         state: 'downloading',
-        progress: Math.round(progressObj.percent),
-        message: `Downloading update (${Math.round(progressObj.percent)}%)...`,
+        progress: Math.round(p.percent),
+        downloadedBytes: p.transferred,
+        totalBytes: p.total,
+        message: `Downloading Osmium ${this.release?.version ?? ''}…`,
       });
-    });
-
-    autoUpdater.on('update-downloaded', (info) => {
-      this.setStatus({
-        state: 'downloaded',
-        availableVersion: info.version,
-        progress: 100,
-        message: `Update v${info.version} ready. Restart to apply.`,
-      });
-    });
-
-    autoUpdater.on('update-not-available', () => {
-      if (!this.livePatchReady) {
-        this.setStatus({ state: 'up-to-date', message: 'Up to date' });
-      }
-    });
-
-    autoUpdater.on('error', () => {
-      if (!this.livePatchReady) {
-        this.setStatus({ state: 'up-to-date', message: 'Up to date (local)' });
-      }
     });
 
     this.intervalId = setInterval(() => {
-      void this.checkForUpdates();
-    }, 30 * 60 * 1000);
+      // Background checks only look; they never download or interrupt.
+      if (this.status.state === 'idle' || this.status.state === 'up-to-date' || this.status.state === 'error') {
+        void this.checkForUpdates();
+      }
+    }, BACKGROUND_CHECK_MS);
   }
 
-  private async closeLocalServer(): Promise<void> {
-    if (this.localServer) {
-      await new Promise<void>((resolve) => {
-        this.localServer!.close(() => resolve());
-      });
-      this.localServer = null;
-      this.localServerDir = null;
-      this.localServerUrl = null;
+  dispose(): void {
+    if (this.intervalId) {
+      clearInterval(this.intervalId);
+      this.intervalId = null;
     }
   }
 
-  private async ensureLocalFeedServer(dirPath: string): Promise<string | null> {
-    const resolved = path.resolve(dirPath);
-    const hasManifest =
-      fsSync.existsSync(path.join(resolved, 'live-patch.json')) ||
-      fsSync.existsSync(path.join(resolved, 'latest.yml'));
-    if (!hasManifest) return null;
+  /** Ask GitHub for the latest release and report whether it is newer. Never downloads. */
+  async checkForUpdates(): Promise<UpdaterStatus> {
+    this.init();
+    if (this.status.state === 'downloading') return this.status;
+    if (this.livePatchReady || this.status.state === 'downloaded') return this.status;
+    if (this.busy) return this.busy;
+    this.busy = this.doCheck().finally(() => {
+      this.busy = null;
+    });
+    return this.busy;
+  }
 
-    if (this.localServer && this.localServerDir === resolved && this.localServerUrl) {
-      return this.localServerUrl;
+  private async doCheck(): Promise<UpdaterStatus> {
+    this.setStatus({ state: 'checking', message: 'Checking GitHub for updates…', error: undefined });
+    const custom = this.customHttpFeed();
+    try {
+      const release = custom ? await this.fetchCustomRelease(custom) : await this.fetchLatestRelease();
+      if (!release) {
+        return this.setStatus(
+          { state: 'error', message: 'Couldn’t read the latest release.', error: 'No published release found.', checkedAt: Date.now() },
+          true
+        );
+      }
+      this.release = release;
+      if (compareVersions(release.version, getRunningAppVersion()) <= 0) {
+        this.method = null;
+        return this.setStatus(
+          {
+            state: 'up-to-date',
+            message: `You’re on the latest version.`,
+            latestVersion: release.version,
+            releaseUrl: release.url || undefined,
+            checkedAt: Date.now(),
+          },
+          true
+        );
+      }
+      const minInstaller = release.assets.includes('live-patch.json')
+        ? await this.readPatchRequirement(release, custom)
+        : undefined;
+      this.method = chooseUpdateMethod(
+        release,
+        {
+          platform: process.platform,
+          isAppImage: Boolean(process.env.APPIMAGE),
+          isPortable: Boolean(process.env.PORTABLE_EXECUTABLE_DIR),
+          installerSecure: isInstallerSecure(),
+          installerVersion: app.getVersion(),
+        },
+        minInstaller
+      );
+      // In development there is no installer to replace.
+      if (!app.isPackaged && this.method === 'installer') this.method = 'manual';
+      return this.setStatus(
+        {
+          state: 'available',
+          availableVersion: release.version,
+          latestVersion: release.version,
+          method: this.method,
+          releaseName: release.name,
+          releaseUrl: release.url || undefined,
+          highlights: release.highlights,
+          progress: undefined,
+          checkedAt: Date.now(),
+          message:
+            this.method === 'manual'
+              ? `Osmium ${release.version} is available — download it from GitHub.`
+              : `Osmium ${release.version} is available.`,
+        },
+        true
+      );
+    } catch (err) {
+      const offline = err instanceof Error && /abort|ENOTFOUND|ECONN|network|fetch|net::|ERR_/i.test(`${err.name} ${err.message}`);
+      return this.setStatus(
+        {
+          state: 'error',
+          message: offline ? 'Couldn’t reach GitHub. Check your connection and try again.' : 'Update check failed.',
+          error: err instanceof Error ? err.message.slice(0, 200) : String(err),
+          checkedAt: Date.now(),
+        },
+        true
+      );
     }
-    await this.closeLocalServer();
+  }
 
-    const server = http.createServer(async (req, res) => {
+  private async fetchLatestRelease(): Promise<ReleaseInfo | null> {
+    const { owner, repo } = this.repo();
+    const res = await fetchWithTimeout(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': `Osmium/${getRunningAppVersion()}`,
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    });
+    if (res.ok) return parseGitHubRelease(await res.json());
+    if (res.status === 404) return null;
+    // Rate-limited or API trouble: fall back to the public release page redirect.
+    return this.fetchLatestReleaseViaRedirect(owner, repo);
+  }
+
+  /** github.com/<o>/<r>/releases/latest redirects to …/releases/tag/vX.Y.Z. */
+  private async fetchLatestReleaseViaRedirect(owner: string, repo: string): Promise<ReleaseInfo | null> {
+    const res = await fetchWithTimeout(`https://github.com/${owner}/${repo}/releases/latest`, {
+      method: 'HEAD',
+      redirect: 'follow',
+    });
+    const m = /\/releases\/tag\/(v?\d+\.\d+\.\d+)$/.exec(new URL(res.url).pathname);
+    if (!m) return null;
+    const tag = m[1];
+    const base = `https://github.com/${owner}/${repo}/releases/download/${tag}`;
+    const probe = async (name: string) => {
       try {
-        const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
-        const relName = decodeURIComponent(path.basename(reqUrl.pathname));
-        const filePath = path.join(resolved, relName);
-        if (!filePath.startsWith(resolved) || !fsSync.existsSync(filePath)) {
-          res.writeHead(404);
-          res.end('Not found');
-          return;
-        }
-        const stat = await fs.stat(filePath);
-        res.writeHead(200, {
-          'Content-Length': stat.size,
-          'Content-Type': relName.endsWith('.json')
-            ? 'application/json'
-            : relName.endsWith('.yml')
-              ? 'text/yaml'
-              : 'application/octet-stream',
-        });
-        fsSync.createReadStream(filePath).pipe(res);
+        const r = await fetchWithTimeout(`${base}/${name}`, { method: 'HEAD' }, 8000);
+        return r.ok ? name : null;
       } catch {
-        res.writeHead(500);
-        res.end('Error');
+        return null;
       }
-    });
-
-    await new Promise<void>((resolve) => {
-      server.listen(0, '127.0.0.1', () => resolve());
-    });
-
-    const addr = server.address();
-    if (!addr || typeof addr === 'string') {
-      server.close();
-      return null;
-    }
-
-    this.localServer = server;
-    this.localServerDir = resolved;
-    this.localServerUrl = `http://127.0.0.1:${addr.port}`;
-    return this.localServerUrl;
-  }
-
-  private async resolveCandidateFeeds(): Promise<{
-    httpFeeds: string[];
-    githubRepo: { owner: string; repo: string } | null;
-  }> {
-    const candidate = (process.env.OSMIUM_UPDATE_URL || this.configuredFeed || '').trim();
-    const localFeeds: string[] = [];
-
-    if (candidate && !/^https?:\/\//i.test(candidate)) {
-      const localUrl = await this.ensureLocalFeedServer(candidate);
-      if (localUrl) localFeeds.push(localUrl);
-      return { httpFeeds: localFeeds, githubRepo: null };
-    }
-
-    const exeUpdates = path.join(path.dirname(app.getPath('exe')), 'updates');
-    const userUpdates = path.join(app.getPath('userData'), 'updates');
-    if (!candidate) {
-      for (const dir of [exeUpdates, userUpdates]) {
-        const localUrl = await this.ensureLocalFeedServer(dir);
-        if (localUrl) localFeeds.push(localUrl);
-      }
-    }
-
-    const expanded = expandUpdateFeedUrls(candidate);
+    };
+    const assets = (await Promise.all(['live-patch.json', 'latest.yml', 'latest-mac.yml', 'latest-linux.yml'].map(probe))).filter(
+      (n): n is string => Boolean(n)
+    );
     return {
-      httpFeeds: [...localFeeds, ...expanded.httpPatchUrls],
-      githubRepo: expanded.githubRepo,
+      tag,
+      version: tag.replace(/^v/i, ''),
+      name: `Osmium ${tag}`,
+      url: `https://github.com/${owner}/${repo}/releases/tag/${tag}`,
+      assets,
+      highlights: [],
     };
   }
 
-  /**
-   * Checks for a lightweight in-place Live Patch (live-patch.json + zip) so the app
-   * updates dist/ and dist-electron/ seamlessly without running any installer again.
-   */
-  async tryApplyLivePatch(feedUrl: string): Promise<boolean> {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6500);
-      const manifestResp = await net.fetch(`${feedUrl.replace(/\/$/, '')}/live-patch.json`, {
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
+  /** Self-hosted source: only a live-patch.json (signed) is supported. */
+  private async fetchCustomRelease(feed: string): Promise<ReleaseInfo | null> {
+    const res = await fetchWithTimeout(`${feed}/live-patch.json`);
+    if (!res.ok) return null;
+    const manifest = (await res.json()) as LivePatchManifest;
+    if (!manifest?.version || !/^\d+\.\d+\.\d+$/.test(manifest.version)) return null;
+    return {
+      tag: `v${manifest.version}`,
+      version: manifest.version,
+      name: `Osmium ${manifest.version}`,
+      url: '',
+      assets: ['live-patch.json'],
+      highlights: [],
+    };
+  }
 
+  private patchBase(release: ReleaseInfo, custom: string | null): string {
+    if (custom) return custom;
+    const { owner, repo } = this.repo();
+    return `https://github.com/${owner}/${repo}/releases/download/${release.tag}`;
+  }
+
+  private async readPatchRequirement(release: ReleaseInfo, custom: string | null): Promise<string | undefined> {
+    try {
+      const res = await fetchWithTimeout(`${this.patchBase(release, custom)}/live-patch.json`, {}, 8000);
+      if (!res.ok) return undefined;
+      const m = (await res.json()) as LivePatchManifest;
+      return typeof m.minInstallerVersion === 'string' ? m.minInstallerVersion : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Download and install the update found by the last check, with progress. */
+  async downloadUpdate(): Promise<UpdaterStatus> {
+    this.init();
+    const release = this.release;
+    if (!release || this.status.state !== 'available' || !this.method) return this.status;
+
+    if (this.method === 'manual') {
+      this.openReleasePage();
+      return this.status;
+    }
+
+    if (this.method === 'patch') {
+      const ok = await this.applyLivePatch(this.patchBase(release, this.customHttpFeed()), release.version);
+      if (ok) return this.status;
+      // A patch that fails verification is never applied; fall back to the installer if possible.
+      if (this.lastRejection) {
+        this.method = chooseUpdateMethod(
+          { assets: release.assets.filter((a) => a !== 'live-patch.json') },
+          {
+            platform: process.platform,
+            isAppImage: Boolean(process.env.APPIMAGE),
+            isPortable: Boolean(process.env.PORTABLE_EXECUTABLE_DIR),
+            installerSecure: isInstallerSecure(),
+            installerVersion: app.getVersion(),
+          }
+        );
+        if (this.method !== 'installer' || !app.isPackaged) {
+          return this.setStatus({
+            state: 'error',
+            message: 'The update couldn’t be verified, so it wasn’t installed.',
+            error: this.lastRejection,
+          });
+        }
+      } else {
+        return this.setStatus({ state: 'error', message: 'Download failed. Please try again.' });
+      }
+    }
+
+    // Full installer via electron-updater (GitHub provider), downloaded in the app.
+    try {
+      const { owner, repo } = this.repo();
+      autoUpdater.setFeedURL({ provider: 'github', owner, repo });
+      this.setStatus({ state: 'downloading', progress: 0, method: 'installer', message: `Preparing Osmium ${release.version}…` });
+      const res = await autoUpdater.checkForUpdates();
+      if (!res?.updateInfo || compareVersions(res.updateInfo.version, getRunningAppVersion()) <= 0) {
+        return this.setStatus({ state: 'error', message: 'This update isn’t available for your system yet.' });
+      }
+      await autoUpdater.downloadUpdate();
+      return this.setStatus({
+        state: 'downloaded',
+        progress: 100,
+        message: `Osmium ${release.version} is ready. Restart to finish installing.`,
+      });
+    } catch (err) {
+      return this.setStatus({
+        state: 'error',
+        message: 'Download failed. Please try again.',
+        error: err instanceof Error ? err.message.slice(0, 200) : String(err),
+      });
+    }
+  }
+
+  /** Read a response body with progress updates (and a size limit). */
+  private async readWithProgress(res: Response, version: string, from: number, to: number): Promise<Buffer> {
+    const total = Number(res.headers.get('content-length')) || 0;
+    if (total > MAX_PATCH_BYTES) throw new Error('Update file is too large.');
+    const reader = res.body?.getReader();
+    if (!reader) return Buffer.from(await res.arrayBuffer());
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    let lastPct = -1;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.length;
+      if (received > MAX_PATCH_BYTES) throw new Error('Update file is too large.');
+      const pct = total ? Math.round(from + ((to - from) * received) / total) : from;
+      if (pct !== lastPct) {
+        lastPct = pct;
+        this.setStatus({
+          state: 'downloading',
+          progress: pct,
+          downloadedBytes: received,
+          totalBytes: total || undefined,
+          message: `Downloading Osmium ${version}…`,
+        });
+      }
+    }
+    return Buffer.concat(chunks);
+  }
+
+  /**
+   * Download, verify and stage a signed live patch (replaces dist/ and dist-electron/ on restart,
+   * no reinstall). Verification: Ed25519 signature on the manifest → sha256 of the zip → safe
+   * entry names → tree hash of the extracted files. Anything that fails is discarded.
+   */
+  private async applyLivePatch(baseUrl: string, expectedVersion: string): Promise<boolean> {
+    this.lastRejection = null;
+    try {
+      this.setStatus({ state: 'downloading', progress: 2, method: 'patch', message: `Downloading Osmium ${expectedVersion}…` });
+      const manifestResp = await fetchWithTimeout(`${baseUrl}/live-patch.json`);
       if (!manifestResp.ok) return false;
       const manifest = (await manifestResp.json()) as LivePatchManifest;
       if (!manifest?.version || !manifest?.file) return false;
+      if (compareSemver(manifest.version, getRunningAppVersion()) <= 0) return false;
 
-      if (compareSemver(manifest.version, getRunningAppVersion()) <= 0) {
-        return false;
-      }
-
-      // SECURITY: authenticate BEFORE downloading/extracting anything. Unsigned or forged
-      // manifests are ignored entirely.
+      // SECURITY: authenticate BEFORE downloading/extracting anything.
       if (!verifyPatchPayload(manifest, manifest.signature)) {
         this.lastRejection = `Live patch v${manifest.version} rejected: missing or invalid signature.`;
         return false;
       }
       if (!/^[\w.\-]+\.zip$/.test(manifest.file)) return false;
 
-      this.setStatus({
-        state: 'downloading',
-        availableVersion: manifest.version,
-        progress: 25,
-        message: `Downloading update v${manifest.version}...`,
-      });
-
-      const zipResp = await net.fetch(
-        `${feedUrl.replace(/\/$/, '')}/${encodeURIComponent(manifest.file)}`
-      );
+      const zipResp = await net.fetch(`${baseUrl}/${encodeURIComponent(manifest.file)}`);
       if (!zipResp.ok) return false;
+      const zipBuf = await this.readWithProgress(zipResp, manifest.version, 5, 85);
 
-      const zipBuf = Buffer.from(await zipResp.arrayBuffer());
       const actualHash = crypto.createHash('sha256').update(zipBuf).digest('hex');
       if (actualHash.toLowerCase() !== manifest.sha256.toLowerCase()) {
         this.lastRejection = `Live patch v${manifest.version} rejected: checksum mismatch.`;
         return false;
       }
 
-      this.setStatus({
-        state: 'downloading',
-        availableVersion: manifest.version,
-        progress: 70,
-        message: `Extracting update v${manifest.version}...`,
-      });
+      this.setStatus({ state: 'downloading', progress: 90, message: `Installing Osmium ${manifest.version}…` });
 
       const userData = app.getPath('userData');
       const stagingDir = path.join(userData, 'live-patch-staging');
@@ -318,12 +475,7 @@ export class UpdaterService {
         JSON.stringify(
           {
             version: manifest.version,
-            payload: {
-              version: manifest.version,
-              file: manifest.file,
-              sha256: manifest.sha256,
-              treeHash: manifest.treeHash,
-            },
+            payload: { version: manifest.version, file: manifest.file, sha256: manifest.sha256, treeHash: manifest.treeHash },
             signature: manifest.signature,
             appliedAt: Date.now(),
           },
@@ -341,7 +493,7 @@ export class UpdaterService {
         state: 'downloaded',
         availableVersion: manifest.version,
         progress: 100,
-        message: `Update v${manifest.version} ready! Click Restart (no reinstall needed).`,
+        message: `Osmium ${manifest.version} is ready. Restart to finish (no reinstall needed).`,
       });
       return true;
     } catch {
@@ -349,70 +501,11 @@ export class UpdaterService {
     }
   }
 
-  dispose(): void {
-    if (this.intervalId) {
-      clearInterval(this.intervalId);
-      this.intervalId = null;
-    }
-    void this.closeLocalServer();
-  }
-
-  async checkForUpdates(): Promise<UpdaterStatus> {
-    this.init();
-    this.setStatus({ state: 'checking', message: 'Checking for updates...' });
-
-    const { httpFeeds, githubRepo } = await this.resolveCandidateFeeds();
-    // Pre-0.8 installers can't verify signed patches at boot, so they must move to a full
-    // installer first; only then are live patches used again.
-    const livePatchFeeds = isInstallerSecure() ? httpFeeds : [];
-    for (const feedUrl of livePatchFeeds) {
-      const appliedLive = await this.tryApplyLivePatch(feedUrl);
-      if (appliedLive) {
-        return this.status;
-      }
-    }
-
-    if (githubRepo) {
-      autoUpdater.setFeedURL({
-        provider: 'github',
-        owner: githubRepo.owner,
-        repo: githubRepo.repo,
-      });
-    } else if (httpFeeds.length > 0) {
-      autoUpdater.setFeedURL({ provider: 'generic', url: httpFeeds[0] });
-    }
-
-    if (!app.isPackaged) {
-      await new Promise((resolve) => setTimeout(resolve, 450));
-      return this.setStatus({ state: 'up-to-date', message: 'Up to date' });
-    }
-
-    try {
-      const checkPromise = autoUpdater.checkForUpdates().then((res) => {
-        if (
-          !res ||
-          !res.updateInfo ||
-          compareSemver(res.updateInfo.version, getRunningAppVersion()) <= 0
-        ) {
-          return this.setStatus({ state: 'up-to-date', message: 'Up to date' });
-        }
-        return this.status;
-      });
-
-      const timeoutPromise = new Promise<UpdaterStatus>((resolve) => {
-        setTimeout(() => {
-          if (this.status.state === 'checking') {
-            resolve(this.setStatus({ state: 'up-to-date', message: 'Up to date' }));
-          } else {
-            resolve(this.status);
-          }
-        }, 3000);
-      });
-
-      return await Promise.race([checkPromise, timeoutPromise]);
-    } catch {
-      return this.setStatus({ state: 'up-to-date', message: 'Up to date' });
-    }
+  /** Open the release page in the browser (only pages of the configured repository). */
+  openReleasePage(): void {
+    const { owner, repo } = this.repo();
+    const url = this.release?.url || `https://github.com/${owner}/${repo}/releases/latest`;
+    if (isTrustedReleaseUrl(url, owner, repo)) void shell.openExternal(url);
   }
 
   installUpdateNow(): void {

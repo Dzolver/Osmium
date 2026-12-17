@@ -124,6 +124,20 @@ export interface GraphGroupRule {
   enabled: boolean;
 }
 
+export type GraphNodeShape = 'circle' | 'square' | 'diamond' | 'hexagon';
+/** auto = filled normally, outlined in E-ink. */
+export type GraphNodeStyle = 'auto' | 'filled' | 'outline' | 'ring';
+export type GraphLabelMode = 'zoom' | 'always' | 'hover' | 'never';
+export type GraphColorBy = 'groups' | 'folder' | 'none';
+export type GraphLinkStyle = 'straight' | 'curved';
+
+/** A named snapshot of graph look, physics and filters the user can switch back to. */
+export interface GraphSavedView {
+  id: string;
+  name: string;
+  settings: Partial<GraphSettings>;
+}
+
 export interface GraphSettings {
   searchQuery: string;
   showTags: boolean;
@@ -146,6 +160,48 @@ export interface GraphSettings {
   localIncludeIncoming: boolean;
   localIncludeOutgoing: boolean;
   groups: GraphGroupRule[];
+
+  // ---- Look & feel (0.10). Optional so older vault configs stay valid; see resolveGraphSettings. ----
+  nodeShape?: GraphNodeShape;
+  nodeStyle?: GraphNodeStyle;
+  /** Outline / ring border width in screen px (0.5 – 6). */
+  nodeBorderWidth?: number;
+  /** 0.1 – 1 */
+  nodeOpacity?: number;
+  /** 0.05 – 1. Lower values make dense graphs with many links easier to read. */
+  linkOpacity?: number;
+  /** How much a node grows with its number of links (0 = all the same size, 2 = strongly). */
+  sizeByLinks?: number;
+  /** Label font size in px (8 – 20). */
+  labelSize?: number;
+  labelMode?: GraphLabelMode;
+  labelBackground?: boolean;
+  linkStyle?: GraphLinkStyle;
+  /** Arrow head scale (0.5 – 3). */
+  arrowSize?: number;
+  /** How much unrelated notes fade when hovering a node (0 – 1). */
+  hoverFocus?: number;
+  /** Highlight neighbours up to this many links away on hover (1 – 2). */
+  highlightDepth?: number;
+  /** Small dots travel along links in the link direction. */
+  linkPulse?: boolean;
+  /** 0.2 – 3 */
+  pulseSpeed?: number;
+  /** Soft glow around nodes (0 – 1). */
+  glow?: number;
+  /** Idle drift + creation animation speed (0 = still, 2 = fast). */
+  animationSpeed?: number;
+  /** Velocity decay: low = floaty, high = settles fast (0.1 – 0.7). */
+  friction?: number;
+  /** Pull nodes of the same colour group (or folder) together (0 – 1). */
+  groupClustering?: number;
+  colorBy?: GraphColorBy;
+  showMinimap?: boolean;
+  /** Stop all physics; dragged nodes stay exactly where they are dropped. */
+  frozen?: boolean;
+  /** Nodes pinned in place: node id -> [x, y] in graph coordinates. */
+  pinned?: Record<string, [number, number]>;
+  savedViews?: GraphSavedView[];
 }
 
 export type ThemeMode = 'dark' | 'light';
@@ -191,6 +247,8 @@ export interface AppearanceSettings {
   glassOpacity: number;
   /** Frosted glass: let the gradient drift slowly. */
   glassAnimate: boolean;
+  /** E-ink: paper brightness 0.45 (dim) – 1 (bright white paper). */
+  einkBrightness: number;
 }
 
 export interface ThemeSettings {
@@ -397,6 +455,10 @@ export interface VaultConfig {
   ownership?: VaultOwnership;
   syncPrefs?: SyncPreferences;
   syncedOrigin?: SyncedOriginMetadata;
+  /** Folder (vault-relative) where images added to notes are saved. Default "Attachments". */
+  attachmentsFolder?: string;
+  /** Gallery collage layout: image path -> [x, y, width, height] in collage coordinates. */
+  galleryLayout?: Record<string, [number, number, number] | [number, number, number, number]>;
 }
 
 export interface AppConfig {
@@ -433,8 +495,20 @@ export interface UpdaterStatus {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'up-to-date' | 'error';
   currentVersion: string;
   availableVersion?: string;
+  /** Newest published version (also set when already up to date). */
+  latestVersion?: string;
+  /** How the available update installs: signed patch, full installer, or download page. */
+  method?: 'patch' | 'installer' | 'manual';
+  releaseName?: string;
+  releaseUrl?: string;
+  /** Plain-text "What's new" bullets from the release notes. */
+  highlights?: string[];
   progress?: number;
+  downloadedBytes?: number;
+  totalBytes?: number;
   message?: string;
+  error?: string;
+  checkedAt?: number;
 }
 
 export interface VaultSnapshot {

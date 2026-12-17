@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { app, shell, type BrowserWindow } from 'electron';
+import { app, net, shell, type BrowserWindow } from 'electron';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   normalizeMcpSettings,
@@ -19,6 +19,9 @@ import {
   type McpUiRequest,
 } from '../../shared/mcp';
 import type { AppConfig, GraphSettings } from '../../shared/types';
+import { MAX_IMAGE_BYTES, sniffImageType } from '../../shared/images';
+import { resolveAppearance } from '../../shared/themes';
+import { resolveFont } from '../../shared/fonts';
 import { getRevisionContent, listNoteRevisions } from '../services/syncHistoryService';
 import type { VaultService } from '../services/vaultService';
 import { invokeInternal, secureHandle } from '../security';
@@ -35,6 +38,13 @@ export interface McpIntegrationDeps {
   /** Sync-aware write attributed to Claude in note history. */
   writeVaultFileAsClaude: (relPath: string, content: string) => Promise<void>;
   appVersion: () => string;
+}
+
+/** A font name/id as stored in settings (catalog id, or a plain system font name). */
+function fontSettingValue(v: string): string | undefined {
+  const f = resolveFont(v);
+  if (!f) return undefined;
+  return f.id.startsWith('system:') ? f.family : f.id;
 }
 
 const APPROVAL_TIMEOUT_MS = 5 * 60_000;
@@ -138,9 +148,82 @@ export function setupMcpIntegration(deps: McpIntegrationDeps) {
       move: async (a, f, u) => void (await invokeInternal('osmium:moveEntry', a, f, u)),
       trash: async (p) => void (await invokeInternal('osmium:deleteEntry', p)),
       linkUnlinkedMention: async (s, a, b, t) => void (await invokeInternal('osmium:linkUnlinkedMention', s, a, b, t)),
+      loadImage: async (source) => {
+        let bytes: Uint8Array;
+        if (source.base64) {
+          bytes = Buffer.from(source.base64.replace(/^data:[^,]*,/, ''), 'base64');
+        } else if (source.url) {
+          const u = new URL(source.url);
+          if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('Only http(s) image URLs are supported.');
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 20_000);
+          try {
+            const res = await net.fetch(u.toString(), { signal: controller.signal });
+            if (!res.ok) throw new Error(`Download failed (HTTP ${res.status}).`);
+            const len = Number(res.headers.get('content-length')) || 0;
+            if (len > MAX_IMAGE_BYTES) throw new Error('Image is larger than 40 MB.');
+            bytes = new Uint8Array(await res.arrayBuffer());
+          } finally {
+            clearTimeout(timer);
+          }
+        } else if (source.filePath) {
+          if (!path.isAbsolute(source.filePath)) throw new Error('filePath must be an absolute path on this computer.');
+          const stat = await fs.stat(source.filePath);
+          if (!stat.isFile()) throw new Error('filePath is not a file.');
+          if (stat.size > MAX_IMAGE_BYTES) throw new Error('Image is larger than 40 MB.');
+          bytes = new Uint8Array(await fs.readFile(source.filePath));
+        } else {
+          throw new Error('Give an image url, filePath or base64.');
+        }
+        if (bytes.length > MAX_IMAGE_BYTES) throw new Error('Image is larger than 40 MB.');
+        // Only real images get through (never arbitrary files).
+        if (!sniffImageType(bytes)) throw new Error('That is not a supported image (PNG, JPEG, GIF, WebP, BMP, SVG or AVIF).');
+        return bytes;
+      },
+      saveImage: async (bytes, notePath) => {
+        let data = bytes;
+        try {
+          // Compress in the window (Chromium WebP encoder). If the window can't, keep the original.
+          const res = await askRenderer<{ ok: boolean; result?: { base64: string } } | null>(
+            { type: 'command', command: { kind: 'prepareImage', base64: Buffer.from(bytes).toString('base64') } },
+            UI_TIMEOUT_MS,
+            null
+          );
+          if (res?.ok && res.result?.base64) {
+            const out = new Uint8Array(Buffer.from(res.result.base64, 'base64'));
+            if (sniffImageType(out)) data = out;
+          }
+        } catch {
+          /* keep original */
+        }
+        const saved = await invokeInternal<{ path: string }>('osmium:saveImageAttachment', data, notePath);
+        deps.vaultService.emitSnapshotRefresh([{ eventType: 'add', path: saved.path, external: false }]);
+        return saved.path;
+      },
+      deleteImage: async (p) => {
+        await invokeInternal('osmium:deleteImagePermanently', p);
+        deps.vaultService.emitSnapshotRefresh([{ eventType: 'unlink', path: p, external: false }]);
+      },
+      setAppearance: async (patch) => {
+        const cfg = await deps.readAppConfig();
+        const theme = cfg.theme ?? ({} as NonNullable<AppConfig['theme']>);
+        const { editorFont, ...appearancePatch } = patch;
+        const appearance = resolveAppearance({ ...resolveAppearance(theme.appearance), ...appearancePatch });
+        const next: AppConfig = {
+          ...cfg,
+          theme: { ...theme, appearance },
+          ...(editorFont !== undefined ? { editorFont: fontSettingValue(editorFont) ?? cfg.editorFont } : {}),
+        };
+        await deps.writeAppConfig(next);
+        send('osmium:appConfigChanged', next);
+        return { style: appearance.style, editorFont: next.editorFont ?? 'inter' };
+      },
       saveGraphSettings: async (graph: GraphSettings) => {
         const cfg = deps.vaultService.getConfig();
-        if (cfg) await invokeInternal('osmium:saveVaultConfig', { ...cfg, graph });
+        if (!cfg) return;
+        await invokeInternal('osmium:saveVaultConfig', { ...cfg, graph });
+        // Tell the open window so the graph (colours, groups, look) updates immediately.
+        send('osmium:vaultConfigChanged', deps.vaultService.getConfig() ?? { ...cfg, graph });
       },
     },
   };

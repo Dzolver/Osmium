@@ -17,6 +17,7 @@ import { createOsmiumMcpServer, type McpVaultReader } from '../src/main/mcp/mcpT
 import { buildMcpb, buildMcpbManifest } from '../src/main/mcp/mcpBundle';
 import { VaultService } from '../src/main/services/vaultService';
 import { DEFAULT_MCP_SETTINGS, type McpApprovalRequest, type McpSettings } from '../src/shared/mcp';
+import { sniffImageType } from '../src/shared/images';
 import { DEFAULT_GRAPH_SETTINGS } from '../src/shared/constants';
 
 const root = path.resolve(__dirname, '..');
@@ -113,7 +114,18 @@ beforeAll(async () => {
       move: async (a, f, u) => void (await vault.moveEntry(a, f, u)),
       trash: async (p) => void (await vault.deleteEntry(p)),
       linkUnlinkedMention: async () => undefined,
-      saveGraphSettings: async () => undefined,
+      saveGraphSettings: async (g) => {
+        await vault.saveVaultConfig({ ...vault.getConfig()!, graph: g });
+      },
+      loadImage: async (src) => {
+        const b = new Uint8Array(Buffer.from(src.base64 ?? '', 'base64'));
+        if (!sniffImageType(b)) throw new Error('That is not a supported image.');
+        return b;
+      },
+      saveImage: async (bytes) =>
+        (await vault.writeNewBinaryFile(`Attachments/test-${Date.now()}${sniffImageType(bytes)}`, Buffer.from(bytes))).path,
+      deleteImage: async (p) => void (await vault.deletePermanently(p)),
+      setAppearance: async (p) => ({ style: p.style ?? 'flat', editorFont: p.editorFont ?? 'inter' }),
     },
   };
 
@@ -211,6 +223,84 @@ describe('Osmium MCP bridge (end-to-end)', () => {
     r = await client.callTool({ name: 'osmium_kanban', arguments: { path: 'Plot', op: 'add_card', columnId: col, title: 'Reveal the heir', linkedNotes: ['Characters/Aria.md'] } });
     expect(r.isError).toBeFalsy();
     expect(await vault.readFile('Plot.kanban')).toContain('Reveal the heir');
+    await client.close();
+  }, 30_000);
+
+  it('0.10: graph groups & views, images in notes, gallery, canvas auto-placement', async () => {
+    const client = await connect();
+    const tools = (await client.listTools()).tools.map((t) => t.name);
+    expect(tools).toEqual(
+      expect.arrayContaining(['osmium_graph_settings', 'osmium_appearance', 'osmium_gallery', 'osmium_add_image', 'osmium_remove_image'])
+    );
+
+    // Graph: add a group, apply a preset and look changes, save + re-apply a view.
+    let r = await client.callTool({
+      name: 'osmium_graph_settings',
+      arguments: { groups: { add: [{ query: 'folder:Characters', color: '#aa3344' }] }, preset: 'clusters', set: { linkOpacity: 0.3, nodeShape: 'square' }, views: { save: 'Factions' } },
+    });
+    expect(r.isError).toBeFalsy();
+    let g = vault.getConfig()!.graph;
+    expect(g.groups.some((x) => x.query === 'folder:Characters' && x.color === '#aa3344')).toBe(true);
+    expect(g.linkOpacity).toBe(0.3);
+    expect(g.groupClustering).toBeGreaterThan(0);
+    expect(g.savedViews?.map((v) => v.name)).toContain('Factions');
+    r = await client.callTool({ name: 'osmium_graph_settings', arguments: { set: { linkOpacity: 0.9 } } });
+    r = await client.callTool({ name: 'osmium_graph_settings', arguments: { views: { apply: 'Factions' } } });
+    g = vault.getConfig()!.graph;
+    expect(g.linkOpacity).toBe(0.3);
+    r = await client.callTool({ name: 'osmium_graph_settings', arguments: { set: { linkOpacity: 7 } } });
+    expect(r.isError).toBe(true); // out of range
+
+    // Images: add to a note, list in the gallery, then remove + delete.
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    ).toString('base64');
+    r = await client.callTool({ name: 'osmium_add_image', arguments: { notePath: 'Aria', base64: png, position: 'afterHeading', heading: 'Allies', caption: 'Bren at the docks' } });
+    expect(r.isError).toBeFalsy();
+    const aria = await vault.readFile('Characters/Aria.md');
+    const imgPath = /!\[\[(Attachments\/[^\]]+)\]\]/.exec(aria)?.[1];
+    expect(imgPath).toBeTruthy();
+    expect(aria.indexOf(`![[${imgPath}]]`)).toBeGreaterThan(aria.indexOf('## Allies'));
+    expect(aria).toContain('*Bren at the docks*');
+    const gal = JSON.parse(textOf(await client.callTool({ name: 'osmium_gallery', arguments: { op: 'list' } })));
+    expect(gal.images.find((i: { path: string }) => i.path === imgPath)?.notes[0].path).toBe('Characters/Aria.md');
+    r = await client.callTool({ name: 'osmium_add_image', arguments: { notePath: 'Aria', base64: Buffer.from('not an image').toString('base64') } });
+    expect(r.isError).toBe(true);
+
+    // Delete needs the destructive permission.
+    settings = { ...settings, permissions: { ...settings.permissions, destructive: true } };
+    r = await client.callTool({ name: 'osmium_remove_image', arguments: { notePath: 'Aria', image: imgPath!, then: 'delete' } });
+    expect(r.isError).toBeFalsy();
+    expect(await vault.readFile('Characters/Aria.md')).not.toContain(imgPath!);
+    expect(vault.getSnapshot().entries.some((e) => e.path === imgPath)).toBe(false);
+    settings = { ...settings, permissions: { ...settings.permissions, destructive: false } };
+
+    // Canvas: cards without coordinates never overlap; connectFrom draws the connector.
+    r = await client.callTool({
+      name: 'osmium_canvas',
+      arguments: { path: 'Maps/Mind', op: 'create', addNodes: [{ id: 'root', type: 'text', text: 'Aria' }] },
+    });
+    r = await client.callTool({
+      name: 'osmium_canvas',
+      arguments: {
+        path: 'Maps/Mind',
+        op: 'edit',
+        addNodes: [
+          { id: 'c1', type: 'text', text: 'Bren', connectFrom: 'root', edgeLabel: 'ally' },
+          { id: 'c2', type: 'text', text: 'Iron Pact', connectFrom: 'root' },
+          { id: 'c3', type: 'text', text: 'Docks' },
+        ],
+      },
+    });
+    expect(r.isError).toBeFalsy();
+    const mind = JSON.parse(await vault.readFile('Maps/Mind.canvas'));
+    const ov = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+      a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+    for (let i = 0; i < mind.nodes.length; i++)
+      for (let j = i + 1; j < mind.nodes.length; j++) expect(ov(mind.nodes[i], mind.nodes[j])).toBe(false);
+    expect(mind.edges.filter((e: { fromNode: string }) => e.fromNode === 'root')).toHaveLength(2);
+    expect(mind.edges.find((e: { toNode: string }) => e.toNode === 'c1').label).toBe('ally');
     await client.close();
   }, 30_000);
 

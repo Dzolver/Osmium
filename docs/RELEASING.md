@@ -35,9 +35,11 @@ Paste the printed public key into `LIVE_PATCH_PUBLIC_KEY_PEM` in `src/main/liveP
 
 A live patch only replaces Osmium's JavaScript (`dist/`, `dist-electron/`). If a release adds or upgrades a **native module** (for example `node-pty` in 0.9.0) or changes the Electron version, a live patch would run the new code on an old install that lacks those binaries. It would also report the install as up to date, so the full installer would never be offered.
 
-For such a release, publish **without** a live patch: in a manual run (below) untick *Attach a signed live patch*. Existing installs then fall back to the full installer.
+For such a release, publish **without** a live patch: set `"osmium": { "livePatch": false }` in `package.json` before tagging, or untick *Attach a signed live patch* in a manual run (below). Existing installs then take the full installer.
 
-Installs older than the native change will still accept *later* live patches, because old versions don't check for this. Before attaching a live patch again (e.g. 0.9.1 after 0.9.0 added `node-pty`), make sure new features degrade gracefully when the native module is missing. The terminal already shows an error instead of crashing.
+`"osmium": { "minInstallerVersion": "x.y.z" }` is written into `live-patch.json`. From 0.10.0 on, installs older than that version skip the patch and are offered the full installer, so later releases can ship live patches again safely.
+
+Installs **older than 0.10.0** don't read `minInstallerVersion`, so they would still accept a later live patch. Before attaching a live patch again (e.g. 0.9.1 after 0.9.0 added `node-pty`), make sure new features degrade gracefully when the native module is missing. The terminal already shows an error instead of crashing.
 
 ### Manual runs (finish or repair a release)
 
@@ -47,12 +49,17 @@ Installs older than the native change will still accept *later* live patches, be
 - **platforms**: `windows,macos,linux`, a subset, or `none` (only sign/attach and publish what the draft already has).
 - **live patch**: see above.
 
-Example: when GitHub has no macOS runners free, cancel the tag run, then run `platforms: none` to publish Windows + Linux. Later, run it again with `platforms: macos` and the live patch unticked. Builds for an already-published release are uploaded to it directly.
+When GitHub has no macOS runners free, the tag run still publishes Windows + Linux: the macOS job may fail without stopping the release, and the notes then show "Mac coming soon". If the whole run is stuck, cancel it and run `platforms: none` to publish what the draft has. Later, run it again with `platforms: macos` and the live patch unticked. Builds for an already-published release are uploaded to it directly.
 
 ## What clients do
 
-- **Live patch** (small, no reinstall): fetched from `releases/latest/download/live-patch.json`, verified against the embedded public key, applied on restart.
-- **Full installer** (electron-updater, `latest*.yml`): used when no valid live patch applies, and always for installs older than 0.8.0 (they lack the signature-verifying bootstrap).
+From 0.10.0, **Settings → Updates → Check for updates** (and a quiet check at start-up and every 6 hours) asks the GitHub API for the latest release of `Dzolver/Osmium`. It shows the release's *What's new* bullets and a title-bar button. Nothing downloads until the user clicks **Update**:
+
+- **Live patch** (small, no reinstall): when the release has a signed `live-patch.json` and the install meets its `minInstallerVersion`. Verified against the embedded public key, downloaded with progress, applied on restart.
+- **Full installer** (electron-updater, `latest*.yml`): otherwise, on the Windows installer, macOS and AppImage. Downloaded inside the app with progress; installed on restart.
+- **Download page**: the portable `.exe`, `.deb` installs, or a release with no build for that platform yet.
+
+Installs from 0.8.0 to 0.9.x use the older updater: live patch first, otherwise electron-updater in the background. Installs older than 0.8.0 lack the signature-verifying bootstrap, so they always get the full installer.
 
 ## Windows code signing
 
