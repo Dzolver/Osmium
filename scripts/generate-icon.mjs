@@ -68,8 +68,8 @@ function pointInPolygon(x, y, pts) {
   return inside;
 }
 
-export async function generateRubiksIcon() {
-  const size = 256;
+function renderIcon(size) {
+  const k = size / 256;
   const rgba = new Uint8Array(size * size * 4);
 
   const setPx = (x, y, r, g, b, a = 255) => {
@@ -81,7 +81,7 @@ export async function generateRubiksIcon() {
     rgba[idx + 3] = a;
   };
 
-  const rad = 46;
+  const rad = 46 * k;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const cx = Math.max(rad, Math.min(size - 1 - rad, x));
@@ -93,9 +93,9 @@ export async function generateRubiksIcon() {
     }
   }
 
-  const cx = 128;
-  const cy = 128;
-  const scale = 28;
+  const cx = 128 * k;
+  const cy = 128 * k;
+  const scale = 28 * k;
   const proj = (u, v, w) => [
     cx + (u - w) * scale * 0.866,
     cy + (u + w) * scale * 0.5 - v * scale,
@@ -142,9 +142,15 @@ export async function generateRubiksIcon() {
     }
   }
 
+  return encodePng(size, size, rgba);
+}
+
+export async function generateRubiksIcon() {
   const outDir = path.join(rootDir, 'build');
   await fs.mkdir(outDir, { recursive: true });
-  const pngBuf = encodePng(size, size, rgba);
+  // 512px for macOS/Linux packaging (electron-builder requires >= 512x512 on macOS).
+  await fs.writeFile(path.join(outDir, 'icon-512.png'), renderIcon(512));
+  const pngBuf = renderIcon(256);
   await fs.writeFile(path.join(outDir, 'icon.png'), pngBuf);
 
   // Wrap 256x256 PNG inside a standard Windows ICO container (6-byte ICONDIR + 16-byte ICONDIRENTRY + PNG)

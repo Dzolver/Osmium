@@ -5,6 +5,7 @@
   "license": "AGPL-3.0-only",
   "author": {
     "name": "Dzolver",
+    "email": "Dzolver@users.noreply.github.com",
     "url": "https://github.com/Dzolver"
   },
   "homepage": "https://github.com/Dzolver/Osmium",
@@ -54,7 +55,8 @@
       "dist-electron/**/*",
       "build/icon.png",
       "build/icon.ico",
-      "package.json"
+      "package.json",
+      "build/icon-512.png"
     ],
     "extraResources": [
       {
@@ -81,19 +83,20 @@
         "deb",
         "dir"
       ],
-      "icon": "build/icon.png",
+      "icon": "build/icon-512.png",
       "category": "Office",
       "executableName": "osmium",
       "mimeTypes": [
         "x-scheme-handler/osmium"
-      ]
+      ],
+      "maintainer": "Dzolver <Dzolver@users.noreply.github.com>"
     },
     "mac": {
       "target": [
         "dmg",
         "zip"
       ],
-      "icon": "build/icon.png",
+      "icon": "build/icon-512.png",
       "category": "public.app-category.productivity"
     },
     "publish": [
