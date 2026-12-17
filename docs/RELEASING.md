@@ -49,7 +49,7 @@ Installs **older than 0.10.0** don't read `minInstallerVersion`, so they would s
 - **platforms**: `windows,macos,linux`, a subset, or `none` (only sign/attach and publish what the draft already has).
 - **live patch**: see above.
 
-When GitHub has no macOS runners free, the tag run still publishes Windows + Linux: the macOS job may fail without stopping the release, and the notes then show "Mac coming soon". If the whole run is stuck, cancel it and run `platforms: none` to publish what the draft has. Later, run it again with `platforms: macos` and the live patch unticked. Builds for an already-published release are uploaded to it directly.
+When GitHub has no macOS runners free, the tag run still publishes Windows + Linux: the publish step runs even if the macOS job fails or is cancelled (it only requires the Windows and Linux builds), and the notes show "Mac coming soon". Add the Mac build later with a manual run (`platforms: macos`, live patch unticked). Later, run it again with `platforms: macos` and the live patch unticked. Builds for an already-published release are uploaded to it directly.
 
 ## What clients do
 

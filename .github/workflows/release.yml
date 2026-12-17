@@ -120,8 +120,9 @@ jobs:
   finalize:
     name: Sign live patch, attach .mcpb, publish
     needs: [draft, build]
-    # Also runs when no platforms were built (manual "none" run that only publishes).
-    if: ${{ !cancelled() && needs.draft.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    # Runs even if a build job failed or was cancelled (GitHub often has no macOS runners free):
+    # the first step below insists that the Windows and Linux builds are in the draft.
+    if: ${{ !cancelled() && needs.draft.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -132,6 +133,13 @@ jobs:
         with:
           ref: ${{ env.TAG }}
           fetch-depth: 0
+      - name: Require the Windows and Linux builds
+        run: |
+          ASSETS=$(gh release view "$TAG" --json assets -q '.assets[].name')
+          for f in latest.yml latest-linux.yml; do
+            echo "$ASSETS" | grep -qx "$f" || { echo "::error::$f is missing from the draft — the Windows/Linux build did not finish"; exit 1; }
+          done
+          echo "$ASSETS" | grep -qx latest-mac.yml || echo "::warning::No macOS build in this release yet; add it later with a manual run (platforms: macos)."
       - uses: actions/setup-node@v4
         with:
           node-version: 20
