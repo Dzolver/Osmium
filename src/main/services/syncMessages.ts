@@ -1,6 +1,7 @@
 import type {
   FileKind,
   GraphSettings,
+  SyncAccess,
   NoteRevisionDetail,
   NoteRevisionMeta,
   SyncPreferences,
@@ -19,12 +20,33 @@ export interface SyncManifestFile {
   modifiedAt: number;
 }
 
+/**
+ * Protocol v2 handshake (0.12). Plain frames only carry nonces, proofs and the public profile:
+ *   collaborator -> host   hello      { clientNonce, profile }
+ *   host -> collaborator   challenge  { serverNonce, hostProof }        (host proves the invite key)
+ *   collaborator -> host   auth       { clientProof, signature }        (invite key + profile key)
+ *   host -> collaborator   welcome / join-pending / join-denied, encrypted with the connection key
+ */
 export interface PlainHelloFrame {
   kind: 'hello';
   appVersion: string;
   protocolVersion: number;
-  token: string;
+  clientNonce: string;
   profile: UserProfile;
+  /** v1 only; ignored and never sent by 0.12+. */
+  token?: string;
+}
+
+export interface PlainChallengeFrame {
+  kind: 'challenge';
+  serverNonce: string;
+  hostProof: string;
+}
+
+export interface PlainAuthFrame {
+  kind: 'auth';
+  clientProof: string;
+  signature: string;
 }
 
 export interface PlainHelloErrorFrame {
@@ -35,6 +57,8 @@ export interface PlainHelloErrorFrame {
 
 export interface EncryptedSyncEnvelope {
   kind: 'enc';
+  /** Frame number in this direction, authenticated with the payload. */
+  seq: number;
   payload: string; // AES-256-GCM base64 payload
 }
 
@@ -51,7 +75,16 @@ export type SyncWireMessage =
       peers: SyncPeerInfo[];
       locksByNote: Record<string, TextSelectionLock[]>;
       manifest: SyncManifestFile[];
+      /** What this collaborator may do (0.12+). */
+      access?: SyncAccess;
     }
+  /** The host asks the Vault Master before letting this collaborator in. */
+  | { type: 'join-pending'; message: string }
+  | { type: 'join-denied'; message: string }
+  /** Removed by the Vault Master. */
+  | { type: 'kicked'; message: string }
+  /** The Vault Master changed what this collaborator may do. */
+  | { type: 'access-update'; access: SyncAccess }
   | { type: 'manifest-req'; requestId: string }
   | { type: 'asset-req'; requestId: string; paths: string[] }
   | {

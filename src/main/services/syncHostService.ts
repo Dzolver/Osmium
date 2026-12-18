@@ -23,6 +23,8 @@ import type {
   GraphSettings,
   NoteRevisionDetail,
   NoteRevisionMeta,
+  SyncAccess,
+  SyncJoinRequest,
   SyncPeerInfo,
   SyncPendingChange,
   SyncPreferences,
@@ -35,9 +37,13 @@ import type {
 } from '../../shared/types';
 import { CloudflaredService } from './cloudflaredService';
 import {
-  decryptEnvelope,
-  encryptEnvelope,
+  connectionKey,
   generateSessionSecrets,
+  hostProof,
+  randomNonce,
+  SecureChannel,
+  verifyClientProof,
+  verifyIdentity,
   verifyVaultOwnership,
 } from './syncCrypto';
 import {
@@ -48,6 +54,8 @@ import {
 } from './syncHistoryService';
 import type {
   EncryptedSyncEnvelope,
+  PlainAuthFrame,
+  PlainChallengeFrame,
   PlainHelloErrorFrame,
   PlainHelloFrame,
   SyncWireMessage,
@@ -62,6 +70,49 @@ interface ConnectedPeer {
   profile: UserProfile;
   connectedAt: number;
   activeNotePath: string | null;
+  /** Per-connection key and frame numbers (protocol v2). */
+  channel: SecureChannel;
+  access: SyncAccess;
+  fingerprint: string;
+  appVersion: string;
+  /** Simple token bucket so one collaborator can't flood the host. */
+  bucketTokens: number;
+  bucketAt: number;
+}
+
+interface PendingJoin {
+  requestId: string;
+  peer: ConnectedPeer;
+  at: number;
+  timer: NodeJS.Timeout;
+}
+
+/** Messages a view-only collaborator may not send. */
+const WRITE_MESSAGES = new Set(['y-update', 'file-op', 'lock-req', 'lock-release', 'history-restore']);
+const RATE_PER_SECOND = 300;
+const RATE_BURST = 600;
+const JOIN_WAIT_MS = 3 * 60_000;
+
+/** Short, readable fingerprint of a profile key (shown when approving a join). */
+export function keyFingerprint(publicKey: string): string {
+  const hex = crypto.createHash('sha256').update(publicKey).digest('hex').slice(0, 16).toUpperCase();
+  return hex.match(/.{4}/g)!.join('-');
+}
+
+function isValidProfile(p: unknown): p is UserProfile {
+  if (!p || typeof p !== 'object') return false;
+  const o = p as Record<string, unknown>;
+  const str = (v: unknown, max: number) => typeof v === 'string' && v.length > 0 && v.length <= max;
+  return (
+    str(o.id, 128) &&
+    str(o.displayName, 120) &&
+    typeof o.handle === 'string' &&
+    (o.handle as string).length <= 120 &&
+    str(o.avatarColor, 32) &&
+    typeof o.initials === 'string' &&
+    (o.initials as string).length <= 8 &&
+    str(o.publicKey, 200)
+  );
 }
 
 interface HostCallbacks {
@@ -119,13 +170,6 @@ function textDiff(
   return { at: start, remove: endB - start, insert: after.slice(start, endA) };
 }
 
-/** Constant-time comparison so the invite token can't be recovered via response timing. */
-function tokensEqual(a: unknown, b: string): boolean {
-  if (typeof a !== 'string') return false;
-  const ba = crypto.createHash('sha256').update(a).digest();
-  const bb = crypto.createHash('sha256').update(b).digest();
-  return crypto.timingSafeEqual(ba, bb);
-}
 
 export class SyncHostService {
   private vaultService: VaultService;
@@ -165,6 +209,17 @@ export class SyncHostService {
   private heldDeletes = new Map<string, string>();
   private pendingStore: SyncPendingStore;
   private lastPendingToastAt = 0;
+
+  // Session controls (0.12)
+  private requireApproval = true;
+  private inviteExpiresAt: number | null = null;
+  private pendingJoins = new Map<string, PendingJoin>();
+  /** profile id -> public key first seen this session (no one else can take that id). */
+  private knownKeys = new Map<string, string>();
+  /** Keys the Master let in this session, with their access (reconnects skip the prompt). */
+  private approvedKeys = new Map<string, SyncAccess>();
+  /** Keys the Master removed and blocked for the rest of this session. */
+  private blockedKeys = new Set<string>();
 
   private tunnelStatus: SyncSessionState['tunnelStatus'] = 'off';
   private tunnelUrl: string | null = null;
@@ -279,9 +334,11 @@ export class SyncHostService {
       for (const peer of this.peers.values()) {
         peerList.push({
           profile: peer.profile,
-          role: 'editor',
+          role: peer.access === 'view' ? 'viewer' : 'editor',
           connectedAt: peer.connectedAt,
           activeNotePath: peer.activeNotePath,
+          peerId: peer.id,
+          fingerprint: peer.fingerprint,
         });
       }
     }
@@ -309,6 +366,19 @@ export class SyncHostService {
         isMaster && ownership && this.pendingStore.getVaultId() === ownership.vaultId
           ? this.pendingStore.list()
           : undefined,
+      joinRequests: this.isHosting()
+        ? Array.from(this.pendingJoins.values()).map(
+            (j): SyncJoinRequest => ({
+              requestId: j.requestId,
+              profile: j.peer.profile,
+              fingerprint: j.peer.fingerprint,
+              at: j.at,
+              appVersion: j.peer.appVersion,
+            })
+          )
+        : undefined,
+      requireApproval: this.requireApproval,
+      inviteExpiresAt: this.inviteExpiresAt,
       needsOwnershipClaim,
       vaultOwnerName: ownership?.ownerDisplayName ?? config?.syncedOrigin?.ownerName ?? null,
       errorMessage: null,
@@ -321,7 +391,14 @@ export class SyncHostService {
 
   async start(
     masterProfile: UserProfile,
-    options?: { enableTunnel?: boolean; port?: number }
+    options?: {
+      enableTunnel?: boolean;
+      port?: number;
+      /** Ask the Master before anyone joins (default on). */
+      requireApproval?: boolean;
+      /** Invite link lifetime in minutes; 0 or absent = until the session stops. */
+      inviteMinutes?: number;
+    }
   ): Promise<SyncSessionState> {
     if (this.isHosting()) {
       return this.getState(masterProfile);
@@ -344,6 +421,11 @@ export class SyncHostService {
     await this.pendingStore.load(config.ownership.vaultId);
     this.rebuildSessionFromStore();
 
+    this.requireApproval = options?.requireApproval ?? true;
+    this.inviteExpiresAt = options?.inviteMinutes ? Date.now() + options.inviteMinutes * 60_000 : null;
+    this.knownKeys.clear();
+    this.approvedKeys.clear();
+    this.blockedKeys.clear();
     const secrets = generateSessionSecrets();
     this.sessionId = secrets.sessionId;
     this.sessionToken = secrets.sessionToken;
@@ -495,6 +577,19 @@ export class SyncHostService {
         // ignore
       }
     }
+    for (const join of this.pendingJoins.values()) {
+      clearTimeout(join.timer);
+      try {
+        join.peer.ws.close(1000, 'Host stopped sync session');
+      } catch {
+        // ignore
+      }
+    }
+    this.pendingJoins.clear();
+    this.knownKeys.clear();
+    this.approvedKeys.clear();
+    this.blockedKeys.clear();
+    this.inviteExpiresAt = null;
     this.peers.clear();
     this.locksByNote.clear();
     this.yDocs.clear();
@@ -527,27 +622,42 @@ export class SyncHostService {
     }
   }
 
-  private sendEncrypted(ws: WebSocket, msg: SyncWireMessage): void {
-    if (ws.readyState !== WebSocket.OPEN || !this.secretKeyBase64) return;
-    const frame: EncryptedSyncEnvelope = {
-      kind: 'enc',
-      payload: encryptEnvelope(msg, this.secretKeyBase64),
-    };
-    ws.send(JSON.stringify(frame));
+  private sendEncrypted(peer: ConnectedPeer, msg: SyncWireMessage): void {
+    if (peer.ws.readyState !== WebSocket.OPEN) return;
+    const frame: EncryptedSyncEnvelope = peer.channel.seal(msg);
+    peer.ws.send(JSON.stringify(frame));
   }
 
   private broadcast(msg: SyncWireMessage, excludePeerId?: string): void {
     for (const [peerId, peer] of this.peers.entries()) {
       if (excludePeerId && peerId === excludePeerId) continue;
-      this.sendEncrypted(peer.ws, msg);
+      this.sendEncrypted(peer, msg);
     }
   }
 
   private handleConnection(ws: WebSocket): void {
-    let authedPeer: ConnectedPeer | null = null;
+    // Handshake state for this socket (protocol v2; see syncMessages.ts).
+    let stage: 'hello' | 'auth' | 'pending' | 'ready' | 'closed' = 'hello';
+    let clientNonce = '';
+    let serverNonce = '';
+    let handshakeKey = '';
+    let helloProfile: UserProfile | null = null;
+    let helloVersion = '';
+    let peer: ConnectedPeer | null = null;
+
+    const refuse = (frame: PlainHelloErrorFrame, code: number, reason: string) => {
+      stage = 'closed';
+      try {
+        ws.send(JSON.stringify(frame));
+        ws.close(code, reason);
+      } catch {
+        // ignore
+      }
+    };
 
     const authTimeout = setTimeout(() => {
-      if (!authedPeer) {
+      if (stage === 'hello' || stage === 'auth') {
+        stage = 'closed';
         try {
           ws.close(4001, 'Handshake timeout');
         } catch {
@@ -557,110 +667,213 @@ export class SyncHostService {
     }, 10_000);
 
     ws.on('message', async (raw) => {
+      if (stage === 'closed') return;
       try {
         const text = typeof raw === 'string' ? raw : raw.toString('utf-8');
-        const parsed = JSON.parse(text) as PlainHelloFrame | EncryptedSyncEnvelope;
+        if ((stage === 'hello' || stage === 'auth') && text.length > 64 * 1024) {
+          refuse({ kind: 'auth-error', message: 'Handshake too large.' }, 4002, 'Bad handshake');
+          return;
+        }
+        const parsed = JSON.parse(text) as
+          | PlainHelloFrame
+          | PlainAuthFrame
+          | EncryptedSyncEnvelope
+          | { kind?: unknown };
 
-        if (!authedPeer) {
-          if (parsed.kind !== 'hello') {
-            ws.close(4002, 'Expected hello');
+        if (stage === 'hello') {
+          const hello = parsed as PlainHelloFrame;
+          if (hello.kind !== 'hello') {
+            refuse({ kind: 'auth-error', message: 'Expected hello.' }, 4002, 'Expected hello');
             return;
           }
-          clearTimeout(authTimeout);
           if (
-            compareSemver(parsed.appVersion || '0.0.0', MIN_SYNC_APP_VERSION) < 0 ||
-            parsed.protocolVersion !== SYNC_PROTOCOL_VERSION
+            compareSemver(String(hello.appVersion || '0.0.0'), MIN_SYNC_APP_VERSION) < 0 ||
+            hello.protocolVersion !== SYNC_PROTOCOL_VERSION
           ) {
-            const errFrame: PlainHelloErrorFrame = {
-              kind: 'upgrade-required',
-              minAppVersion: MIN_SYNC_APP_VERSION,
-              message: `Your Osmium version (${parsed.appVersion}) is older than required (${MIN_SYNC_APP_VERSION}). Please update Osmium to collaborate.`,
-            };
-            ws.send(JSON.stringify(errFrame));
-            ws.close(4003, 'Upgrade required');
+            refuse(
+              {
+                kind: 'upgrade-required',
+                minAppVersion: MIN_SYNC_APP_VERSION,
+                message: `Your Osmium version (${String(hello.appVersion)}) is older than required (${MIN_SYNC_APP_VERSION}). Please update Osmium to collaborate.`,
+              },
+              4003,
+              'Upgrade required'
+            );
             return;
           }
-          if (!this.sessionToken || !tokensEqual(parsed.token, this.sessionToken)) {
-            const errFrame: PlainHelloErrorFrame = {
-              kind: 'auth-error',
-              message: 'Invalid or expired sync invite token.',
-            };
-            ws.send(JSON.stringify(errFrame));
-            ws.close(4004, 'Unauthorized');
+          if (!this.secretKeyBase64) {
+            refuse({ kind: 'auth-error', message: 'This session has ended.' }, 4004, 'No session');
             return;
           }
+          if (this.inviteExpiresAt && Date.now() > this.inviteExpiresAt) {
+            refuse(
+              { kind: 'auth-error', message: 'This invite link has expired. Ask the Vault Master for a new one.' },
+              4004,
+              'Invite expired'
+            );
+            return;
+          }
+          if (!isValidProfile(hello.profile) || typeof hello.clientNonce !== 'string' || hello.clientNonce.length !== 43) {
+            refuse({ kind: 'auth-error', message: 'Malformed hello.' }, 4002, 'Bad hello');
+            return;
+          }
+          helloProfile = hello.profile;
+          helloVersion = String(hello.appVersion);
+          clientNonce = hello.clientNonce;
+          serverNonce = randomNonce();
+          // Pin the key for this handshake, so rotating the invite mid-handshake can't mix keys.
+          handshakeKey = this.secretKeyBase64;
+          const challenge: PlainChallengeFrame = {
+            kind: 'challenge',
+            serverNonce,
+            hostProof: hostProof(handshakeKey, clientNonce, serverNonce),
+          };
+          ws.send(JSON.stringify(challenge));
+          stage = 'auth';
+          return;
+        }
 
-          const peerId = `${parsed.profile.id}-${crypto.randomBytes(3).toString('hex')}`;
-          authedPeer = {
-            id: peerId,
+        if (stage === 'auth') {
+          clearTimeout(authTimeout);
+          const auth = parsed as PlainAuthFrame;
+          const profile = helloProfile!;
+          if (auth.kind !== 'auth' || !verifyClientProof(handshakeKey, clientNonce, serverNonce, profile, auth.clientProof)) {
+            refuse({ kind: 'auth-error', message: 'Invalid or expired sync invite.' }, 4004, 'Unauthorized');
+            return;
+          }
+          if (!verifyIdentity(clientNonce, serverNonce, profile, auth.signature)) {
+            refuse({ kind: 'auth-error', message: 'Your Osmium profile could not be verified.' }, 4005, 'Bad identity');
+            return;
+          }
+          // Identity binding: the Master's identity can't be borrowed, and a profile id belongs
+          // to the first key that used it in this session.
+          if (this.masterProfile && (profile.id === this.masterProfile.id || profile.publicKey === this.masterProfile.publicKey)) {
+            refuse({ kind: 'auth-error', message: 'This profile belongs to the Vault Master.' }, 4005, 'Bad identity');
+            return;
+          }
+          const known = this.knownKeys.get(profile.id);
+          if (known && known !== profile.publicKey) {
+            refuse({ kind: 'auth-error', message: 'Another collaborator already uses this profile in this session.' }, 4005, 'Bad identity');
+            return;
+          }
+          if (this.blockedKeys.has(profile.publicKey)) {
+            refuse({ kind: 'auth-error', message: 'The Vault Master removed you from this session.' }, 4007, 'Blocked');
+            return;
+          }
+          this.knownKeys.set(profile.id, profile.publicKey);
+
+          peer = {
+            id: `${profile.id}-${crypto.randomBytes(3).toString('hex')}`,
             ws,
-            profile: parsed.profile,
+            profile,
             connectedAt: Date.now(),
             activeNotePath: null,
+            channel: new SecureChannel(connectionKey(handshakeKey, clientNonce, serverNonce), 'h2c', 'c2h'),
+            access: 'edit',
+            fingerprint: keyFingerprint(profile.publicKey),
+            appVersion: helloVersion,
+            bucketTokens: RATE_BURST,
+            bucketAt: Date.now(),
           };
-          this.peers.set(peerId, authedPeer);
 
-          const config = this.vaultService.getConfig();
-          const syncPrefs = config?.syncPrefs ?? DEFAULT_SYNC_PREFERENCES;
-          const manifest = await this.sessionManifest(syncPrefs);
-          const sharedTheme = syncPrefs.syncPreferences
-            ? await this.callbacks.getThemeSettings?.()
-            : undefined;
-
-          this.sendEncrypted(ws, {
-            type: 'welcome',
-            sessionId: this.sessionId!,
-            vaultId: this.ownership!.vaultId,
-            vaultName: config?.name ?? 'Shared Vault',
-            ownership: this.ownership!,
-            syncPrefs,
-            sharedGraph: syncPrefs.syncPreferences ? config?.graph : undefined,
-            sharedTheme,
-            peers: this.getState(this.masterProfile).peers,
-            locksByNote: this.buildLocksRecord(),
-            manifest,
-          });
-
-          this.broadcast(
-            { type: 'peers-update', peers: this.getState(this.masterProfile).peers },
-            peerId
-          );
-          this.callbacks.syncLog?.log('HELLO_AUTH', {
-            role: 'editor',
-            actorId: parsed.profile.id,
-            actorName: parsed.profile.displayName,
-            detail: `Peer connected (client v${parsed.appVersion})`,
-          });
-          this.emitState();
-          this.callbacks.onToast?.(`${parsed.profile.displayName} joined sync session`);
+          const remembered = this.approvedKeys.get(profile.publicKey);
+          if (this.requireApproval && !remembered) {
+            stage = 'pending';
+            const requestId = crypto.randomBytes(9).toString('base64url');
+            const waiting = peer;
+            this.pendingJoins.set(requestId, {
+              requestId,
+              peer: waiting,
+              at: Date.now(),
+              timer: setTimeout(() => this.denyJoin(requestId, 'The Vault Master did not answer in time.'), JOIN_WAIT_MS),
+            });
+            this.sendEncrypted(waiting, {
+              type: 'join-pending',
+              message: 'Waiting for the Vault Master to let you in…',
+            });
+            this.callbacks.syncLog?.log('HELLO_AUTH', {
+              role: 'editor',
+              actorId: profile.id,
+              actorName: profile.displayName,
+              detail: `Waiting for approval (key ${waiting.fingerprint}, client v${helloVersion})`,
+            });
+            this.callbacks.onToast?.(`${profile.displayName} wants to join — approve or deny in Sync Session`);
+            this.emitState();
+            return;
+          }
+          peer.access = remembered ?? 'edit';
+          stage = 'ready';
+          await this.admit(peer);
           return;
         }
 
-        if (parsed.kind !== 'enc' || !this.secretKeyBase64) return;
-        const msg = decryptEnvelope<SyncWireMessage>(parsed.payload, this.secretKeyBase64);
-        if (!msg || typeof msg !== 'object' || typeof (msg as { type?: unknown }).type !== 'string')
+        if (!peer) return;
+        if (stage === 'pending' && this.peers.get(peer.id) === peer) stage = 'ready'; // approved
+
+        // Flood protection: a burst allowance that refills steadily; running dry ends the connection.
+        const now = Date.now();
+        peer.bucketTokens = Math.min(RATE_BURST, peer.bucketTokens + ((now - peer.bucketAt) / 1000) * RATE_PER_SECOND);
+        peer.bucketAt = now;
+        if (peer.bucketTokens < 1) {
+          stage = 'closed';
+          this.callbacks.syncLog?.log('WS_CLOSE', {
+            role: 'editor',
+            actorId: peer.profile.id,
+            actorName: peer.profile.displayName,
+            detail: 'Disconnected: too many messages',
+          });
+          ws.close(4008, 'Too many messages');
           return;
-        if (
-          text.length > SYNC_MAX_MESSAGE_BYTES &&
-          !(msg.type === 'file-op' && msg.op === 'writeFile')
-        ) {
+        }
+        peer.bucketTokens -= 1;
+
+        const frame = parsed as EncryptedSyncEnvelope;
+        if (frame.kind !== 'enc') return;
+        let msg: SyncWireMessage;
+        try {
+          msg = peer.channel.open<SyncWireMessage>(frame);
+        } catch {
+          // A replayed, reordered or forged frame: the stream can't be trusted any more.
+          stage = 'closed';
+          ws.close(4006, 'Bad frame');
+          return;
+        }
+        // Before admission frames are checked (so numbering stays in step) but never acted on.
+        if (stage === 'pending') return;
+        if (!msg || typeof msg !== 'object' || typeof (msg as { type?: unknown }).type !== 'string') return;
+        if (text.length > SYNC_MAX_MESSAGE_BYTES && !(msg.type === 'file-op' && msg.op === 'writeFile')) {
           throw new Error('Message too large.');
         }
-        await this.handlePeerMessage(authedPeer, msg);
+        await this.handlePeerMessage(peer, msg);
       } catch (err) {
-        if (authedPeer) {
-          this.sendEncrypted(ws, {
+        if (peer && stage === 'ready') {
+          this.sendEncrypted(peer, {
             type: 'error',
             message: err instanceof Error ? err.message : 'Sync message error',
           });
+        } else if (stage === 'hello' || stage === 'auth') {
+          refuse({ kind: 'auth-error', message: 'Malformed handshake.' }, 4002, 'Bad handshake');
         }
       }
     });
 
     ws.on('close', () => {
       clearTimeout(authTimeout);
-      if (!authedPeer) return;
-      const closedPeer = authedPeer;
+      const wasStage = stage;
+      stage = 'closed';
+      if (!peer) return;
+      if (wasStage === 'pending') {
+        for (const [id, join] of this.pendingJoins) {
+          if (join.peer === peer) {
+            clearTimeout(join.timer);
+            this.pendingJoins.delete(id);
+          }
+        }
+        this.emitState();
+        return;
+      }
+      const closedPeer = peer;
+      if (!this.peers.has(closedPeer.id)) return;
       this.peers.delete(closedPeer.id);
 
       // Session-scoped locks held by disconnected peer auto-release
@@ -682,6 +895,152 @@ export class SyncHostService {
       this.emitState();
       this.callbacks.onToast?.(`${closedPeer.profile.displayName} left sync session`);
     });
+  }
+
+  /** Let an authenticated collaborator into the session. */
+  private async admit(peer: ConnectedPeer): Promise<void> {
+    this.peers.set(peer.id, peer);
+    this.approvedKeys.set(peer.profile.publicKey, peer.access);
+    const config = this.vaultService.getConfig();
+    const syncPrefs = config?.syncPrefs ?? DEFAULT_SYNC_PREFERENCES;
+    const manifest = await this.sessionManifest(syncPrefs);
+    const sharedTheme = syncPrefs.syncPreferences ? await this.callbacks.getThemeSettings?.() : undefined;
+    this.sendEncrypted(peer, {
+      type: 'welcome',
+      sessionId: this.sessionId!,
+      vaultId: this.ownership!.vaultId,
+      vaultName: config?.name ?? 'Shared Vault',
+      ownership: this.ownership!,
+      syncPrefs,
+      sharedGraph: syncPrefs.syncPreferences ? config?.graph : undefined,
+      sharedTheme,
+      peers: this.getState(this.masterProfile).peers,
+      locksByNote: this.buildLocksRecord(),
+      manifest,
+      access: peer.access,
+    });
+    this.broadcast({ type: 'peers-update', peers: this.getState(this.masterProfile).peers }, peer.id);
+    this.callbacks.syncLog?.log('HELLO_AUTH', {
+      role: peer.access === 'view' ? 'viewer' : 'editor',
+      actorId: peer.profile.id,
+      actorName: peer.profile.displayName,
+      detail: `Peer joined (${peer.access === 'view' ? 'view only' : 'can edit'}, key ${peer.fingerprint}, client v${peer.appVersion})`,
+    });
+    this.emitState();
+    this.callbacks.onToast?.(`${peer.profile.displayName} joined sync session`);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Session controls (Vault Master)
+  // ---------------------------------------------------------------------------------------------
+
+  async approveJoin(requestId: string, access: SyncAccess): Promise<void> {
+    const join = this.pendingJoins.get(requestId);
+    if (!join) throw new Error('That join request is no longer waiting.');
+    clearTimeout(join.timer);
+    this.pendingJoins.delete(requestId);
+    if (join.peer.ws.readyState !== WebSocket.OPEN) {
+      this.emitState();
+      return;
+    }
+    join.peer.access = access === 'view' ? 'view' : 'edit';
+    await this.admit(join.peer);
+  }
+
+  denyJoin(requestId: string, message = 'The Vault Master declined your request to join.'): void {
+    const join = this.pendingJoins.get(requestId);
+    if (!join) return;
+    clearTimeout(join.timer);
+    this.pendingJoins.delete(requestId);
+    this.sendEncrypted(join.peer, { type: 'join-denied', message });
+    try {
+      join.peer.ws.close(4009, 'Join denied');
+    } catch {
+      // ignore
+    }
+    this.callbacks.syncLog?.log('WS_CLOSE', {
+      role: 'editor',
+      actorId: join.peer.profile.id,
+      actorName: join.peer.profile.displayName,
+      detail: `Join denied: ${message}`,
+    });
+    this.emitState();
+  }
+
+  /** Remove a collaborator; with `block`, their profile key can't rejoin this session. */
+  kickPeer(peerId: string, block = false): void {
+    const peer = this.peers.get(peerId);
+    if (!peer) throw new Error('That collaborator is no longer connected.');
+    this.approvedKeys.delete(peer.profile.publicKey);
+    if (block) this.blockedKeys.add(peer.profile.publicKey);
+    this.sendEncrypted(peer, {
+      type: 'kicked',
+      message: block
+        ? 'The Vault Master removed you from this session.'
+        : 'The Vault Master removed you from this session. You can ask to join again.',
+    });
+    this.callbacks.syncLog?.log('WS_CLOSE', {
+      role: 'master',
+      actorName: this.masterProfile?.displayName,
+      detail: `Removed ${peer.profile.displayName}${block ? ' and blocked their key' : ''}`,
+    });
+    try {
+      peer.ws.close(4010, 'Removed by host');
+    } catch {
+      // ignore
+    }
+  }
+
+  setPeerAccess(peerId: string, access: SyncAccess): void {
+    const peer = this.peers.get(peerId);
+    if (!peer) throw new Error('That collaborator is no longer connected.');
+    peer.access = access === 'view' ? 'view' : 'edit';
+    this.approvedKeys.set(peer.profile.publicKey, peer.access);
+    if (peer.access === 'view') {
+      // Their locks no longer make sense once they can't edit.
+      for (const [notePath, locks] of this.locksByNote.entries()) {
+        const remaining = locks.filter((l) => l.ownerProfileId !== peer.profile.id);
+        if (remaining.length !== locks.length) {
+          this.locksByNote.set(notePath, remaining);
+          this.broadcast({ type: 'locks-update', notePath, locks: remaining });
+        }
+      }
+    }
+    this.sendEncrypted(peer, { type: 'access-update', access: peer.access });
+    this.broadcast({ type: 'peers-update', peers: this.getState(this.masterProfile).peers });
+    this.emitState();
+  }
+
+  setRequireApproval(on: boolean): void {
+    this.requireApproval = on;
+    this.emitState();
+  }
+
+  /**
+   * Replace the invite link. People already in the session stay connected (their connection has
+   * its own key); the old link stops working for new joins.
+   */
+  rotateInvite(inviteMinutes?: number): SyncSessionState {
+    if (!this.isHosting()) throw new Error('Sync session is not active.');
+    const secrets = generateSessionSecrets();
+    this.sessionToken = secrets.sessionToken;
+    this.secretKeyBase64 = secrets.secretKeyBase64;
+    if (inviteMinutes !== undefined) {
+      this.inviteExpiresAt = inviteMinutes > 0 ? Date.now() + inviteMinutes * 60_000 : null;
+    }
+    this.callbacks.syncLog?.log('TUNNEL_UP', {
+      role: 'master',
+      actorName: this.masterProfile?.displayName,
+      detail: 'Invite link replaced',
+    });
+    this.emitState();
+    return this.getState(this.masterProfile);
+  }
+
+  setInviteExpiry(inviteMinutes: number): SyncSessionState {
+    this.inviteExpiresAt = inviteMinutes > 0 ? Date.now() + inviteMinutes * 60_000 : null;
+    this.emitState();
+    return this.getState(this.masterProfile);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1176,13 +1535,13 @@ export class SyncHostService {
     fallback: string
   ): void {
     if (!requestId) {
-      this.sendEncrypted(peer.ws, {
+      this.sendEncrypted(peer, {
         type: 'error',
         message: err instanceof Error ? err.message : fallback,
       });
       return;
     }
-    this.sendEncrypted(peer.ws, {
+    this.sendEncrypted(peer, {
       type: 'rpc-result',
       requestId,
       ok: false,
@@ -1202,9 +1561,30 @@ export class SyncHostService {
   private async handlePeerMessage(peer: ConnectedPeer, msg: SyncWireMessage): Promise<void> {
     const syncPrefs = this.prefs();
 
+    if (peer.access === 'view' && WRITE_MESSAGES.has(msg.type)) {
+      const requestId = (msg as { requestId?: string }).requestId;
+      if (msg.type === 'y-update') {
+        // Undo their local change by resending the host's version of the note.
+        const clean = shareableSyncPath(msg.notePath, syncPrefs.excludePatterns);
+        if (clean && (await this.sessionEntryKind(clean)) === 'file') {
+          const doc = await this.ensureYDoc(clean);
+          this.sendEncrypted(peer, {
+            type: 'y-state',
+            notePath: clean,
+            updateBase64: Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64'),
+            text: doc.getText('content').toString(),
+            rev: this.noteRevs.get(clean) ?? 0,
+            locks: this.resolveLocksForNote(clean, doc),
+          });
+        }
+      }
+      this.rpcError(peer, requestId, new Error('You can view this session but not edit it.'), 'View only');
+      return;
+    }
+
     if (msg.type === 'manifest-req') {
       const manifest = await this.sessionManifest(syncPrefs);
-      this.sendEncrypted(peer.ws, {
+      this.sendEncrypted(peer, {
         type: 'rpc-result',
         requestId: msg.requestId,
         ok: true,
@@ -1225,7 +1605,7 @@ export class SyncHostService {
           : clean.endsWith('.canvas')
             ? 'canvas'
             : 'attachment';
-        this.sendEncrypted(peer.ws, {
+        this.sendEncrypted(peer, {
           type: 'asset-data',
           requestId: msg.requestId,
           path: clean,
@@ -1233,7 +1613,7 @@ export class SyncHostService {
           contentBase64: buf.toString('base64'),
         });
       }
-      this.sendEncrypted(peer.ws, { type: 'asset-done', requestId: msg.requestId });
+      this.sendEncrypted(peer, { type: 'asset-done', requestId: msg.requestId });
       return;
     }
 
@@ -1259,7 +1639,7 @@ export class SyncHostService {
         rev,
         afterLen: text.length,
       });
-      this.sendEncrypted(peer.ws, {
+      this.sendEncrypted(peer, {
         type: 'y-state',
         requestId: msg.requestId,
         notePath: norm,
@@ -1286,7 +1666,7 @@ export class SyncHostService {
       );
       // An empty Yjs update is two zero bytes: nothing to send.
       if (missing.length > 2) {
-        this.sendEncrypted(peer.ws, {
+        this.sendEncrypted(peer, {
           type: 'y-update',
           notePath: norm,
           updateBase64: Buffer.from(missing).toString('base64'),
@@ -1325,11 +1705,11 @@ export class SyncHostService {
           notePath: norm,
           detail: `Blocked edit inside lock owned by ${check.blockingLock.ownerName}`,
         });
-        this.sendEncrypted(peer.ws, {
+        this.sendEncrypted(peer, {
           type: 'error',
           message: `Cannot edit text locked by ${check.blockingLock.ownerName}`,
         });
-        this.sendEncrypted(peer.ws, {
+        this.sendEncrypted(peer, {
           type: 'y-state',
           notePath: norm,
           updateBase64: canonical,
@@ -1427,7 +1807,7 @@ export class SyncHostService {
       try {
         const notePath = await this.gateLiveNote(msg.notePath);
         const lock = await this.lockSelection(notePath, msg.from, msg.to, peer.profile);
-        this.sendEncrypted(peer.ws, {
+        this.sendEncrypted(peer, {
           type: 'rpc-result',
           requestId: msg.requestId,
           ok: true,
@@ -1443,7 +1823,7 @@ export class SyncHostService {
       try {
         const notePath = this.gate(msg.notePath);
         await this.unlockSelection(notePath, msg.lockId, peer.profile);
-        this.sendEncrypted(peer.ws, {
+        this.sendEncrypted(peer, {
           type: 'rpc-result',
           requestId: msg.requestId,
           ok: true,
@@ -1465,7 +1845,7 @@ export class SyncHostService {
         const real = this.toReal(sessionPath);
         if (msg.type === 'history-list') {
           const list = real ? await this.historyForReal(real, sessionPath) : [];
-          this.sendEncrypted(peer.ws, {
+          this.sendEncrypted(peer, {
             type: 'rpc-result',
             requestId: msg.requestId,
             ok: true,
@@ -1475,7 +1855,7 @@ export class SyncHostService {
           throw new Error('This note has no history until the Vault Master approves it.');
         } else if (msg.type === 'history-diff') {
           const detail = await this.revisionDiffForReal(real, sessionPath, msg.revisionId);
-          this.sendEncrypted(peer.ws, {
+          this.sendEncrypted(peer, {
             type: 'rpc-result',
             requestId: msg.requestId,
             ok: true,
@@ -1488,7 +1868,7 @@ export class SyncHostService {
             msg.revisionId,
             peer.profile
           );
-          this.sendEncrypted(peer.ws, {
+          this.sendEncrypted(peer, {
             type: 'rpc-result',
             requestId: msg.requestId,
             ok: true,
@@ -1505,7 +1885,7 @@ export class SyncHostService {
       try {
         await this.applyPeerFileOp(peer, msg);
         if (msg.requestId) {
-          this.sendEncrypted(peer.ws, {
+          this.sendEncrypted(peer, {
             type: 'rpc-result',
             requestId: msg.requestId,
             ok: true,

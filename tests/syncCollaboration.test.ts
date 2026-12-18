@@ -68,7 +68,7 @@ describe('Real-Time Sync Collaboration, Locks, History & Divergence', () => {
     // 1. Only Master can start sync session
     await expect(host.start(peerACreds.profile)).rejects.toThrow(/Only the Vault Master/i);
 
-    const hostState = await host.start(masterCreds.profile, { port: 0 });
+    const hostState = await host.start(masterCreds.profile, { port: 0, requireApproval: false });
     expect(hostState.mode).toBe('hosting');
     expect(hostState.lanShareUrl).toBeTruthy();
 
@@ -90,7 +90,8 @@ describe('Real-Time Sync Collaboration, Locks, History & Divergence', () => {
       onStateChanged: () => {},
       onDocUpdateForRenderer: () => {},
       onAwarenessForRenderer: () => {},
-      getRunningVersion: () => '0.11.0',
+      getRunningVersion: () => '0.11.1',
+      getProfilePrivateKey: () => peerACreds.privateKey,
     });
     cleanups.push(() => oldClient.disconnect());
 
@@ -111,7 +112,8 @@ describe('Real-Time Sync Collaboration, Locks, History & Divergence', () => {
       onVaultOpenedFromSync: async (p) => {
         await peerVault.openVault(p);
       },
-      getRunningVersion: () => '0.11.1',
+      getRunningVersion: () => '0.12.0',
+      getProfilePrivateKey: () => peerACreds.privateKey,
     });
     cleanups.push(() => peerClient.disconnect());
 
@@ -290,7 +292,7 @@ describe('Real-Time Sync Collaboration, Locks, History & Divergence', () => {
     });
     cleanups.push(() => host.stop());
 
-    const hostState = await host.start(masterCreds.profile, { port: 0 });
+    const hostState = await host.start(masterCreds.profile, { port: 0, requireApproval: false });
     expect(hostToasts.some((t) => /Sync Session Started/i.test(t))).toBe(true);
 
     const parsed = new URL(hostState.lanShareUrl!);
@@ -315,7 +317,8 @@ describe('Real-Time Sync Collaboration, Locks, History & Divergence', () => {
         await peerVault.openVault(p);
       },
       onToast: (m) => peerToasts.push(m),
-      getRunningVersion: () => '0.11.2',
+      getRunningVersion: () => '0.12.1',
+      getProfilePrivateKey: () => peerCreds.privateKey,
     });
     cleanups.push(() => client.disconnect());
 

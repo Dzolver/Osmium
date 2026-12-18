@@ -84,6 +84,20 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
     syncState.syncPrefs.maxAttachmentSizeMb
   );
   const [busy, setBusy] = useState(false);
+  const [inviteChoice, setInviteChoice] = useState(0);
+
+  /** Run a session-control call, showing any error as a toast. */
+  const act = async (fn: () => Promise<unknown>, done?: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      if (done) onShowToast(done);
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const loadAuditLog = () => {
     void window.osmium
@@ -467,6 +481,86 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
 
                   {isHosting && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
+                      {/* People asking to join (0.12) */}
+                      {(syncState.joinRequests ?? []).map((req) => (
+                        <div
+                          key={req.requestId}
+                          className="sync-join-request"
+                          style={{
+                            padding: 10,
+                            borderRadius: 8,
+                            border: '1px solid color-mix(in srgb, var(--accent-amber) 45%, transparent)',
+                            background: 'color-mix(in srgb, var(--accent-amber) 10%, var(--bg-surface))',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 8,
+                          }}
+                        >
+                          <div style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>
+                            <strong>{req.profile.displayName}</strong>
+                            {req.profile.handle ? ` (${req.profile.handle})` : ''} wants to join.
+                          </div>
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            Key fingerprint <span style={{ fontFamily: 'monospace' }}>{req.fingerprint}</span> · Osmium {req.appVersion}. If you expected them, the fingerprint they see in their profile should match.
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button className="low-btn primary" disabled={busy} onClick={() => void act(() => window.osmium.approveSyncJoin(req.requestId, 'edit'))}>
+                              <Check size={13} /> Let in, can edit
+                            </button>
+                            <button className="low-btn" disabled={busy} onClick={() => void act(() => window.osmium.approveSyncJoin(req.requestId, 'view'))}>
+                              Let in, view only
+                            </button>
+                            <button className="low-btn" disabled={busy} onClick={() => void act(() => window.osmium.denySyncJoin(req.requestId))}>
+                              <X size={13} /> Deny
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+
+                      {/* Who may join, and for how long the link works (0.12) */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={syncState.requireApproval !== false}
+                            onChange={(e) => void act(() => window.osmium.setSyncRequireApproval(e.target.checked))}
+                          />
+                          Ask me before someone joins
+                        </label>
+                        <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          Link works
+                          <select
+                            className="low-input"
+                            style={{ fontSize: 11.5, padding: '2px 6px' }}
+                            value={inviteChoice}
+                            onChange={(e) => {
+                              const minutes = Number(e.target.value);
+                              setInviteChoice(minutes);
+                              void act(() => window.osmium.rotateSyncInvite(minutes), 'New invite link created');
+                            }}
+                          >
+                            <option value={0}>until you stop</option>
+                            <option value={60}>for 1 hour</option>
+                            <option value={1440}>for 24 hours</option>
+                            <option value={10080}>for 7 days</option>
+                          </select>
+                          <button
+                            className="low-btn"
+                            style={{ fontSize: 11, padding: '3px 8px' }}
+                            disabled={busy}
+                            title="Make a new link. People already here stay; the old link stops working."
+                            onClick={() => void act(() => window.osmium.rotateSyncInvite(inviteChoice), 'New invite link created')}
+                          >
+                            <RefreshCw size={12} /> New link
+                          </button>
+                        </span>
+                      </div>
+                      {syncState.inviteExpiresAt ? (
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: -4 }}>
+                          This link stops working at {new Date(syncState.inviteExpiresAt).toLocaleString()}.
+                        </div>
+                      ) : null}
+
                       {/* LAN Invite Link */}
                       {syncState.lanShareUrl && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -566,7 +660,9 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                       Connected to {syncState.vaultOwnerName}&rsquo;s Sync Session
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                      Live CRDT collaboration active. Changes sync automatically with Master.
+                      {syncState.myAccess === 'view'
+                        ? 'View only: you can read and follow along, but not edit.'
+                        : 'Live CRDT collaboration active. Changes sync automatically with Master.'}
                     </div>
                   </div>
                   <button
@@ -602,7 +698,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {syncState.peers.map((peer) => (
                       <div
-                        key={peer.profile.id}
+                        key={peer.peerId ?? peer.profile.id}
                         style={{
                           display: 'flex',
                           alignItems: 'center',
@@ -638,9 +734,42 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                             </div>
                           </div>
                         </div>
-                        <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>
-                          {peer.role === 'owner' ? 'Owner' : 'Can edit'}
-                        </span>
+                        {isHosting && peer.peerId ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <select
+                              className="low-input"
+                              style={{ fontSize: 11.5, padding: '2px 6px' }}
+                              value={peer.role === 'viewer' ? 'view' : 'edit'}
+                              title={peer.fingerprint ? `Key ${peer.fingerprint}` : undefined}
+                              onChange={(e) =>
+                                void act(() => window.osmium.setSyncPeerAccess(peer.peerId!, e.target.value === 'view' ? 'view' : 'edit'))
+                              }
+                            >
+                              <option value="edit">Can edit</option>
+                              <option value="view">View only</option>
+                            </select>
+                            <button
+                              className="low-btn"
+                              style={{ fontSize: 11, padding: '3px 8px' }}
+                              title="Remove them from this session. They can ask to join again."
+                              onClick={() => void act(() => window.osmium.kickSyncPeer(peer.peerId!, false), `${peer.profile.displayName} removed`)}
+                            >
+                              Remove
+                            </button>
+                            <button
+                              className="low-btn"
+                              style={{ fontSize: 11, padding: '3px 8px', color: 'var(--accent-rose)' }}
+                              title="Remove them and keep their profile key out until the session stops."
+                              onClick={() => void act(() => window.osmium.kickSyncPeer(peer.peerId!, true), `${peer.profile.displayName} removed and blocked`)}
+                            >
+                              Block
+                            </button>
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>
+                            {peer.role === 'owner' ? 'Owner' : peer.role === 'viewer' ? 'View only' : 'Can edit'}
+                          </span>
+                        )}
                       </div>
                     ))}
                   </div>

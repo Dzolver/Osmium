@@ -9,6 +9,7 @@ import type {
   PendingSyncJoin,
   SyncLogSnapshot,
   SyncPreferences,
+  SyncAccess,
   SyncSessionState,
   TextSelectionLock,
   ThemeSettings,
@@ -101,7 +102,21 @@ export interface OsmiumAPI {
   getSyncState: () => Promise<SyncSessionState>;
   claimVaultOwnership: () => Promise<VaultSnapshot>;
   forkVaultAsNewOwner: (targetFolderPath: string) => Promise<VaultSnapshot>;
-  startSyncSession: (options?: { enableTunnel?: boolean }) => Promise<SyncSessionState>;
+  startSyncSession: (options?: {
+    enableTunnel?: boolean;
+    /** Ask before anyone joins (default on). */
+    requireApproval?: boolean;
+    /** Invite link lifetime in minutes; 0 = until the session stops. */
+    inviteMinutes?: number;
+  }) => Promise<SyncSessionState>;
+  approveSyncJoin: (requestId: string, access: SyncAccess) => Promise<SyncSessionState>;
+  denySyncJoin: (requestId: string) => Promise<SyncSessionState>;
+  /** Remove a collaborator; `block` keeps their profile key out for the rest of the session. */
+  kickSyncPeer: (peerId: string, block: boolean) => Promise<SyncSessionState>;
+  setSyncPeerAccess: (peerId: string, access: SyncAccess) => Promise<SyncSessionState>;
+  setSyncRequireApproval: (on: boolean) => Promise<SyncSessionState>;
+  /** Replace the invite link (people already in stay); optionally set its lifetime. */
+  rotateSyncInvite: (inviteMinutes?: number) => Promise<SyncSessionState>;
   stopSyncSession: () => Promise<SyncSessionState>;
   /** Vault Master: look at a held collaborator change (text for notes, base64 for files). */
   previewSyncPendingChange: (id: string) => Promise<{ text?: string; dataBase64?: string; bytes?: number }>;

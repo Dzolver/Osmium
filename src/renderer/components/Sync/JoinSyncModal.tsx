@@ -19,6 +19,8 @@ interface JoinSyncModalProps {
   onClose: () => void;
   onConnected: (snapshot: VaultSnapshot) => Promise<void>;
   onShowToast: (msg: string) => void;
+  /** True while the Vault Master is deciding whether to let us in. */
+  waitingForApproval?: boolean;
 }
 
 export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
@@ -30,6 +32,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
   onClose,
   onConnected,
   onShowToast,
+  waitingForApproval = false,
 }) => {
   const [linkInput, setLinkInput] = useState(initialLink ?? '');
   const [pending, setPending] = useState<PendingSyncJoin | null>(initialPendingJoin ?? null);
@@ -162,9 +165,15 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
                 disabled={loading || !linkInput.trim()}
                 onClick={() => void handleInspect()}
               >
-                {loading ? 'Connecting...' : 'Connect'}
+                {loading ? (waitingForApproval ? 'Waiting…' : 'Connecting...') : 'Connect'}
               </button>
             </div>
+            {loading && waitingForApproval && (
+              <div className="join-waiting" style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 8 }}>
+                Waiting for the Vault Master to let you in. Your key fingerprint is shown in your profile, if they ask
+                to check it.
+              </div>
+            )}
           </div>
         )}
 

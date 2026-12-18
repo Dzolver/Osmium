@@ -1,6 +1,7 @@
-/** Collaborators older than this are refused. 0.11.1 fixes a copy-blanking bug and adds the session vault. */
-export const MIN_SYNC_APP_VERSION = '0.11.1';
-export const SYNC_PROTOCOL_VERSION = 1;
+/** Collaborators older than this are refused. 0.12 brings protocol v2 (signed identity, no token on the wire). */
+export const MIN_SYNC_APP_VERSION = '0.12.0';
+/** v2 (0.12): challenge-response handshake, per-connection keys, numbered frames. */
+export const SYNC_PROTOCOL_VERSION = 2;
 
 export interface ParsedSyncInvite {
   wsUrl: string;

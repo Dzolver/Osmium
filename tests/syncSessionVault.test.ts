@@ -13,14 +13,13 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   createSignedOwnership,
-  decryptEnvelope,
-  encryptEnvelope,
   generateProfileCredentials,
 } from '../src/main/services/syncCrypto';
 import { SyncClientService } from '../src/main/services/syncClientService';
 import { SyncHostService } from '../src/main/services/syncHostService';
 import { VaultService } from '../src/main/services/vaultService';
-import { buildSyncShareUrl, SYNC_PROTOCOL_VERSION } from '../src/shared/sync/syncProtocol';
+import { buildSyncShareUrl } from '../src/shared/sync/syncProtocol';
+import { fakeHostHandshake, rawGuest as wireGuest } from './helpers/sssWire';
 import { cleanSyncPath, shareableSyncPath } from '../src/shared/sync/syncPaths';
 
 const cleanups: Array<() => Promise<unknown>> = [];
@@ -77,7 +76,7 @@ async function startHost(opts?: { excludePatterns?: string[]; userData?: string;
 }
 
 async function hostSession(h: Awaited<ReturnType<typeof startHost>>) {
-  const st = await h.host.start(h.master.profile, { port: 0 });
+  const st = await h.host.start(h.master.profile, { port: 0, requireApproval: false });
   const u = new URL(st.lanShareUrl!);
   const token = u.searchParams.get('token')!;
   const key = u.searchParams.get('key')!;
@@ -94,53 +93,8 @@ async function hostSession(h: Awaited<ReturnType<typeof startHost>>) {
 }
 
 /** A guest that speaks the wire protocol directly (can misbehave). */
-async function rawGuest(url: string, token: string, key: string, name = 'Raw') {
-  const creds = generateProfileCredentials({
-    displayName: name,
-    handle: name,
-    avatarColor: '#333333',
-  });
-  const ws = new WebSocket(url);
-  const inbox: any[] = [];
-  const sizes: number[] = [];
-  ws.on('message', (raw) => {
-    const t = raw.toString();
-    sizes.push(t.length);
-    const f = JSON.parse(t);
-    inbox.push(f.kind === 'enc' ? decryptEnvelope(f.payload, key) : f);
-  });
-  await new Promise((r) => ws.on('open', r));
-  ws.send(
-    JSON.stringify({
-      kind: 'hello',
-      appVersion: '0.11.1',
-      protocolVersion: SYNC_PROTOCOL_VERSION,
-      token,
-      profile: creds.profile,
-    })
-  );
-  cleanups.push(async () => ws.close());
-  const send = (m: object) =>
-    ws.send(JSON.stringify({ kind: 'enc', payload: encryptEnvelope(m, key) }));
-  const waitFor = async (pred: (m: any) => boolean, ms = 1500) => {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      const hit = inbox.find(pred);
-      if (hit) return hit;
-      await sleep(15);
-    }
-    return null;
-  };
-  let n = 0;
-  const rpc = async (m: Record<string, unknown>) => {
-    const requestId = `r${++n}`;
-    send({ ...m, requestId });
-    return waitFor(
-      (x) => x.requestId === requestId && (x.type === 'rpc-result' || x.type === 'y-state')
-    );
-  };
-  await waitFor((m) => m.type === 'welcome');
-  return { ws, inbox, sizes, send, waitFor, rpc, profile: creds.profile };
+async function rawGuest(url: string, _token: string, key: string, name = 'Raw') {
+  return wireGuest(url, key, { name, cleanups });
 }
 
 /** A real Osmium guest (SyncClientService) with its own vault copy. */
@@ -160,7 +114,8 @@ async function realGuest(link: string, name = 'Guest') {
     onVaultOpenedFromSync: async (p) => {
       await vault.openVault(p);
     },
-    getRunningVersion: () => '0.11.1',
+    getRunningVersion: () => '0.12.0',
+    getProfilePrivateKey: () => creds.privateKey,
   });
   cleanups.push(() => client.disconnect());
   const res = await client.inspectJoinLink(link, creds.profile);
@@ -293,13 +248,15 @@ describe('SSS security regressions (audit 2026-12)', () => {
     const wss = new WebSocketServer({ port: 0 });
     cleanups.push(async () => wss.close());
     let sock: WebSocket | null = null;
-    const sendTo = (ws: WebSocket, m: object) =>
-      ws.send(JSON.stringify({ kind: 'enc', payload: encryptEnvelope(m, key) }));
+    let chan: any = null;
+    const sendTo = (_ws: WebSocket, m: object) => sock!.send(JSON.stringify(chan.seal(m)));
     wss.on('connection', (ws) => {
       sock = ws;
-      ws.on('message', (raw) => {
-        const f = JSON.parse(raw.toString());
-        if (f.kind === 'hello') {
+      fakeHostHandshake(
+        ws,
+        key,
+        (channel) => {
+          chan = channel;
           sendTo(ws, {
             type: 'welcome',
             sessionId: 's',
@@ -317,17 +274,11 @@ describe('SSS security regressions (audit 2026-12)', () => {
             manifest: [
               { path: 'Welcome.md', kind: 'markdown', sha256: 'x', size: 5, modifiedAt: 0 },
               { path: '../ESCAPED.txt', kind: 'attachment', sha256: 'x', size: 5, modifiedAt: 0 },
-              {
-                path: '.git/hooks/post-checkout',
-                kind: 'attachment',
-                sha256: 'x',
-                size: 5,
-                modifiedAt: 0,
-              },
+              { path: '.git/hooks/post-checkout', kind: 'attachment', sha256: 'x', size: 5, modifiedAt: 0 },
             ],
           });
-        } else if (f.kind === 'enc') {
-          const m: any = decryptEnvelope(f.payload, key);
+        },
+        (_channel, m) => {
           if (m.type === 'asset-req') {
             // Also try to sneak in a file that wasn't requested.
             for (const p of [...m.paths, '../SNEAKED.txt', 'Unrequested.md']) {
@@ -342,7 +293,7 @@ describe('SSS security regressions (audit 2026-12)', () => {
             sendTo(ws, { type: 'asset-done', requestId: m.requestId });
           }
         }
-      });
+      );
     });
     await new Promise((r) => wss.on('listening', r));
     const port = (wss.address() as any).port;
@@ -363,7 +314,8 @@ describe('SSS security regressions (audit 2026-12)', () => {
       onVaultOpenedFromSync: async (p) => {
         await vault.openVault(p);
       },
-      getRunningVersion: () => '0.11.1',
+      getRunningVersion: () => '0.12.0',
+      getProfilePrivateKey: () => guest.privateKey,
     });
     cleanups.push(() => client.disconnect());
     await client.inspectJoinLink(link, guest.profile);

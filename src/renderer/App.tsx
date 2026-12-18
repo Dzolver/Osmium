@@ -1483,12 +1483,14 @@ export const App: React.FC = () => {
             <span>
               {syncState.mode === 'hosting'
                 ? `Hosting • ${syncState.peers.length} peer${syncState.peers.length === 1 ? '' : 's'}${
-                    syncState.pendingChanges?.length ? ` • ${syncState.pendingChanges.length} to review` : ''
-                  }`
+                    syncState.joinRequests?.length ? ` • ${syncState.joinRequests.length} waiting to join` : ''
+                  }${syncState.pendingChanges?.length ? ` • ${syncState.pendingChanges.length} to review` : ''}`
                 : syncState.mode === 'connected'
-                  ? `Synced • Live (${syncState.peers.length})`
+                  ? `Synced • ${syncState.myAccess === 'view' ? 'View only' : 'Live'} (${syncState.peers.length})`
                   : syncState.mode === 'connecting'
-                    ? 'Connecting Sync...'
+                    ? syncState.joinStatus === 'waiting-approval'
+                      ? 'Waiting for the host to let you in…'
+                      : 'Connecting Sync...'
                     : syncState.mode === 'offline'
                       ? 'Sync Stopped / Offline'
                       : 'Sync Error'}
@@ -2089,6 +2091,7 @@ export const App: React.FC = () => {
                       scrollToLine={isFocusedCol ? scrollToLine : null}
                       autoStartDictation={pendingDictatePath === colTab.path}
                       syncActive={syncIsLive}
+                      readOnly={syncState.mode === 'connected' && syncState.myAccess === 'view'}
                       localProfile={appConfig.userProfile ?? null}
                       isMasterOfVault={syncState.isMasterOfVault}
                       activeLocks={syncState.locksByNote[colTab.path] ?? []}
@@ -2343,6 +2346,7 @@ export const App: React.FC = () => {
 
       {showJoinSyncModal && (
         <JoinSyncModal
+          waitingForApproval={syncState.joinStatus === 'waiting-approval'}
           initialLink={pendingSyncLinkUrl}
           userProfile={appConfig.userProfile ?? null}
           onSaveProfile={handleSaveUserProfile}

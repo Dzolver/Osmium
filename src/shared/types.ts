@@ -293,9 +293,13 @@ export interface SyncedOriginMetadata {
 
 export interface SyncPeerInfo {
   profile: UserProfile;
-  role: 'owner' | 'editor';
+  role: 'owner' | 'editor' | 'viewer';
   connectedAt: number;
   activeNotePath?: string | null;
+  /** Host only: the connection id, used to remove someone or change their access. */
+  peerId?: string;
+  /** Short fingerprint of their profile key. */
+  fingerprint?: string;
 }
 
 export interface TextSelectionLock {
@@ -363,7 +367,7 @@ export interface SyncLogEntry {
   event: SyncLogEventType;
   actorId?: string;
   actorName?: string;
-  role?: 'owner' | 'master' | 'editor' | 'collaborator';
+  role?: 'owner' | 'master' | 'editor' | 'viewer' | 'collaborator';
   notePath?: string;
   rev?: number;
   beforeLen?: number;
@@ -406,6 +410,18 @@ export interface PendingSyncJoin {
 }
 
 export type SyncRole = 'none' | 'master' | 'collaborator';
+/** What a collaborator may do in a session: edit, or only read and follow along. */
+export type SyncAccess = 'edit' | 'view';
+
+/** Someone asking to join a session, waiting for the Vault Master. */
+export interface SyncJoinRequest {
+  requestId: string;
+  profile: UserProfile;
+  /** Short fingerprint of their profile key, to tell look-alike names apart. */
+  fingerprint: string;
+  at: number;
+  appVersion: string;
+}
 export type SyncConnectionMode =
   | 'idle'
   | 'hosting'
@@ -439,6 +455,16 @@ export interface SyncSessionState {
   errorMessage?: string | null;
   /** Host only: collaborator changes held for the Vault Master's approval. */
   pendingChanges?: SyncPendingChange[];
+  /** Host only: people waiting to be let in. */
+  joinRequests?: SyncJoinRequest[];
+  /** Host only: whether joins need the Master's approval. */
+  requireApproval?: boolean;
+  /** Host only: when the current invite link stops working (null = when the session stops). */
+  inviteExpiresAt?: number | null;
+  /** Collaborator only: what you may do in this session. */
+  myAccess?: SyncAccess;
+  /** Collaborator only: set while waiting for the Master to let you in. */
+  joinStatus?: 'waiting-approval';
 }
 
 /**

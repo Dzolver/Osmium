@@ -17,6 +17,7 @@ import type {
   PendingSyncJoin,
   SyncDivergenceFile,
   SyncPeerInfo,
+  SyncAccess,
   SyncPreferences,
   SyncSessionState,
   TextSelectionLock,
@@ -25,9 +26,19 @@ import type {
   VaultConfig,
   VaultOwnership,
 } from '../../shared/types';
-import { decryptEnvelope, encryptEnvelope, sha256Buffer } from './syncCrypto';
+import {
+  clientProof,
+  connectionKey,
+  randomNonce,
+  SecureChannel,
+  sha256Buffer,
+  signIdentity,
+  verifyHostProof,
+} from './syncCrypto';
 import type {
   EncryptedSyncEnvelope,
+  PlainAuthFrame,
+  PlainChallengeFrame,
   PlainHelloErrorFrame,
   PlainHelloFrame,
   SyncManifestFile,
@@ -85,6 +96,8 @@ interface ClientCallbacks {
   onVaultOpenedFromSync?: (vaultPath: string) => Promise<void>;
   onToast?: (message: string) => void;
   getRunningVersion: () => string;
+  /** The local profile's Ed25519 private key, used to prove who we are when joining. */
+  getProfilePrivateKey?: () => Promise<string | undefined> | string | undefined;
   syncLog?: SyncLogService;
 }
 
@@ -98,7 +111,6 @@ export class SyncClientService {
   private vaultName: string | null = null;
   private ownership: VaultOwnership | null = null;
   private localProfile: UserProfile | null = null;
-  private secretKeyBase64: string | null = null;
   private shareUrl: string | null = null;
   private mode: SyncSessionState['mode'] = 'idle';
   private errorMessage: string | null = null;
@@ -109,6 +121,11 @@ export class SyncClientService {
   private remoteManifest: SyncManifestFile[] = [];
 
   private yDocs = new Map<string, Y.Doc>();
+  /** Encrypted connection to the host (protocol v2). */
+  private channel: SecureChannel | null = null;
+  /** What the Master lets us do. */
+  private access: SyncAccess = 'edit';
+  private joinStatus: 'waiting-approval' | null = null;
   /** Docs that hold the host's full state (received a y-state). Deltas only apply to these. */
   private loadedDocs = new Set<string>();
   private refreshTimers = new Map<string, NodeJS.Timeout>();
@@ -166,6 +183,8 @@ export class SyncClientService {
       needsOwnershipClaim: false,
       vaultOwnerName: this.ownership?.ownerDisplayName ?? null,
       errorMessage: this.errorMessage,
+      myAccess: this.isConnected() ? this.access : undefined,
+      joinStatus: this.joinStatus ?? undefined,
     };
   }
 
@@ -174,13 +193,10 @@ export class SyncClientService {
   }
 
   private sendEncrypted(msg: SyncWireMessage): void {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.secretKeyBase64) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.channel) {
       throw new Error('Not connected to Sync Master.');
     }
-    const env: EncryptedSyncEnvelope = {
-      kind: 'enc',
-      payload: encryptEnvelope(msg, this.secretKeyBase64),
-    };
+    const env: EncryptedSyncEnvelope = this.channel.seal(msg);
     this.ws.send(JSON.stringify(env));
   }
 
@@ -244,7 +260,6 @@ export class SyncClientService {
     this.mode = 'connecting';
     this.errorMessage = null;
     this.shareUrl = rawLink;
-    this.secretKeyBase64 = parsed.secretKeyBase64;
     this.localProfile = localProfile;
     this.callbacks.syncLog?.startSession({
       vaultRoot: knownLocalVaultPath,
@@ -263,7 +278,7 @@ export class SyncClientService {
       this.ws = ws;
       let settled = false;
 
-      const timeout = setTimeout(() => {
+      let timeout = setTimeout(() => {
         if (!settled) {
           settled = true;
           try {
@@ -278,6 +293,11 @@ export class SyncClientService {
         }
       }, 12_000);
 
+      // Protocol v2: nothing secret is sent; both sides prove they hold the invite key.
+      const clientNonce = randomNonce();
+      let channel: SecureChannel | null = null;
+      let challenged = false;
+
       ws.on('open', () => {
         this.callbacks.syncLog?.log('WS_OPEN', {
           role: 'collaborator',
@@ -289,53 +309,105 @@ export class SyncClientService {
           kind: 'hello',
           appVersion: this.callbacks.getRunningVersion(),
           protocolVersion: SYNC_PROTOCOL_VERSION,
-          token: parsed.sessionToken,
+          clientNonce,
           profile: localProfile,
         };
         ws.send(JSON.stringify(hello));
       });
 
+      const fail = (error: string, extra?: { upgradeRequired?: boolean; minAppVersion?: string }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+        resolve({ ok: false, error, ...extra });
+      };
+
       ws.on('message', async (raw) => {
+        let frame: PlainHelloErrorFrame | PlainChallengeFrame | EncryptedSyncEnvelope;
         try {
           const text = typeof raw === 'string' ? raw : raw.toString('utf-8');
-          const frame = JSON.parse(text) as PlainHelloErrorFrame | EncryptedSyncEnvelope;
+          frame = JSON.parse(text);
+        } catch {
+          return;
+        }
 
-          if (!settled) {
-            if (frame.kind === 'upgrade-required') {
-              settled = true;
-              clearTimeout(timeout);
-              resolve({
-                ok: false,
-                upgradeRequired: true,
-                minAppVersion: frame.minAppVersion,
-                error: frame.message,
-              });
-              return;
-            }
-            if (frame.kind === 'auth-error') {
-              settled = true;
-              clearTimeout(timeout);
-              resolve({ ok: false, error: frame.message });
-              return;
-            }
-            if (frame.kind === 'enc') {
-              const msg = decryptEnvelope<SyncWireMessage>(frame.payload, parsed.secretKeyBase64);
-              if (msg.type === 'welcome') {
-                settled = true;
-                clearTimeout(timeout);
-                resolve({ ok: true, welcome: msg });
-                return;
-              }
-            }
+        if (frame.kind === 'upgrade-required') {
+          fail(frame.message, { upgradeRequired: true, minAppVersion: frame.minAppVersion });
+          return;
+        }
+        if (frame.kind === 'auth-error') {
+          fail(frame.message);
+          return;
+        }
+        if (frame.kind === 'challenge') {
+          if (challenged || settled) return;
+          challenged = true;
+          if (!verifyHostProof(parsed.secretKeyBase64, clientNonce, frame.serverNonce, frame.hostProof)) {
+            fail('This host could not prove it holds the invite key. The link may be wrong or tampered with.');
             return;
           }
-
-          if (frame.kind === 'enc') {
-            const msg = decryptEnvelope<SyncWireMessage>(frame.payload, parsed.secretKeyBase64);
-            await this.handleServerMessage(msg);
+          const privateKey = await this.callbacks.getProfilePrivateKey?.();
+          if (!privateKey) {
+            fail('Your Osmium profile key is missing. Set up your profile again, then retry.');
+            return;
           }
+          channel = new SecureChannel(
+            connectionKey(parsed.secretKeyBase64, clientNonce, frame.serverNonce),
+            'c2h',
+            'h2c'
+          );
+          this.channel = channel;
+          const auth: PlainAuthFrame = {
+            kind: 'auth',
+            clientProof: clientProof(parsed.secretKeyBase64, clientNonce, frame.serverNonce, localProfile),
+            signature: signIdentity(privateKey, clientNonce, frame.serverNonce, localProfile),
+          };
+          ws.send(JSON.stringify(auth));
+          return;
+        }
+        if (frame.kind !== 'enc' || !channel) return;
+
+        let msg: SyncWireMessage;
+        try {
+          msg = channel.open<SyncWireMessage>(frame);
         } catch {
-          // ignore malformed frame
+          // A replayed or forged frame: stop trusting this connection.
+          try {
+            ws.close(4006, 'Bad frame');
+          } catch {
+            // ignore
+          }
+          return;
+        }
+
+        if (!settled) {
+          if (msg.type === 'welcome') {
+            settled = true;
+            clearTimeout(timeout);
+            this.joinStatus = null;
+            resolve({ ok: true, welcome: msg });
+          } else if (msg.type === 'join-pending') {
+            // The Master is deciding; wait longer than the plain connect timeout.
+            clearTimeout(timeout);
+            timeout = setTimeout(() => fail('The Vault Master did not answer in time.'), 4 * 60_000);
+            this.joinStatus = 'waiting-approval';
+            this.emitState();
+            this.callbacks.onToast?.('Waiting for the Vault Master to let you in…');
+          } else if (msg.type === 'join-denied') {
+            this.joinStatus = null;
+            fail(msg.message);
+          }
+          return;
+        }
+        try {
+          await this.handleServerMessage(msg);
+        } catch {
+          // ignore a message we couldn't apply
         }
       });
 
@@ -410,6 +482,7 @@ export class SyncClientService {
       this.callbacks.onToast?.(`Ignored ${dropped} unsafe file path(s) sent by the Sync host`);
     }
     this.remoteManifest = safeManifest;
+    this.access = w.access === 'view' ? 'view' : 'edit';
     this.locksByNote.clear();
     for (const [k, v] of Object.entries(w.locksByNote)) {
       this.locksByNote.set(k, v);
@@ -674,6 +747,9 @@ export class SyncClientService {
     this.yDocs.clear();
     this.loadedDocs.clear();
     this.docActivity.clear();
+    this.channel = null;
+    this.access = 'edit';
+    this.joinStatus = null;
     this.lastDiskContents.clear();
     this.errorMessage = null;
     this.emitState();
@@ -724,6 +800,33 @@ export class SyncClientService {
     if (msg.type === 'locks-update') {
       this.locksByNote.set(msg.notePath, msg.locks);
       this.emitState();
+      return;
+    }
+
+    if (msg.type === 'access-update') {
+      this.access = msg.access === 'view' ? 'view' : 'edit';
+      this.emitState();
+      this.callbacks.onToast?.(
+        this.access === 'view'
+          ? 'The Vault Master made this session view-only for you'
+          : 'The Vault Master let you edit in this session'
+      );
+      return;
+    }
+
+    if (msg.type === 'kicked') {
+      const sock = this.ws;
+      this.ws = null;
+      this.stopResyncLoop();
+      this.mode = 'offline';
+      this.errorMessage = msg.message;
+      try {
+        sock?.close(1000, 'Removed');
+      } catch {
+        // ignore
+      }
+      this.emitState();
+      this.callbacks.onToast?.(msg.message);
       return;
     }
 

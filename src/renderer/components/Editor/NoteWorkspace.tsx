@@ -56,6 +56,8 @@ interface NoteWorkspaceProps {
   scrollToLine: number | null;
   autoStartDictation?: boolean;
   syncActive?: boolean;
+  /** View-only collaborator: the note can't be edited. */
+  readOnly?: boolean;
   localProfile?: UserProfile | null;
   isMasterOfVault?: boolean;
   activeLocks?: TextSelectionLock[];
@@ -92,6 +94,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   scrollToLine,
   autoStartDictation,
   syncActive = false,
+  readOnly = false,
   localProfile = null,
   isMasterOfVault = false,
   activeLocks = [],
@@ -929,6 +932,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           scrollToLine={scrollToLine}
           editorHandleRef={editorHandleRef}
           syncActive={syncActive}
+          readOnly={readOnly}
           localProfile={localProfile}
           isMasterOfVault={isMasterOfVault}
           activeLocks={activeLocks}

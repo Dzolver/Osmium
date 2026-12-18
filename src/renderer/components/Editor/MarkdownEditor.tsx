@@ -135,6 +135,8 @@ interface MarkdownEditorProps {
   onNavigateLink: (target: string, heading?: string) => void;
   /** Save pasted/dropped images into the vault; resolves to their vault paths. */
   onAddImages?: (files: File[]) => Promise<string[]>;
+  /** View-only (e.g. a view-only collaborator in a Sync Session). */
+  readOnly?: boolean;
 }
 
 interface EditorContextData {
@@ -1111,6 +1113,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   onChange,
   onNavigateLink,
   onAddImages,
+  readOnly = false,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -1146,6 +1149,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   const themeCompartment = useMemo(() => new Compartment(), []);
   const historyCompartment = useMemo(() => new Compartment(), []);
   const collabCompartment = useMemo(() => new Compartment(), []);
+  const readOnlyCompartment = useMemo(() => new Compartment(), []);
+  const readOnlyExt = (on: boolean) => (on ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []);
 
   const resolveTarget = useMemo(() => {
     const byPath = new Map<string, VaultEntry>();
@@ -1425,6 +1430,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       extensions: [
         historyCompartment.of([history(), keymap.of(historyKeymap)]),
         collabCompartment.of([]),
+        readOnlyCompartment.of(readOnlyExt(readOnly)),
         lineNumbersCompartment.of(mode === 'source' ? lineNumbers() : []),
         themeCompartment.of(createEditorThemeExtension(themeMode, editorZoom)),
         EditorState.transactionFilter.of((tr) => {
@@ -1828,6 +1834,13 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       effects: [refreshDecorationsEffect.of(null)],
     });
   }, [activeLocks]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({ effects: readOnlyCompartment.reconfigure(readOnlyExt(readOnly)) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readOnly, readOnlyCompartment]);
 
   useEffect(() => {
     const view = viewRef.current;

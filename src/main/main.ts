@@ -18,6 +18,7 @@ import type {
   AppConfig,
   GraphSettings,
   SyncPreferences,
+  SyncAccess,
   SyncSessionState,
   ThemeSettings,
   UserProfile,
@@ -188,6 +189,7 @@ const syncClientService = new SyncClientService(vaultService, {
     }
   },
   getRunningVersion: () => getRunningAppVersion(),
+  getProfilePrivateKey: async () => (await readAppConfig()).userProfilePrivateKey,
 });
 
 function getAppConfigPath(): string {
@@ -264,6 +266,28 @@ async function getCurrentSyncState(): Promise<SyncSessionState> {
     await syncHostService.loadPendingForCurrentVault().catch(() => undefined);
   }
   return syncHostService.getState(cfg.userProfile ?? null);
+}
+
+/** IPC handlers that change files: refused early for view-only collaborators. */
+function guardedHandle(channel: string, listener: Parameters<typeof secureHandle>[1]): void {
+  secureHandle(channel, (event, ...args) => {
+    assertSessionWritable();
+    return listener(event, ...args);
+  });
+}
+
+/** Invite lifetimes offered in the UI: until stopped (0), or 1 hour to 7 days. */
+function clampInviteMinutes(v: unknown): number {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(7 * 24 * 60, Math.max(5, Math.round(n)));
+}
+
+/** A view-only collaborator can't change files; the host refuses too, this just fails early. */
+function assertSessionWritable(): void {
+  if (syncClientService.isConnected() && syncClientService.getState().myAccess === 'view') {
+    throw new Error('You can view this Sync Session but not edit it.');
+  }
 }
 
 /** Only the Vault Master of the open vault may review collaborator changes. */
@@ -389,6 +413,7 @@ async function maybeRecordSoloHistory(relPath: string, nextContent: string): Pro
  * the revision is attributed to "Claude (MCP)" in note history instead of the local user.
  */
 async function writeVaultFile(relPath: string, content: string, asClaude = false) {
+  assertSessionWritable();
   const vaultRoot = vaultService.getVaultPath();
   const previous =
     asClaude && vaultRoot ? await vaultService.readFile(relPath).catch(() => '') : undefined;
@@ -661,7 +686,7 @@ function registerIpcHandlers(): void {
     writeVaultFile(relPath, content)
   );
 
-  secureHandle('osmium:createNote', async (_e, relPath: string, content?: string) => {
+  guardedHandle('osmium:createNote', async (_e, relPath: string, content?: string) => {
     const res = await vaultService.createNote(relPath, content);
     if (syncHostService.isHosting()) {
       await syncHostService.notifyMasterFileOp('createNote', res.path);
@@ -674,7 +699,7 @@ function registerIpcHandlers(): void {
     return res;
   });
 
-  secureHandle('osmium:createFolder', async (_e, relPath: string) => {
+  guardedHandle('osmium:createFolder', async (_e, relPath: string) => {
     const snap = await vaultService.createFolder(relPath);
     if (syncHostService.isHosting()) {
       await syncHostService.notifyMasterFileOp('createFolder', relPath);
@@ -684,7 +709,7 @@ function registerIpcHandlers(): void {
     return snap;
   });
 
-  secureHandle('osmium:createCanvas', async (_e, relPath: string) => {
+  guardedHandle('osmium:createCanvas', async (_e, relPath: string) => {
     const res = await vaultService.createCanvas(relPath);
     if (syncHostService.isHosting()) {
       await syncHostService.notifyMasterFileOp('createCanvas', res.path);
@@ -697,7 +722,7 @@ function registerIpcHandlers(): void {
     return res;
   });
 
-  secureHandle('osmium:createKanban', async (_e, relPath: string) => {
+  guardedHandle('osmium:createKanban', async (_e, relPath: string) => {
     const res = await vaultService.createKanban(relPath);
     if (syncHostService.isHosting()) {
       await syncHostService.notifyMasterFileOp('createKanban', res.path);
@@ -710,7 +735,7 @@ function registerIpcHandlers(): void {
     return res;
   });
 
-  secureHandle(
+  guardedHandle(
     'osmium:renameEntry',
     async (_e, oldPath: string, newPath: string, updateLinks: boolean) => {
       if (syncClientService.isConnected()) {
@@ -724,7 +749,7 @@ function registerIpcHandlers(): void {
     }
   );
 
-  secureHandle(
+  guardedHandle(
     'osmium:moveEntry',
     async (_e, oldPath: string, targetFolder: string, updateLinks: boolean) => {
       if (syncClientService.isConnected()) {
@@ -741,7 +766,7 @@ function registerIpcHandlers(): void {
     }
   );
 
-  secureHandle('osmium:deleteEntry', async (_e, relPath: string) => {
+  guardedHandle('osmium:deleteEntry', async (_e, relPath: string) => {
     if (syncClientService.isConnected()) {
       await syncClientService.sendFileOp('deleteEntry', relPath);
     }
@@ -776,7 +801,7 @@ function registerIpcHandlers(): void {
     await syncNewFile(res.path);
     return res;
   };
-  secureHandle('osmium:saveImageAttachment', (_e, bytes: unknown, notePath: unknown) =>
+  guardedHandle('osmium:saveImageAttachment', (_e, bytes: unknown, notePath: unknown) =>
     saveImageAttachment(bytes, notePath)
   );
 
@@ -784,7 +809,7 @@ function registerIpcHandlers(): void {
    * Permanently delete an image — only when it is an image file that no note embeds or links any
    * more (the Gallery / "image removed" prompt). Never touches anything else.
    */
-  secureHandle('osmium:deleteImagePermanently', async (_e, relPath: unknown) => {
+  guardedHandle('osmium:deleteImagePermanently', async (_e, relPath: unknown) => {
     if (typeof relPath !== 'string' || !isImagePath(relPath)) throw new Error('Not an image.');
     const snapNow = vaultService.getSnapshot();
     const entry = snapNow.entries.find((en) => en.path === relPath);
@@ -797,7 +822,7 @@ function registerIpcHandlers(): void {
     return snap;
   });
 
-  secureHandle(
+  guardedHandle(
     'osmium:importExternalFile',
     async (_e, sourceAbsPath: string, targetFolder: string) => {
       const res = await vaultService.importExternalFile(sourceAbsPath, targetFolder);
@@ -826,7 +851,7 @@ function registerIpcHandlers(): void {
     return vaultService.getUnlinkedMentions(targetPath);
   });
 
-  secureHandle(
+  guardedHandle(
     'osmium:linkUnlinkedMention',
     async (
       _e,
@@ -940,7 +965,10 @@ function registerIpcHandlers(): void {
 
   secureHandle(
     'osmium:startSyncSession',
-    async (_e, options?: { enableTunnel?: boolean }) => {
+    async (
+      _e,
+      options?: { enableTunnel?: boolean; requireApproval?: boolean; inviteMinutes?: number }
+    ) => {
       const cfg = await readAppConfig();
       if (!cfg.userProfile) {
         throw new Error('Set up your User Profile before starting a Sync Session.');
@@ -948,9 +976,49 @@ function registerIpcHandlers(): void {
       if (syncClientService.isConnected()) {
         await syncClientService.disconnect();
       }
-      return syncHostService.start(cfg.userProfile, options);
+      return syncHostService.start(cfg.userProfile, {
+        enableTunnel: Boolean(options?.enableTunnel),
+        requireApproval: options?.requireApproval !== false,
+        inviteMinutes: clampInviteMinutes(options?.inviteMinutes),
+      });
     }
   );
+
+  // ---- Session controls (0.12): only meaningful while hosting ----
+  const assertHosting = () => {
+    if (!syncHostService.isHosting()) throw new Error('No Sync Session is running.');
+  };
+  secureHandle('osmium:approveSyncJoin', async (_e, requestId: string, access: SyncAccess) => {
+    assertHosting();
+    await syncHostService.approveJoin(String(requestId), access === 'view' ? 'view' : 'edit');
+    return getCurrentSyncState();
+  });
+  secureHandle('osmium:denySyncJoin', async (_e, requestId: string) => {
+    assertHosting();
+    syncHostService.denyJoin(String(requestId));
+    return getCurrentSyncState();
+  });
+  secureHandle('osmium:kickSyncPeer', async (_e, peerId: string, block: boolean) => {
+    assertHosting();
+    syncHostService.kickPeer(String(peerId), Boolean(block));
+    return getCurrentSyncState();
+  });
+  secureHandle('osmium:setSyncPeerAccess', async (_e, peerId: string, access: SyncAccess) => {
+    assertHosting();
+    syncHostService.setPeerAccess(String(peerId), access === 'view' ? 'view' : 'edit');
+    return getCurrentSyncState();
+  });
+  secureHandle('osmium:setSyncRequireApproval', async (_e, on: boolean) => {
+    assertHosting();
+    syncHostService.setRequireApproval(Boolean(on));
+    return getCurrentSyncState();
+  });
+  secureHandle('osmium:rotateSyncInvite', async (_e, inviteMinutes?: number) => {
+    assertHosting();
+    return syncHostService.rotateInvite(
+      inviteMinutes === undefined ? undefined : clampInviteMinutes(inviteMinutes)
+    );
+  });
 
   secureHandle('osmium:stopSyncSession', async () => {
     await syncHostService.stop();

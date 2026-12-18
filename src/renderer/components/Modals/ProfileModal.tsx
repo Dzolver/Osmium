@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { UserCheck, X } from 'lucide-react';
 import { GRAPH_MUTED_SWATCHES } from '../../../shared/constants';
 import { computeProfileInitials } from '../../../shared/sync/syncProtocol';
@@ -26,6 +26,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const initials = computeProfileInitials(displayName || 'User');
+  const [fingerprint, setFingerprint] = useState<string | null>(null);
+
+  // Same fingerprint the Vault Master sees when you ask to join (SHA-256 of your public key).
+  useEffect(() => {
+    const key = existingProfile?.publicKey;
+    if (!key || !globalThis.crypto?.subtle) return;
+    void globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)).then((buf) => {
+      const hex = Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+        .slice(0, 16)
+        .toUpperCase();
+      setFingerprint(hex.match(/.{4}/g)!.join('-'));
+    });
+  }, [existingProfile?.publicKey]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,6 +94,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           {requiredMessage ||
             'Every collaborator needs a local identity profile so edits, live cursors, selection locks, and version history are clearly attributed.'}
         </div>
+        {fingerprint && (
+          <div className="profile-fingerprint" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+            Your key fingerprint: <span style={{ fontFamily: 'monospace' }}>{fingerprint}</span>. A Vault Master
+            sees this when you ask to join.
+          </div>
+        )}
 
         <div
           style={{
