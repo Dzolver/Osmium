@@ -1,3 +1,4 @@
+import { isMilestoneLine, MILESTONE_RE } from '../../../shared/chronology/chronology';
 import DOMPurify from 'dompurify';
 import { imagePresentation, parseImageOptions } from '../../../shared/imageLayout';
 import { resolveFont } from '../../../shared/fonts';
@@ -165,6 +166,9 @@ export function renderMarkdownToHtml(
     `\n\n${pageBreakToken}\n\n`
   );
 
+  // Milestone lines (`@@ 1350-03 | The Blight`) become card headers (0.12)
+  body = renderMilestoneHeaders(body);
+
   // Split out :::columns [2|3] ... ::: blocks safely before marked runs
   const columnPlaceholders: string[] = [];
   const withPlaceholders = body.replace(
@@ -184,6 +188,31 @@ export function renderMarkdownToHtml(
   });
 
   return sanitizeRenderedHtml(applyFontSpans(html));
+}
+
+/**
+ * Turn `@@ date | title` lines into card headers for the reading view. Code blocks are left alone;
+ * `@@ start …` / `@@ end …` lines become a small lifespan note.
+ */
+export function renderMilestoneHeaders(body: string): string {
+  let inFence = false;
+  return body
+    .split('\n')
+    .map((line) => {
+      if (/^[ \t]*(```|~~~)/.test(line)) inFence = !inFence;
+      if (inFence || !line.startsWith('@@')) return line;
+      const life = /^@@[ \t]+(start|end)[ \t]+(.+?)[ \t]*$/i.exec(line);
+      if (life) {
+        return `\n<div class="osm-ms-life">${life[1].toLowerCase() === 'start' ? 'Starts' : 'Ends'} ${escapeHtml(life[2])}</div>\n`;
+      }
+      if (!isMilestoneLine(line)) return line;
+      const m = MILESTONE_RE.exec(line)!;
+      const title = (m[2] ?? '').trim();
+      return `\n<div class="osm-ms-card-head"><span class="osm-ms-date">${escapeHtml(m[1].trim())}</span>${
+        title ? `<span class="osm-ms-title">${escapeHtml(title)}</span>` : ''
+      }</div>\n`;
+    })
+    .join('\n');
 }
 
 /** `<span data-font="x">` → add the resolved font stack (only catalog fonts or plain font names). */

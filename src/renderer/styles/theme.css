@@ -3155,3 +3155,352 @@ html[data-appearance='eink'] .gg-ghost {
   font-size: 13px;
   color: var(--text-secondary);
 }
+
+/* ---------------- Chronology (0.12) ---------------- */
+.chronology-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-primary);
+}
+.chronology-search {
+  flex: 1 1 320px;
+  max-width: 520px;
+}
+.chronology-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 14px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.chronology-setup-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-surface);
+  padding: 12px 14px;
+}
+.chronology-events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chronology-event {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chronology-event span {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
+}
+.chronology-event:hover {
+  border-color: var(--accent-teal);
+}
+.chronology-note,
+.chronology-legend {
+  font-size: 12px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chronology-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md, 8px);
+}
+.chronology-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12.5px;
+}
+.chronology-table th,
+.chronology-table td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  white-space: nowrap;
+}
+.chronology-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-weight: 600;
+  z-index: 1;
+}
+.chronology-table tbody th {
+  font-weight: 500;
+}
+.chronology-table .num {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.chronology-table .era-col {
+  text-align: center;
+}
+.chronology-table .era-col span {
+  display: block;
+}
+.chronology-table .era-col small {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.chronology-table .era-cell {
+  text-align: center;
+  padding: 2px;
+}
+.era-mark {
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  padding: 3px 10px;
+  border-radius: 4px;
+}
+.era-filled .era-mark {
+  color: var(--accent-teal);
+}
+.era-hollow .era-mark {
+  color: var(--accent-amber);
+}
+.era-mark:hover {
+  background: var(--bg-hover);
+}
+.chronology-warn {
+  color: var(--accent-amber);
+  margin-left: 6px;
+  vertical-align: -1px;
+}
+.timeline-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.timeline-setup h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.timeline-hint {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.timeline-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.timeline-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+}
+.timeline-row input[type='number'] {
+  width: 110px;
+}
+.timeline-add-era {
+  margin-top: 8px;
+}
+.timeline-warn {
+  color: var(--accent-amber);
+  font-size: 12px;
+  margin-top: 6px;
+  line-height: 1.45;
+}
+.timeline-warn ul {
+  margin: 4px 0 0 16px;
+  padding: 0;
+  color: var(--text-secondary);
+}
+.timeline-empty {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  padding: 8px 0;
+}
+.timeline-eras {
+  border-collapse: collapse;
+  width: 100%;
+}
+.timeline-eras th,
+.timeline-eras td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+}
+.timeline-era-warn {
+  color: var(--accent-amber);
+  margin-left: 8px;
+  font-size: 11.5px;
+}
+.milestone-dialog {
+  width: 380px;
+  max-width: 94vw;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+.milestone-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+}
+.milestone-mode {
+  display: flex;
+  gap: 4px;
+}
+.milestone-mode button {
+  flex: 1;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  padding: 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.milestone-mode button.active {
+  border-color: var(--accent-teal);
+  color: var(--text-primary);
+}
+.milestone-date {
+  display: flex;
+  gap: 8px;
+}
+.milestone-date label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  flex: 1;
+}
+.milestone-preview code {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Milestone cards in the editor (live view) */
+.cm-line.osm-ms-body {
+  border-left: 3px solid color-mix(in srgb, var(--accent-teal) 45%, transparent);
+  padding-left: 12px !important;
+  background: color-mix(in srgb, var(--accent-teal) 4%, transparent);
+}
+.cm-line.osm-ms-head-line {
+  border-left: 3px solid var(--accent-teal);
+  padding-left: 12px !important;
+  background: color-mix(in srgb, var(--accent-teal) 9%, transparent);
+  border-top-right-radius: 6px;
+}
+.osm-ms-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 8px);
+  font-family: var(--font-sans);
+  font-size: 0.9em;
+  padding: 2px 0;
+  user-select: none;
+}
+.osm-ms-grip {
+  cursor: grab;
+  color: var(--text-muted);
+  letter-spacing: -2px;
+  padding: 0 2px;
+}
+.osm-ms-date {
+  font-weight: 700;
+  color: var(--accent-teal);
+  font-variant-numeric: tabular-nums;
+}
+.osm-ms-title {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.osm-ms-era {
+  color: var(--text-muted);
+  font-size: 0.9em;
+}
+.osm-ms-warn {
+  margin-left: auto;
+  color: var(--accent-amber);
+  font-size: 0.9em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.osm-ms-warn button {
+  border: 1px solid var(--accent-amber);
+  background: none;
+  color: var(--accent-amber);
+  border-radius: 4px;
+  padding: 0 6px;
+  cursor: pointer;
+  font-size: 0.95em;
+}
+.osm-ms-folded {
+  display: block;
+  color: var(--text-muted);
+  font-style: italic;
+  font-size: 0.9em;
+  padding: 2px 15px;
+  border-left: 3px dashed var(--border-subtle);
+}
+.osm-ms-drop {
+  border-top: 2px solid var(--accent-teal) !important;
+}
+.osm-ms-dragging {
+  opacity: 0.45;
+}
+/* Reading view cards */
+.osm-ms-card-head {
+  margin: 14px 0 4px;
+  padding: 4px 10px;
+  border-left: 3px solid var(--accent-teal);
+  background: color-mix(in srgb, var(--accent-teal) 9%, transparent);
+  border-radius: 0 6px 6px 0;
+  font-size: 0.92em;
+}
+.osm-ms-card-head .osm-ms-date {
+  margin-right: 8px;
+}
+html[data-appearance='eink'] .cm-line.osm-ms-body,
+html[data-appearance='eink'] .cm-line.osm-ms-head-line,
+html[data-appearance='eink'] .osm-ms-card-head {
+  background: none;
+  border-left-color: var(--text-primary);
+}
+html[data-appearance='eink'] .era-filled .era-mark,
+html[data-appearance='eink'] .era-hollow .era-mark,
+html[data-appearance='eink'] .osm-ms-date {
+  color: var(--text-primary);
+}
+.osm-ms-life {
+  font-size: 0.85em;
+  color: var(--text-muted);
+  margin: 4px 0;
+}
+.as-of-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

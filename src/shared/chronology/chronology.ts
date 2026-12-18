@@ -458,7 +458,41 @@ export function buildChronology(notesIn: Iterable<ChronoSourceNote>, calendarIn?
       if (from !== null && to !== null && to < from) warnings.push('The end comes before the start');
     }
 
-    const milestones: ChronoMilestone[] = raw.map((rm) => {
+    const milestones = buildMilestones(raw, cal, byName, metrics);
+    for (const m of milestones) {
+      if (m.at === null) continue;
+      if (from !== null && m.atEnd! < from) warnings.push(`Milestone "${m.title || m.rawDate}" is before the start`);
+      if (to !== null && m.at > to) warnings.push(`Milestone "${m.title || m.rawDate}" is after the end`);
+    }
+
+    if (kind === 'event' && from !== null) events.push({ path: n.path, name, from, to, warnings });
+    const loc = n.frontmatter.location;
+    out.set(n.path, {
+      path: n.path,
+      name,
+      kind,
+      tags: n.tags,
+      from,
+      to,
+      startLabel,
+      endLabel,
+      milestones,
+      warnings,
+      location: typeof loc === 'string' && loc.trim() ? loc.trim().replace(/^\[\[(.+?)(?:\|.*)?\]\]$/, '$1') : null,
+    });
+  }
+  events.sort((a, b) => a.from - b.from);
+
+  return { calendar: cal, eras, events, metrics, notes: out, timelineEnd, timelineStart };
+}
+
+function buildMilestones(
+  raw: RawMilestone[],
+  cal: ChronoCalendar,
+  byName: Map<string, ChronoEra>,
+  metrics: Map<string, string>
+): ChronoMilestone[] {
+  const milestones: ChronoMilestone[] = raw.map((rm) => {
       const r = resolveWhen(rm.rawDate, cal, byName);
       const metricsOut: Record<string, ChronoMetricValue> = {};
       const relations: Array<{ name: string; target: string }> = [];
@@ -495,32 +529,46 @@ export function buildChronology(notesIn: Iterable<ChronoSourceNote>, calendarIn?
         outOfOrder: null,
       };
     });
-    markOutOfOrder(milestones, cal);
-    for (const m of milestones) {
-      if (m.at === null) continue;
-      if (from !== null && m.atEnd! < from) warnings.push(`Milestone "${m.title || m.rawDate}" is before the start`);
-      if (to !== null && m.at > to) warnings.push(`Milestone "${m.title || m.rawDate}" is after the end`);
-    }
+  markOutOfOrder(milestones, cal);
+  return milestones;
+}
 
-    if (kind === 'event' && from !== null) events.push({ path: n.path, name, from, to, warnings });
-    const loc = n.frontmatter.location;
-    out.set(n.path, {
-      path: n.path,
-      name,
-      kind,
-      tags: n.tags,
-      from,
-      to,
-      startLabel,
-      endLabel,
-      milestones,
-      warnings,
-      location: typeof loc === 'string' && loc.trim() ? loc.trim().replace(/^\[\[(.+?)(?:\|.*)?\]\]$/, '$1') : null,
-    });
-  }
-  events.sort((a, b) => a.from - b.from);
+/**
+ * Milestones of one note's text as the editor sees it (line numbers are of `text` itself, so the
+ * whole file including frontmatter can be passed).
+ */
+export function analyzeMilestones(
+  text: string,
+  cal: ChronoCalendar,
+  eras: ChronoEra[],
+  metrics: Map<string, string> = new Map()
+): ChronoMilestone[] {
+  const byName = new Map(eras.map((e) => [e.name.toLowerCase(), e]));
+  return buildMilestones(scanMilestones(text).milestones, cal, byName, metrics);
+}
 
-  return { calendar: cal, eras, events, metrics, notes: out, timelineEnd, timelineStart };
+/**
+ * Move milestone `from` (with its text) so it sits before milestone `to` (or after the last one
+ * when `to` equals the count). Dates are never changed. Returns the new text.
+ */
+export function moveMilestoneBlock(text: string, from: number, to: number): string {
+  const { milestones } = scanMilestones(text);
+  if (from < 0 || from >= milestones.length || to < 0 || to > milestones.length || to === from || to === from + 1) return text;
+  const lines = text.split('\n');
+  const src = milestones[from];
+  // A block runs to the line before the next milestone (blank lines included) or its own end.
+  const blockEnd = from + 1 < milestones.length ? milestones[from + 1].line - 1 : src.endLine;
+  const block = lines.slice(src.line, blockEnd + 1);
+  while (block.length > 1 && !block.at(-1)!.trim()) block.pop();
+  const insertAt = to < milestones.length ? milestones[to].line : milestones.at(-1)!.endLine + 1;
+  const removed = blockEnd - src.line + 1;
+  const out = lines.slice();
+  out.splice(src.line, removed);
+  const target = insertAt > src.line ? insertAt - removed : insertAt;
+  const chunk = [...block, ''];
+  if (to === milestones.length && target > 0 && out[target - 1]?.trim()) chunk.unshift('');
+  out.splice(target, 0, ...chunk);
+  return out.join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
 /**
@@ -536,8 +584,20 @@ export function markOutOfOrder(ms: ChronoMilestone[], cal: ChronoCalendar): void
     if (prev !== null && m.at < prev) {
       const next = ms.slice(i + 1).find((x) => x.at !== null && x.at >= prev!)?.at ?? null;
       const target = next !== null ? prev + Math.floor((next - prev) / 2) : prev;
-      const precision: ChronoPrecision = m.precision === 'era' ? 'year' : m.precision;
-      m.outOfOrder = { suggestion: formatOrdinal(target, cal, precision) };
+      // Keep the writer's precision where it fits; otherwise get finer until the date really
+      // comes after the previous card (year 1350 starts before 1350-03).
+      const order: ChronoPrecision[] = ['year', 'month', 'day'];
+      const startAt = m.precision === 'era' ? 0 : order.indexOf(m.precision);
+      let suggestion = formatOrdinal(target, cal, 'day');
+      for (const p of order.slice(startAt)) {
+        const text = formatOrdinal(target, cal, p);
+        const parsed = parseDate(text, cal);
+        if (parsed.ok && dateStart(parsed.date, cal) >= prev) {
+          suggestion = text;
+          break;
+        }
+      }
+      m.outOfOrder = { suggestion };
     } else {
       prev = m.at;
     }

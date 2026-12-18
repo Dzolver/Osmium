@@ -26,6 +26,8 @@ import {
   ZoomIn,
   ZoomOut,
   ImagePlus,
+  Flag,
+  CalendarClock,
 } from 'lucide-react';
 import type {
   EditorViewMode,
@@ -37,6 +39,14 @@ import type {
 } from '../../../shared/types';
 import { getPosixDirname, GRAPH_MUTED_SWATCHES } from '../../../shared/constants';
 import { BookReadingView } from './BookReadingView';
+import { MilestoneDialog } from '../Chronology/MilestoneDialog';
+import {
+  analyzeMilestones,
+  dateEnd,
+  ordinalToDate,
+  resolveWhen,
+  type ChronologyIndex,
+} from '../../../shared/chronology/chronology';
 import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor';
 import { ReadingView } from './ReadingView';
 
@@ -58,6 +68,8 @@ interface NoteWorkspaceProps {
   syncActive?: boolean;
   /** View-only collaborator: the note can't be edited. */
   readOnly?: boolean;
+  /** Chronology (0.12): milestone cards, the milestone picker and "As of". */
+  chronologyIndex?: ChronologyIndex | null;
   localProfile?: UserProfile | null;
   isMasterOfVault?: boolean;
   activeLocks?: TextSelectionLock[];
@@ -95,6 +107,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   autoStartDictation,
   syncActive = false,
   readOnly = false,
+  chronologyIndex = null,
   localProfile = null,
   isMasterOfVault = false,
   activeLocks = [],
@@ -126,6 +139,20 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   const [dictationStatus, setDictationStatus] = useState('');
 
   const editorHandleRef = useRef<MarkdownEditorHandle | null>(null);
+  const [milestoneRequest, setMilestoneRequest] = useState<{ replaceLineFrom?: number } | null>(null);
+  const [asOfYear, setAsOfYear] = useState('');
+  const asOf = useMemo(() => {
+    if (!chronologyIndex || asOfYear === '') return null;
+    const y = Number(asOfYear);
+    return Number.isFinite(y) ? dateEnd({ year: y }, chronologyIndex.calendar) : null;
+  }, [asOfYear, chronologyIndex]);
+  const lastMilestoneYear = useMemo(() => {
+    if (!chronologyIndex || !content.includes('@@')) return null;
+    const ms = analyzeMilestones(content, chronologyIndex.calendar, chronologyIndex.eras);
+    const dated = ms.filter((m) => m.at !== null);
+    return dated.length ? ordinalToDate(dated.at(-1)!.at!, chronologyIndex.calendar).year : null;
+  }, [content, chronologyIndex]);
+  useEffect(() => setAsOfYear(''), [notePath]);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const dictatingRef = useRef(false);
   dictatingRef.current = dictating;
@@ -433,7 +460,18 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           />
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, position: 'relative' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 5,
+            position: 'relative',
+            flexWrap: 'wrap',
+            justifyContent: 'flex-end',
+            minWidth: 0,
+            maxWidth: '100%',
+          }}
+        >
           {/* Authoring Tools: Bullets, Underline, Color, Tables, Columns, Page Break */}
           {viewMode !== 'reading' && viewMode !== 'book' && (
             <div
@@ -637,6 +675,45 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
                   if (files.length) editorHandleRef.current?.addImages(files);
                 }}
               />
+            </>
+          )}
+
+          {/* Milestones (0.12) */}
+          {chronologyIndex && viewMode !== 'reading' && viewMode !== 'book' && (
+            <>
+              <button
+                className="low-btn"
+                style={{ padding: '4px 8px', fontSize: 12 }}
+                title="Add a dated milestone (or type @@ at the start of a line)"
+                disabled={readOnly}
+                onClick={() => setMilestoneRequest({})}
+              >
+                <Flag size={13} color="var(--accent-teal)" />
+                <span>Milestone</span>
+              </button>
+              {content.includes('@@') && (
+                <span className="as-of-control" title="Fold milestones after a year, to read the note as it stood then">
+                  <button
+                    className={`icon-btn ${asOfYear !== '' ? 'active' : ''}`}
+                    aria-label="As of a year"
+                    aria-pressed={asOfYear !== ''}
+                    title="As of: fold milestones after a year, to read the note as it stood then"
+                    onClick={() => setAsOfYear((v) => (v === '' ? String(lastMilestoneYear ?? 0) : ''))}
+                  >
+                    <CalendarClock size={14} />
+                  </button>
+                  {asOfYear !== '' && (
+                    <input
+                      className="low-input"
+                      aria-label="As of year"
+                      inputMode="numeric"
+                      style={{ width: 70, fontSize: 12, padding: '2px 6px' }}
+                      value={asOfYear}
+                      onChange={(e) => setAsOfYear(e.target.value.replace(/[^0-9]/g, ''))}
+                    />
+                  )}
+                </span>
+              )}
             </>
           )}
 
@@ -943,6 +1020,23 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           onZoomDelta={adjustZoom}
           onChange={onChangeContent}
           onNavigateLink={onNavigateLink}
+          chronologyIndex={chronologyIndex}
+          asOf={asOf}
+          onRequestMilestone={(lineFrom) => setMilestoneRequest({ replaceLineFrom: lineFrom })}
+        />
+      )}
+      {milestoneRequest && chronologyIndex && (
+        <MilestoneDialog
+          index={chronologyIndex}
+          onClose={() => {
+            setMilestoneRequest(null);
+          }}
+          onInsert={(line, dateText) => {
+            const byName = new Map(chronologyIndex.eras.map((e) => [e.name.toLowerCase(), e]));
+            const when = resolveWhen(dateText, chronologyIndex.calendar, byName);
+            editorHandleRef.current?.insertMilestone(line, when.ok ? when.from : 0, milestoneRequest.replaceLineFrom);
+            setMilestoneRequest(null);
+          }}
         />
       )}
 

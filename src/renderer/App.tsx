@@ -20,6 +20,7 @@ import {
   UserCheck,
   X,
   Images,
+  CalendarClock,
   Eraser,
 } from 'lucide-react';
 import { getReleaseNoteForVersion } from '../shared/changelog';
@@ -73,6 +74,8 @@ import { UpdatePill } from './components/Common/UpdatePanel';
 import { ImageRemovedModal as RemovedImagePrompt, type RemovedImage } from './components/Modals/ImageRemovedModal';
 import { prepareImage } from './images/compressImage';
 import { GalleryView } from './components/Gallery/GalleryView';
+import { ChronologyView } from './components/Chronology/ChronologyView';
+import { useChronology } from './components/Chronology/useChronology';
 import { EmptyNotesModal } from './components/Modals/EmptyNotesModal';
 import type { GalleryGrid } from '../shared/galleryGrid';
 import { AboutMenu } from './components/Common/AboutMenu';
@@ -84,7 +87,7 @@ type LeftTab = 'files' | 'search' | 'tags' | 'starred';
 
 interface OpenTab {
   id: string;
-  kind: 'file' | 'graph' | 'gallery';
+  kind: 'file' | 'graph' | 'gallery' | 'chronology';
   path?: string;
   title: string;
 }
@@ -97,6 +100,7 @@ interface WorkspaceColumn {
 
 const GRAPH_TAB_ID = '__osmium_global_graph__';
 const GALLERY_TAB_ID = '__osmium_gallery__';
+const CHRONOLOGY_TAB_ID = '__osmium_chronology__';
 
 function createTabFromId(tabId: string, entries: VaultEntry[]): OpenTab | null {
   if (tabId === GRAPH_TAB_ID) {
@@ -104,6 +108,9 @@ function createTabFromId(tabId: string, entries: VaultEntry[]): OpenTab | null {
   }
   if (tabId === GALLERY_TAB_ID) {
     return { id: GALLERY_TAB_ID, kind: 'gallery', title: 'Gallery' };
+  }
+  if (tabId === CHRONOLOGY_TAB_ID) {
+    return { id: CHRONOLOGY_TAB_ID, kind: 'chronology', title: 'Chronology' };
   }
   const entry = entries.find((e) => e.path === tabId);
   if (!entry || entry.kind === 'folder') return null;
@@ -130,6 +137,8 @@ export const App: React.FC = () => {
   });
 
   const [snapshot, setSnapshot] = useState<VaultSnapshot | null>(null);
+  // Chronology (0.12): lifespans, eras and milestones, rebuilt from notes as they change.
+  const chronologyIndex = useChronology(snapshot?.notes, snapshot?.config.chronology);
   const snapshotRef = useRef<VaultSnapshot | null>(null);
   snapshotRef.current = snapshot;
   const [showVaultPicker, setShowVaultPicker] = useState(false);
@@ -353,6 +362,20 @@ export const App: React.FC = () => {
     },
     [activeColumnId]
   );
+
+  const openChronologyTab = useCallback(() => {
+    setColumns((prev) =>
+      prev.map((col) => {
+        if (col.id !== activeColumnId) return col;
+        const exists = col.tabs.some((t) => t.id === CHRONOLOGY_TAB_ID);
+        return {
+          ...col,
+          tabs: exists ? col.tabs : [...col.tabs, { id: CHRONOLOGY_TAB_ID, kind: 'chronology', title: 'Chronology' }],
+          activeTabId: CHRONOLOGY_TAB_ID,
+        };
+      })
+    );
+  }, [activeColumnId]);
 
   const closeTab = useCallback((colId: string, tabId: string) => {
     setColumns((prev) =>
@@ -718,6 +741,9 @@ export const App: React.FC = () => {
         e.preventDefault();
         setLeftOpen(true);
         setLeftTab('search');
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        if (snapshot) openChronologyTab();
       } else if (mod && e.shiftKey && e.key.toLowerCase() === 'g') {
         e.preventDefault();
         if (snapshot) openGalleryTab();
@@ -746,7 +772,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [snapshot, openGlobalGraphTab, openGalleryTab, editorZoom, handleUpdateZoom]);
+  }, [snapshot, openGlobalGraphTab, openGalleryTab, openChronologyTab, editorZoom, handleUpdateZoom]);
 
   const handleOpenExistingVault = async () => {
     const folder = await window.osmium.pickVaultFolder();
@@ -1541,6 +1567,13 @@ export const App: React.FC = () => {
             <Images size={17} />
           </button>
           <button
+            className={`ribbon-btn ${activeTab?.kind === 'chronology' ? 'active' : ''}`}
+            title="Chronology — lifespans, eras and gaps (Ctrl+Shift+Y)"
+            onClick={() => snapshot && openChronologyTab()}
+          >
+            <CalendarClock size={17} />
+          </button>
+          <button
             className={`ribbon-btn ${showCleanup ? 'active' : ''}`}
             title="Clean up empty notes"
             onClick={() => snapshot && setShowCleanup(true)}
@@ -1914,6 +1947,8 @@ export const App: React.FC = () => {
                             <GitFork size={13} color="var(--accent-teal)" />
                           ) : tab.kind === 'gallery' ? (
                             <Images size={13} color="var(--accent-sage)" />
+                          ) : tab.kind === 'chronology' ? (
+                            <CalendarClock size={13} color="var(--accent-teal)" />
                           ) : tab.path?.endsWith('.kanban') ? (
                             <KanbanSquare size={13} color="var(--accent-plum)" />
                           ) : tab.path?.endsWith('.canvas') ? (
@@ -1995,6 +2030,16 @@ export const App: React.FC = () => {
                         </button>
                       </div>
                     </div>
+                  ) : colTab.kind === 'chronology' ? (
+                    <ChronologyView
+                      index={chronologyIndex}
+                      notes={snapshot.notes}
+                      chronology={snapshot.config.chronology}
+                      readOnly={syncState.mode === 'connected' && syncState.myAccess === 'view'}
+                      onOpenNote={(p, line) => void openFileTab(p, line)}
+                      onToast={showToast}
+                      onSnapshot={setSnapshot}
+                    />
                   ) : colTab.kind === 'gallery' ? (
                     <GalleryView
                       entries={snapshot.entries}
@@ -2092,6 +2137,7 @@ export const App: React.FC = () => {
                       autoStartDictation={pendingDictatePath === colTab.path}
                       syncActive={syncIsLive}
                       readOnly={syncState.mode === 'connected' && syncState.myAccess === 'view'}
+                      chronologyIndex={chronologyIndex}
                       localProfile={appConfig.userProfile ?? null}
                       isMasterOfVault={syncState.isMasterOfVault}
                       activeLocks={syncState.locksByNote[colTab.path] ?? []}
@@ -2219,6 +2265,21 @@ export const App: React.FC = () => {
           onToast={showToast}
           editorFont={editorFont}
           onUpdateEditorFont={(id) => void handleUpdateEditorFont(id)}
+          chronology={
+            snapshot
+              ? {
+                  index: chronologyIndex,
+                  notes: snapshot.notes,
+                  settings: snapshot.config.chronology,
+                  readOnly: syncState.mode === 'connected' && syncState.myAccess === 'view',
+                  onOpenNote: (p) => {
+                    setShowSettings(false);
+                    void openFileTab(p);
+                  },
+                  onSnapshot: setSnapshot,
+                }
+              : undefined
+          }
         />
       )}
 

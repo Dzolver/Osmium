@@ -205,3 +205,42 @@ describe('queries and summary', () => {
     expect(text.length).toBeLessThan(900);
   });
 });
+
+describe('editor helpers', () => {
+  it('analyses one note as the editor sees it (frontmatter included)', async () => {
+    const { analyzeMilestones } = await import('../src/shared/chronology/chronology');
+    const idx = buildChronology(world(), cal);
+    const ms = analyzeMilestones('---\nstart: 1\n---\n@@ 1500 | b\nx\n@@ Dawn | a', cal, idx.eras);
+    expect(ms.map((m) => [m.line, m.rawDate])).toEqual([
+      [3, '1500'],
+      [5, 'Dawn'],
+    ]);
+    expect(ms[1].outOfOrder).toEqual({ suggestion: '1500' });
+  });
+  it('moves a milestone card with its text, never touching dates', async () => {
+    const { moveMilestoneBlock } = await import('../src/shared/chronology/chronology');
+    const text = 'intro\n\n@@ 1 | A\na1\na2\n\n@@ 2 | B\nb1\n\n@@ 3 | C\nc1\n\n## After\nrest';
+    expect(moveMilestoneBlock(text, 2, 0)).toBe('intro\n\n@@ 3 | C\nc1\n\n@@ 1 | A\na1\na2\n\n@@ 2 | B\nb1\n\n## After\nrest');
+    expect(moveMilestoneBlock(text, 0, 3)).toBe('intro\n\n@@ 2 | B\nb1\n\n@@ 3 | C\nc1\n\n@@ 1 | A\na1\na2\n\n## After\nrest');
+    expect(moveMilestoneBlock(text, 1, 1)).toBe(text);
+  });
+});
+
+describe('reading view', () => {
+  it('renders milestone lines as card headers, escaped, and leaves code alone', async () => {
+    const { renderMilestoneHeaders } = await import('../src/renderer/components/Editor/markdownRender');
+    const out = renderMilestoneHeaders('@@ 1350-03 | The <img src=x onerror=alert(1)>\ntext\n```\n@@ 1 | code\n```\n@@ start 1200');
+    expect(out).toContain('<div class="osm-ms-card-head"><span class="osm-ms-date">1350-03</span><span class="osm-ms-title">The &lt;img');
+    expect(out).not.toContain('<img');
+    expect(out).toContain('@@ 1 | code');
+    expect(out).toContain('<div class="osm-ms-life">Starts 1200</div>');
+  });
+});
+
+describe('out-of-order suggestions', () => {
+  it('suggests a date that really comes after the previous card, at the finest needed precision', () => {
+    const idx = buildChronology([note('N.md', [], { start: 0 }, '@@ 1350-03 | a\n\n@@ 1100 | b')], cal);
+    const s = idx.notes.get('N.md')!.milestones[1].outOfOrder!.suggestion;
+    expect(s).toBe('1350-03');
+  });
+});

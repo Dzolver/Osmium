@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Moon, Puzzle, RotateCcw, Settings2, Sun, X } from 'lucide-react';
+import { CalendarClock, Check, Moon, Puzzle, RotateCcw, Settings2, Sun, X } from 'lucide-react';
 import { McpPluginPanel } from '../Plugins/McpPluginPanel';
 import soulRenderMark from '../../assets/soulrender-mark.svg';
 import { FontPicker } from '../Common/FontPicker';
@@ -7,7 +7,9 @@ import { UpdatePanel } from '../Common/UpdatePanel';
 import { AppearanceSection } from './AppearanceSection';
 import { DEFAULT_EDITOR_FONT_ID, type FontOption } from '../../../shared/fonts';
 import { resolveTheme, THEME_PRESETS } from '../../../shared/themes';
-import type { ThemeColors, ThemeSettings, UpdaterStatus } from '../../../shared/types';
+import type { ParsedNote, ThemeColors, ThemeSettings, UpdaterStatus, VaultChronologySettings, VaultSnapshot } from '../../../shared/types';
+import type { ChronologyIndex } from '../../../shared/chronology/chronology';
+import { TimelineSetupPanel } from '../Chronology/TimelineSetupPanel';
 
 interface SettingsModalProps {
   themeSettings: ThemeSettings;
@@ -24,6 +26,15 @@ interface SettingsModalProps {
   onToast?: (msg: string) => void;
   editorFont: FontOption;
   onUpdateEditorFont: (fontId: string) => void;
+  /** Settings → Chronology (needs an open vault). */
+  chronology?: {
+    index: ChronologyIndex;
+    notes: Record<string, ParsedNote>;
+    settings: VaultChronologySettings | undefined;
+    readOnly: boolean;
+    onOpenNote: (path: string) => void;
+    onSnapshot?: (snapshot: VaultSnapshot) => void;
+  };
 }
 
 const COLOR_FIELDS: Array<{ key: keyof ThemeColors; label: string }> = [
@@ -52,9 +63,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToast,
   editorFont,
   onUpdateEditorFont,
+  chronology,
 }) => {
   const { preset, colors } = resolveTheme(themeSettings);
-  const [tab, setTab] = React.useState<'general' | 'plugins'>('general');
+  const [tab, setTab] = React.useState<'general' | 'plugins' | 'chronology'>('general');
   // Changing the update source requires a native confirmation, so commit on Enter/blur only.
 
   return (
@@ -82,6 +94,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button role="tab" aria-selected={tab === 'plugins'} className={tab === 'plugins' ? 'active' : ''} onClick={() => setTab('plugins')}>
                 <Puzzle size={13} /> Plugins
               </button>
+              {chronology && (
+                <button role="tab" aria-selected={tab === 'chronology'} className={tab === 'chronology' ? 'active' : ''} onClick={() => setTab('chronology')}>
+                  <CalendarClock size={13} /> Chronology
+                </button>
+              )}
             </div>
           </div>
           <button className="icon-btn" onClick={onClose}>
@@ -98,7 +115,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             gap: 20,
           }}
         >
-          {tab === 'plugins' ? (
+          {tab === 'chronology' && chronology ? (
+            <TimelineSetupPanel
+              index={chronology.index}
+              notes={chronology.notes}
+              chronology={chronology.settings}
+              readOnly={chronology.readOnly}
+              onOpenNote={chronology.onOpenNote}
+              onSnapshot={chronology.onSnapshot}
+              onToast={(m) => onToast?.(m)}
+            />
+          ) : tab === 'plugins' ? (
             <McpPluginPanel onToast={onToast} />
           ) : (
           <>

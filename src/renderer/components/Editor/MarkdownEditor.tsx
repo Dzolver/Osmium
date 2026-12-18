@@ -1,3 +1,5 @@
+import type { ChronologyIndex } from '../../../shared/chronology/chronology';
+import { milestoneCards, milestoneInsertPos, refreshMilestonesEffect, type MilestoneContext } from './milestoneCards';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   autocompletion,
@@ -109,6 +111,11 @@ export interface MarkdownEditorHandle {
   insertTextAtCursor: (text: string) => void;
   /** Save image files and embed them at the cursor. */
   addImages: (files: File[]) => void;
+  /**
+   * Insert a milestone line (`@@ date | title`). With `replaceLineFrom`, it replaces that line (the
+   * `@@` the user typed); otherwise it goes where its date belongs among the note's milestones.
+   */
+  insertMilestone: (line: string, at: number, replaceLineFrom?: number) => void;
 }
 
 interface MarkdownEditorProps {
@@ -137,6 +144,12 @@ interface MarkdownEditorProps {
   onAddImages?: (files: File[]) => Promise<string[]>;
   /** View-only (e.g. a view-only collaborator in a Sync Session). */
   readOnly?: boolean;
+  /** Chronology for milestone cards (0.12). */
+  chronologyIndex?: ChronologyIndex | null;
+  /** Fold milestones after this day ordinal ("As of"). */
+  asOf?: number | null;
+  /** Typing `@@` on an empty line: open the milestone date picker for that line. */
+  onRequestMilestone?: (lineFrom: number) => void;
 }
 
 interface EditorContextData {
@@ -1114,8 +1127,13 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   onNavigateLink,
   onAddImages,
   readOnly = false,
+  chronologyIndex = null,
+  asOf = null,
+  onRequestMilestone,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const milestoneCtxRef = useRef<MilestoneContext>({ index: null, asOf: null, mode: 'live', readOnly: false });
+  milestoneCtxRef.current = { index: chronologyIndex, asOf, mode, readOnly, onRequestMilestone };
   const viewRef = useRef<EditorView | null>(null);
   const latestOnChange = useRef(onChange);
   latestOnChange.current = onChange;
@@ -1431,6 +1449,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         historyCompartment.of([history(), keymap.of(historyKeymap)]),
         collabCompartment.of([]),
         readOnlyCompartment.of(readOnlyExt(readOnly)),
+        milestoneCards(milestoneCtxRef),
         lineNumbersCompartment.of(mode === 'source' ? lineNumbers() : []),
         themeCompartment.of(createEditorThemeExtension(themeMode, editorZoom)),
         EditorState.transactionFilter.of((tr) => {
@@ -1689,6 +1708,34 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             effects: EditorView.scrollIntoView(sel.from + insert.length),
           });
         },
+        insertMilestone: (msLine: string, at: number, replaceLineFrom?: number) => {
+          const doc = view.state.doc;
+          if (replaceLineFrom !== undefined && replaceLineFrom <= doc.length) {
+            const line = doc.lineAt(replaceLineFrom);
+            const insert = `${msLine}\n`;
+            view.dispatch({
+              changes: { from: line.from, to: line.to, insert },
+              selection: { anchor: line.from + insert.length },
+              userEvent: 'input',
+            });
+            view.focus();
+            return;
+          }
+          const index = milestoneCtxRef.current.index;
+          const text = doc.toString();
+          const { pos, needsGapBefore } = index
+            ? milestoneInsertPos(text, index, at)
+            : { pos: text.length, needsGapBefore: true };
+          const prefix = needsGapBefore && text.length && !text.endsWith('\n\n') ? (text.endsWith('\n') ? '\n' : '\n\n') : '';
+          const insert = `${prefix}${msLine}\n${needsGapBefore ? '' : '\n'}`;
+          view.dispatch({
+            changes: { from: pos, to: pos, insert },
+            selection: { anchor: pos + prefix.length + msLine.length + 1 },
+            scrollIntoView: true,
+            userEvent: 'input',
+          });
+          view.focus();
+        },
         addImages: (files: File[]) => {
           addImagesAt(view, view.state.selection.main.head, files);
         },
@@ -1841,6 +1888,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     view.dispatch({ effects: readOnlyCompartment.reconfigure(readOnlyExt(readOnly)) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readOnly, readOnlyCompartment]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: refreshMilestonesEffect.of(null) });
+  }, [chronologyIndex, asOf, mode, readOnly]);
 
   useEffect(() => {
     const view = viewRef.current;
