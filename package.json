@@ -246,7 +246,7 @@
     "electron": "^34.2.0",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.25.0",
-    "jsdom": "^25.0.1",
+    "jsdom": "^31.3.0",
     "lib0": "^0.2.120",
     "lucide-react": "^0.475.0",
     "marked": "^15.0.7",
