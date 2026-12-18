@@ -3712,3 +3712,186 @@ html[data-appearance='eink'] .strata-spin {
 .tree-more:hover {
   color: var(--text-primary);
 }
+
+/* Tab bar: drag to reorder, right-click menu (0.13.1) */
+.tab-item.drop-before {
+  box-shadow: inset 2px 0 0 var(--accent-teal);
+}
+.tab-item.drop-after {
+  box-shadow: inset -2px 0 0 var(--accent-teal);
+}
+.tab-item[draggable='true']:active {
+  cursor: grabbing;
+}
+.tab-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1199;
+}
+
+/* #tag chips and the notes-with-this-tag popover (0.13.1) */
+.cm-tag-pill[data-osmium-tag],
+.tag-pill[data-osmium-tag] {
+  cursor: pointer;
+}
+.cm-tag-pill[data-osmium-tag]:hover {
+  background: color-mix(in srgb, var(--accent-sage) 30%, transparent);
+}
+.cm-tag-life,
+.tag-pill.tag-life {
+  background: color-mix(in srgb, var(--accent-amber) 18%, transparent);
+  color: var(--accent-amber);
+}
+.tag-popover {
+  position: fixed;
+  z-index: 1250;
+  width: 320px;
+  max-height: 370px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 32px rgba(10, 12, 16, 0.55);
+}
+.tag-popover-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-sage);
+}
+.tag-popover-head strong {
+  color: var(--text-primary);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag-popover-count {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.tag-popover-life {
+  font-size: 11.5px;
+  color: var(--accent-amber);
+}
+.tag-popover-filter {
+  width: 100%;
+}
+.tag-popover-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.tag-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.tag-popover-item:hover {
+  background: var(--bg-hover);
+}
+.tag-popover-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag-popover-via {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.tag-popover-empty {
+  padding: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Strata readability (0.13.1): names, era labels, era filter */
+.strata-name-layer,
+.strata-era-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.strata-name {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 220px;
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 17px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--bg-editor, var(--bg-primary)) 72%, transparent);
+  border-radius: 999px;
+  will-change: transform;
+}
+.strata-name.focus {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--accent-teal) 30%, var(--bg-editor, var(--bg-primary)));
+}
+.strata-name.selected {
+  outline: 1px solid var(--accent-teal);
+}
+.strata-era-layer .strata-era-label {
+  margin-left: -8px;
+  padding: 1px 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--bg-editor, var(--bg-primary)) 80%, transparent);
+  border-left: 2px solid var(--accent-teal);
+  white-space: pre;
+}
+.strata-era-filter {
+  position: relative;
+}
+.strata-era-menu {
+  position: absolute;
+  z-index: 1200;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 240px;
+  max-height: 340px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 32px rgba(10, 12, 16, 0.55);
+}
+.strata-era-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.strata-era-option:hover {
+  background: var(--bg-hover);
+}
+.strata-era-option em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--text-secondary);
+}

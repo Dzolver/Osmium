@@ -273,6 +273,25 @@ interface RawMilestone {
 }
 
 /** Split a note body into milestones, plus any `@@ start`/`@@ end` lines. Code blocks are skipped. */
+/**
+ * Lifespan tags: `#start/1350`, `#end/Second-Age`, `#start/1350-03-12`. In era names a dash or
+ * underscore stands for a space (tags can't hold spaces); dates keep their dashes. Fenced and
+ * inline code are skipped. First tag of each kind wins.
+ */
+export function lifespanTags(body: string): { start?: string; end?: string } {
+  const out: { start?: string; end?: string } = {};
+  const masked = body.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, (m) => ' '.repeat(m.length)).replace(/`[^`\n]*`/g, (m) => ' '.repeat(m.length));
+  const re = /(?:^|[\s([{"'])#(start|end)\/([^\s#,;)\]}"']+)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(masked)) !== null) {
+    const kind = m[1].toLowerCase() as 'start' | 'end';
+    if (out[kind]) continue;
+    const raw = m[2].replace(/[.!?]+$/, '');
+    out[kind] = DATE_RE.test(raw) ? raw : raw.replace(/[-_]+/g, ' ').trim();
+  }
+  return out;
+}
+
 export function scanMilestones(body: string): {
   milestones: RawMilestone[];
   lifespan: { start?: string; end?: string };
@@ -507,8 +526,9 @@ export function buildChronology(
       if (propEnd && lifespan.end && propEnd !== lifespan.end) {
         warnings.push(`end: ${propEnd} and @@ end ${lifespan.end} disagree; the property wins`);
       }
-      startLabel = propStart ?? lifespan.start ?? null;
-      endLabel = propEnd ?? lifespan.end ?? null;
+      const tagLife = lifespanTags(n.body);
+      startLabel = propStart ?? lifespan.start ?? tagLife.start ?? null;
+      endLabel = propEnd ?? lifespan.end ?? tagLife.end ?? null;
       if (startLabel) {
         const r = resolveWhen(startLabel, cal, byName);
         if (r.ok) from = r.from;
@@ -1034,6 +1054,9 @@ export function calendarConflicts(
     const { milestones, lifespan } = scanMilestones(n.body);
     check(n.path, '@@ start', lifespan.start ?? null);
     check(n.path, '@@ end', lifespan.end ?? null);
+    const tagLife = lifespanTags(n.body);
+    check(n.path, '#start', tagLife.start ?? null);
+    check(n.path, '#end', tagLife.end ?? null);
     for (const m of milestones) check(n.path, `line ${m.line + 1}`, m.rawDate);
   }
   return out;

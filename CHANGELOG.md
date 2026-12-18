@@ -2,6 +2,14 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.13.1 — A Readable City, Clickable Tags and Tidier Tabs (2026-12-19)
+
+- **A Readable City:** Strata now names every building at its foot (busiest and nearest first, never overlapping) and labels the eras down the side. Hovering or selecting a note fades everything except that note and its links, as in the graph. Busier notes are wider, with a Size by links setting. The era filter shows only the notes alive in the eras you tick.
+- **Precise Milestones from the City:** Adding a milestone from a building starts with the year you pointed at and the month ready to pick, and a building's nearby milestones can now be edited right there, down to the day.
+- **Undated Notes Fixed:** Notes without dates in Strata no longer show striped, flickering tops.
+- **Clickable Tags:** Every #tag is a chip as you type, in any script, and clicking one lists the notes that share it (nested tags too, so #location shows #location/harbor). Lifespans can be tags: #start/1350 and #end/Second-Age set when a note begins and ends.
+- **Tabs:** Right-click a tab to close it, the others, the tabs to its left or right, or all of them. Drag tabs to reorder them, or into another column. Middle-click closes a tab.
+
 ## 0.13.0 — Strata: Your Vault as a City (2026-12-19)
 
 - **Strata: Your Vault as a City:** Switch the Chronology view to Strata to see every dated note as a building standing where the graph puts it. Height is time and each era is a floor: filled where the note has a milestone, see-through where nothing is written yet. Buildings start and end with their notes, and open-ended ones fade out at the top. Colours follow your graph groups, and each group can have its own shape. See docs/STRATA.md.

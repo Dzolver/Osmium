@@ -7,6 +7,8 @@ Strata is the 3D view of [Chronology](CHRONOLOGY.md). Open **Chronology** (ribbo
 - **A building lives as long as its note.** It starts at the note's `start:` (floating, if that's mid-era) and stops at its `end:` with a solid roof. With no `end:` it rises to the top and fades out.
 - **Filled or hollow floors.** A floor is filled when the note has a milestone in that era. It's hollow (a see-through outline) when the note existed then but nothing is written: a gap to fill.
 - **Colours and shapes come from the graph.** Colours follow your node-graph colour groups. Use the **shapes** button to give each group its own building (square, rectangle, circle, rhombus, triangle or hexagon). Other notes are squares.
+- **Busier notes are wider**, like bigger nodes in the graph: the more links, the wider the building. **Size by links** sets how much (all the way left: every building the same size).
+- **Names** stand at the foot of each building, so you can read the city without hovering. The best-linked and nearest come first; names that would overlap are left out until you move closer. Era names and years run down the left edge of the city.
 
 ## Moving around
 
@@ -17,8 +19,9 @@ Strata is the 3D view of [Chronology](CHRONOLOGY.md). Open **Chronology** (ribbo
 | Wheel | Zoom (towards the pointer) |
 | **Show the whole city** button | Frame everything |
 | **Top-down** button | Look straight down, like the graph |
-| Hover a building | See its name, lifespan, the date and era at that height, and the milestone there |
-| Click | Select it |
+| Hover a building | See its name, lifespan, the date and era at that height, and the milestone there. Everything except that note and the notes it links with fades back, as in the graph |
+| Click | Select it (it and its links stay highlighted) |
+| Esc, or click empty ground | Clear the selection |
 | Double-click | Open the note at the milestone you pointed at |
 
 ### Find
@@ -37,7 +40,8 @@ Press **Esc** to clear the band.
 Right-click a building for these options:
 
 - **Open note**.
-- **Add milestone at …**: opens the milestone dialog with the date you pointed at. The milestone goes into the note in date order.
+- **Add milestone near …**: opens the milestone dialog with the year you pointed at and the month ready to pick, so you can make the date exact (or change the year). The milestone goes into the note in date order.
+- **Edit "…"**: the note's milestones nearest where you pointed. Change the date (down to the day) or the title.
 - **Set end…**: gives the note an `end:` date or era.
 
 Right-click the ground and choose **New note here…**. Enter a name, a start, and optionally an end. The new building stands where you clicked.
@@ -46,7 +50,8 @@ In a session where you're view-only, these options aren't shown.
 
 ## Options
 
-- **Eras**: which level of nested eras the floors follow.
+- **Era filter** (**All eras ▾**): tick one or more eras to see only the notes alive in them; the picked eras are lit across the city. Undated notes are hidden while filtering.
+- **Eras**: which level of nested eras the floors follow and are labelled by.
 - **Gaps to**: only show hollow floors up to the chosen era. Later gaps are left out, so you can work through history in order.
 - **Undated**: show notes without dates as low slabs on the ground.
 - **Detail**: how much of the city near the view is drawn as full buildings. **Low** suits older or integrated graphics, **High** suits a strong graphics card.

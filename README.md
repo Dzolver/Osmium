@@ -40,7 +40,13 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
-## What's new in 0.13.0
+## What's new in 0.13.1
+
+- **Strata is easier to read:** names on every building, era labels, graph-style fading on hover, wider buildings for busier notes, a multi-era filter, and precise milestone dates (and edits) straight from the city.
+- **Clickable `#tags`** list every note that shares them; `#start/1350` and `#end/Second-Age` set a note's lifespan.
+- **Tabs:** right-click to close others, left, right or all; drag to reorder.
+
+### 0.13.0
 
 - **Strata, your vault as a city.** In **Chronology**, switch to **Strata**: every dated note is a building where the graph puts it, height is time, eras are floors (filled where something is written, see-through where it's a gap), coloured and shaped by graph group. Search, hover, double-click to open at a milestone, and right-click to add milestones, end dates or new notes. Guide: [docs/STRATA.md](docs/STRATA.md).
 - **Built for huge vaults.** Near buildings are drawn in full, far ones become fading point clouds; the city is built in the background and its layout is saved. Tested with 100,000 notes and 1.5 million floors.

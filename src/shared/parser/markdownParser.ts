@@ -144,6 +144,23 @@ export function extractFrontmatter(raw: string): FrontmatterExtractResult {
   }
 }
 
+const TAG_FIRST = 'A-Za-z_\\u00C0-\\u024F\\u0400-\\u04FF\\u3040-\\u30FF\\u4E00-\\u9FFF\\uAC00-\\uD7AF';
+const TAG_REST = '\\w\\u00C0-\\u024F\\u0400-\\u04FF\\u3040-\\u30FF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\-/';
+
+/**
+ * Inline `#tag`: group 1 is what comes before the `#`, group 2 the tag. A tag starts with a letter
+ * (Latin, Cyrillic, kana, CJK or Hangul) or `_`, then letters, digits, `_`, `-` and `/` (nested
+ * tags like `#start/1350`). One pattern for the index, the editor and the reading view.
+ */
+export function inlineTagRegex(): RegExp {
+  return new RegExp(`(^|[\\s([{"'])#([${TAG_FIRST}][${TAG_REST}]*)`, 'g');
+}
+
+/** Tags made only of hex digits are colours (#ff00aa), not tags. */
+export function isTagLikeColor(tag: string): boolean {
+  return /^[0-9a-fA-F]{6}$/.test(tag) || /^[0-9a-fA-F]{8}$/.test(tag);
+}
+
 function normalizeTag(tag: string): string {
   return tag.trim().replace(/^#+/, '').replace(/\/+$/, '');
 }
@@ -278,10 +295,10 @@ export function parseMarkdownNote(
 
   // Extract inline #tags
   const inlineTagSet = new Set<string>();
-  const tagRegex = /(?:^|[\s([{"'])#([A-Za-z_\u00C0-\u024F\u0400-\u04FF\u4E00-\u9FFF\uAC00-\uD7AF][\w\u00C0-\u024F\u0400-\u04FF\u4E00-\u9FFF\uAC00-\uD7AF\-/]*)/g;
+  const tagRegex = inlineTagRegex();
   let tagMatch: RegExpExecArray | null;
   while ((tagMatch = tagRegex.exec(maskedBody)) !== null) {
-    const cleaned = normalizeTag(tagMatch[1]);
+    const cleaned = normalizeTag(tagMatch[2]);
     if (cleaned && !isLikelyHexColor(cleaned)) {
       inlineTagSet.add(cleaned);
     }

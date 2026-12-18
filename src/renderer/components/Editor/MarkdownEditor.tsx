@@ -66,7 +66,8 @@ import type {
   VaultEntry,
 } from '../../../shared/types';
 import { checkRangesOverlap } from '../../../shared/sync/syncProtocol';
-import { parseWikiLinkContent } from '../../../shared/parser/markdownParser';
+import { inlineTagRegex, isTagLikeColor, parseWikiLinkContent } from '../../../shared/parser/markdownParser';
+import { emitTagClick, lifespanTagTitle } from '../../tags/tagEvents';
 import {
   addTableColumn,
   addTableRow,
@@ -1044,18 +1045,22 @@ function buildLiveDecorations(
           }
         }
 
-        // Inline #tags
-        const tagRegex = /(?:^|[\s([{"'])#([A-Za-z_][\w\-/]*)/g;
+        // Inline #tags (same pattern as the index); click to list notes with the tag.
+        const tagRegex = inlineTagRegex();
         let tm: RegExpExecArray | null;
         while ((tm = tagRegex.exec(lineText)) !== null) {
-          if (/^[0-9a-fA-F]{6}$/.test(tm[1])) continue;
-          const hashIdx = lineText.indexOf('#', tm.index);
-          const absStart = line.from + hashIdx;
-          const absEnd = absStart + 1 + tm[1].length;
+          const tag = tm[2].replace(/\/+$/, '');
+          if (isTagLikeColor(tag)) continue;
+          const absStart = line.from + tm.index + tm[1].length;
+          const absEnd = absStart + 1 + tag.length;
+          const life = lifespanTagTitle(tag);
           decos.push({
             from: absStart,
             to: absEnd,
-            deco: Decoration.mark({ class: 'cm-tag-pill' }),
+            deco: Decoration.mark({
+              class: life ? 'cm-tag-pill cm-tag-life' : 'cm-tag-pill',
+              attributes: { 'data-osmium-tag': tag, title: life ?? `#${tag}: click to see notes with this tag` },
+            }),
           });
         }
       }
@@ -1400,6 +1405,15 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       },
       mousedown: (event, view) => {
         setSelectionMenu(null);
+        const tagEl = (event.target as HTMLElement | null)?.closest('[data-osmium-tag]');
+        if (tagEl && event.button === 0 && (ctxRef.current.mode !== 'source' || event.ctrlKey || event.metaKey)) {
+          const tag = tagEl.getAttribute('data-osmium-tag');
+          if (tag) {
+            event.preventDefault();
+            emitTagClick(tag, event.clientX, event.clientY);
+            return true;
+          }
+        }
         const targetEl = (event.target as HTMLElement | null)?.closest('[data-osmium-target]');
         if (!targetEl) return false;
         if (ctxRef.current.mode === 'source' && !event.ctrlKey && !event.metaKey) {

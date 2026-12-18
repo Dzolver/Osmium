@@ -8,7 +8,7 @@
  * - Pinned notes never move.
  * - The random source is seeded, so the same input gives the same city on every machine.
  */
-import { BUILDING_SIZE } from './strataModel';
+import { BUILDING_SIZE, degreeNorms, SIZE_GAIN } from './strataModel';
 
 export interface StrataLayoutInput {
   nodes: string[];
@@ -31,6 +31,8 @@ export interface StrataLayoutResult {
   ticks: number;
   placedNew: number;
   ms: number;
+  /** Clean-up work: buildings moved to a free spot, spots tried, push-apart passes. */
+  stats?: { relocated: number; legalSteps: number; relaxPasses: number };
 }
 
 /** Small seeded PRNG (mulberry32). */
@@ -54,6 +56,7 @@ export function layoutSignature(nodes: string[], links: Array<[string, string]>)
       h = Math.imul(h, 16777619) >>> 0;
     }
   };
+  mix('v2|'); // layout rules changed (0.13.1: room for buildings sized by links)
   for (const n of [...nodes].sort()) mix(`n:${n}|`);
   for (const [a, b] of links
     .map(([a, b]) => (a < b ? [a, b] : [b, a]))
@@ -124,8 +127,27 @@ export function layoutStrata(
     adj[fill[lb[k]]++] = la[k];
   }
 
-  const spacing = BUILDING_SIZE * 3;
-  const linkDistance = opts.linkDistance ?? BUILDING_SIZE * 4;
+  // Footprints: wider for better-linked notes (room for the Size by links setting at its widest).
+  const street = BUILDING_SIZE * 0.35;
+  const norms = degreeNorms(deg);
+  const R = new Float64Array(n);
+  let maxR = BUILDING_SIZE / 2;
+  let area = 0;
+  let sumGap = 0;
+  for (let i = 0; i < n; i++) {
+    R[i] = (BUILDING_SIZE / 2) * (1 + SIZE_GAIN * norms[i]);
+    if (R[i] > maxR) maxR = R[i];
+    area += (2 * R[i] + street) ** 2;
+    sumGap += 2 * R[i] + street;
+  }
+  /** Closest any two building centres may get. */
+  const minGap = 2 * maxR + street;
+  const meanR = n ? (sumGap / n - street) / 2 : BUILDING_SIZE / 2;
+  // Every distance in the layout scales with the typical footprint, so wider buildings get a
+  // roomier city instead of a pile of overlaps to untangle afterwards.
+  const scale = (2 * meanR + street) / (BUILDING_SIZE + street);
+  const spacing = BUILDING_SIZE * 3 * scale;
+  const linkDistance = (opts.linkDistance ?? BUILDING_SIZE * 4) * scale;
   let radius = 0;
   let knownCount = 0;
   for (let i = 0; i < n; i++)
@@ -195,13 +217,11 @@ export function layoutStrata(
   const VY = new Float64Array(n);
   const cell = linkDistance * 1.05;
   const repulse = linkDistance * linkDistance * 0.5;
-  /** Closest two building centres may get (footprint plus a street). */
-  const minGap = BUILDING_SIZE * 1.35;
   const homeK = 0.3;
   const gravity = fresh ? 0.02 : 0.004;
   // Gravity only reels in notes beyond the radius the city needs at its size. Pulling everything
   // to the centre would build up pressure and crush the middle of large vaults.
-  const targetR = Math.sqrt((n * (minGap * 1.6) ** 2) / Math.PI);
+  const targetR = Math.sqrt((area * 1.6 ** 2) / Math.PI);
   let alpha = fresh ? 1 : 0.35;
   const decay = Math.pow(0.01, 1 / Math.max(1, ticks));
   const nextInCell = new Int32Array(n);
@@ -259,10 +279,11 @@ export function layoutStrata(
                 VY[i] += fy;
                 VX[j] -= fx;
                 VY[j] -= fy;
-                if (d2 < minGap * minGap) {
+                const need = R[i] + R[j] + street;
+                if (d2 < need * need) {
                   // Hard collision: push the pair apart directly so buildings never stand inside each other.
                   const d = Math.sqrt(d2);
-                  const push = ((minGap - d) / d) * 0.5;
+                  const push = ((need - d) / d) * 0.5;
                   const px = ex * push;
                   const py = ey * push;
                   if (!fixed[i]) {
@@ -289,7 +310,9 @@ export function layoutStrata(
       const ey = Y[j] - Y[i];
       const d = Math.sqrt(ex * ex + ey * ey) || 1e-3;
       // Capped so a long link reels its ends in over many ticks instead of flinging them across.
-      const stretch = Math.max(-linkDistance, Math.min(linkDistance * 2, d - linkDistance));
+      // Rest length leaves room for both footprints, and for the crowd around a busy note.
+      const rest = linkDistance + (R[i] + R[j] - 2 * meanR);
+      const stretch = Math.max(-rest, Math.min(rest * 2, d - rest));
       const f = (stretch / d) * alpha * 0.25;
       const wi = 1 / Math.max(1, Math.min(deg[i], deg[j]));
       VX[i] += ex * f * wi;
@@ -322,6 +345,74 @@ export function layoutStrata(
     alpha *= decay;
     if (opts.onProgress && tick % 5 === 0) opts.onProgress(tick / ticks);
   }
+  let relocated = 0;
+  let legalSteps = 0;
+  let relaxPasses = 0;
+  // Relax: a few push-apart passes on a flat grid settle most overlaps cheaply, so the
+  // spot-by-spot search below has fewer left to place (more passes don't help).
+  if (n > 1) {
+    const cellR = minGap;
+    const nextR = new Int32Array(n);
+    for (let pass = 0; pass < 8; pass++) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (let i = 0; i < n; i++) {
+        if (X[i] < minX) minX = X[i];
+        if (X[i] > maxX) maxX = X[i];
+        if (Y[i] < minY) minY = Y[i];
+        if (Y[i] > maxY) maxY = Y[i];
+      }
+      const gw = Math.min(8192, Math.max(1, Math.ceil((maxX - minX) / cellR) + 1));
+      const gh = Math.min(8192, Math.max(1, Math.ceil((maxY - minY) / cellR) + 1));
+      const head = new Int32Array(gw * gh).fill(-1);
+      const cx = (x: number) => Math.min(gw - 1, Math.floor((x - minX) / cellR));
+      const cy = (y: number) => Math.min(gh - 1, Math.floor((y - minY) / cellR));
+      for (let i = 0; i < n; i++) {
+        const c = cy(Y[i]) * gw + cx(X[i]);
+        nextR[i] = head[c];
+        head[c] = i;
+      }
+      let moved = 0;
+      for (let i = 0; i < n; i++) {
+        const gx = cx(X[i]);
+        const gy = cy(Y[i]);
+        for (let yy = Math.max(0, gy - 1); yy <= Math.min(gh - 1, gy + 1); yy++) {
+          for (let xx = Math.max(0, gx - 1); xx <= Math.min(gw - 1, gx + 1); xx++) {
+            for (let j = head[yy * gw + xx]; j !== -1; j = nextR[j]) {
+              if (j <= i) continue;
+              let ex = X[i] - X[j];
+              let ey = Y[i] - Y[j];
+              let d2 = ex * ex + ey * ey;
+              const need = R[i] + R[j] + street;
+              if (d2 >= need * need) continue;
+              if (d2 < 1e-6) {
+                ex = rand() - 0.5;
+                ey = rand() - 0.5;
+                d2 = ex * ex + ey * ey;
+              }
+              const d = Math.sqrt(d2);
+              const share = fixed[i] || fixed[j] ? 1 : 0.5;
+              const push = ((need - d) / d) * share * 1.05;
+              if (!fixed[i]) {
+                X[i] += ex * push;
+                Y[i] += ey * push;
+              }
+              if (!fixed[j]) {
+                X[j] -= ex * push;
+                Y[j] -= ey * push;
+              }
+              moved++;
+            }
+          }
+        }
+      }
+      relaxPasses++;
+      if (moved <= n * 0.0005) break;
+    }
+  }
+
   // Legalize: each note claims its spot, or the nearest free one, so no two buildings ever stand
   // closer than minGap. Pinned first, then known notes, then the busiest notes; deterministic.
   if (n > 1) {
@@ -330,7 +421,7 @@ export function layoutStrata(
     );
     const taken = new Map<number, number[]>();
     const keyOf = (cx: number, cy: number) => cx * 2_000_003 + cy;
-    const free = (x: number, y: number): boolean => {
+    const free = (x: number, y: number, ri: number): boolean => {
       const cx = Math.floor(x / minGap);
       const cy = Math.floor(y / minGap);
       for (let dx = -1; dx <= 1; dx++) {
@@ -340,7 +431,8 @@ export function layoutStrata(
           for (const j of bucket) {
             const ex = X[j] - x;
             const ey = Y[j] - y;
-            if (ex * ex + ey * ey < minGap * minGap) return false;
+            const need = ri + R[j] + street;
+            if (ex * ex + ey * ey < need * need) return false;
           }
         }
       }
@@ -353,7 +445,8 @@ export function layoutStrata(
       else taken.set(k, [i]);
     };
     for (const i of order) {
-      if (!fixed[i] && !free(X[i], Y[i])) {
+      if (!fixed[i] && !free(X[i], Y[i], R[i])) {
+        relocated++;
         // Rings of candidate spots around the wanted one, nearest first.
         let done = false;
         for (let ring = 1; ring < 400 && !done; ring++) {
@@ -364,7 +457,8 @@ export function layoutStrata(
             const ang = ((st + turn) / steps) * Math.PI * 2;
             const x = X[i] + Math.cos(ang) * r;
             const y = Y[i] + Math.sin(ang) * r;
-            if (free(x, y)) {
+            legalSteps++;
+            if (free(x, y, R[i])) {
               X[i] = x;
               Y[i] = y;
               done = true;
@@ -380,5 +474,5 @@ export function layoutStrata(
   for (let i = 0; i < n; i++)
     positions[ids[i]] = [Math.round(X[i] * 100) / 100, Math.round(Y[i] * 100) / 100];
   opts.onProgress?.(1);
-  return { positions, ticks, placedNew, ms: Date.now() - t0 };
+  return { positions, ticks, placedNew, ms: Date.now() - t0, stats: { relocated, legalSteps, relaxPasses } };
 }

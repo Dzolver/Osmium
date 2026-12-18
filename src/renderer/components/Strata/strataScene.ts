@@ -17,6 +17,7 @@ import {
   SEG_FILLED,
   SEG_STRAGGLER,
   SEGMENT_STRIDE,
+  SIZE_GAIN,
   STRATA_HEIGHT,
   STRATA_SHAPES,
   selectNearSegments,
@@ -195,7 +196,11 @@ attribute float aCap;
 attribute vec4 iPos;    // x, z, y0, height
 attribute vec3 iColor;
 attribute float iFlags;
+attribute float iLinks;
+attribute float iDim;
 uniform float uSize;
+uniform float uSizeK;
+varying float vDim;
 varying vec3 vColor;
 varying vec3 vNormal;
 varying float vEdge;
@@ -208,12 +213,14 @@ varying float vHot;
 uniform vec2 uHover;
 uniform vec2 uSelected;
 void main() {
-  vec3 p = vec3(position.x * uSize + iPos.x, iPos.z + position.y * iPos.w, position.z * uSize + iPos.y);
+  float size = uSize * (1.0 + uSizeK * ${SIZE_GAIN.toFixed(3)} * iLinks);
+  vec3 p = vec3(position.x * size + iPos.x, iPos.z + position.y * iPos.w, position.z * size + iPos.y);
+  vDim = iDim;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   vColor = iColor;
   vNormal = normal;
-  vEdge = aEdge * uSize;
+  vEdge = aEdge * size;
   vCap = aCap;
   vYLocal = position.y;
   vH = iPos.w;
@@ -243,7 +250,9 @@ varying float vH;
 varying float vFlags;
 varying float vDist;
 varying float vHot;
-float bit(float f, float b) { return mod(floor(f / b), 2.0); }
+varying float vDim;
+// Flags arrive as an interpolated float (52 can come out as 51.9999): round before reading bits.
+float bit(float f, float b) { return mod(floor((floor(f + 0.5)) / b), 2.0); }
 // Keep every group colour readable against the theme background (muted defaults vanish otherwise).
 vec3 liftContrast(vec3 c, vec3 bg) {
   vec3 w = vec3(0.299, 0.587, 0.114);
@@ -300,6 +309,11 @@ void main() {
     else col = mix(col, uBg, f * 0.8);
   }
   col = mix(col, uAccent, vHot * 0.45);
+  // Focus: everything but the hovered or selected note and its links fades back, as in the graph.
+  if (vDim > 0.5) {
+    col = mix(col, uBg, 0.8);
+    alpha *= uHollowPass > 0.5 ? 0.3 : 1.0;
+  }
   float fog = smoothstep(uFogNear, uFogFar, vDist);
   col = mix(col, uBg, fog * 0.7);
   gl_FragColor = vec4(col, alpha);
@@ -316,6 +330,7 @@ uniform float uChunk;
 uniform float uPointSize;
 uniform float uFadeNear;
 uniform float uFadeFar;
+uniform float uPointDim;
 varying vec3 vColor;
 varying float vAlpha;
 void main() {
@@ -331,8 +346,8 @@ void main() {
   gl_Position = projectionMatrix * mv;
   float d = length(mv.xyz);
   gl_PointSize = clamp(uPointSize * 420.0 / d, 1.2, 7.0);
-  float filled = mod(aFlags, 2.0);
-  vAlpha = (1.0 - smoothstep(uFadeNear, uFadeFar, d)) * mix(0.35, 0.95, filled);
+  float filled = mod(floor(aFlags + 0.5), 2.0);
+  vAlpha = (1.0 - smoothstep(uFadeNear, uFadeFar, d)) * mix(0.35, 0.95, filled) * uPointDim;
   vColor = color;
 }
 `;
@@ -375,6 +390,10 @@ interface InstanceBuffers {
   pos: Float32Array;
   color: Float32Array;
   flags: Float32Array;
+  links: Float32Array;
+  dim: Float32Array;
+  /** Building index per instance (to update dimming without a rebuild). */
+  building: Uint32Array;
   cap: number;
 }
 
@@ -394,7 +413,7 @@ export class StrataScene {
   private maskOrigin = new THREE.Vector2();
   private maskSize = new THREE.Vector2(1, 1);
   private eraGroup = new THREE.Group();
-  private bandMesh: THREE.Mesh | null = null;
+  private bandMeshes: THREE.Mesh[] = [];
   private ground: THREE.Mesh;
   private gridLines: THREE.LineSegments | null = null;
   private nearIndices: Uint32Array = new Uint32Array(0);
@@ -464,6 +483,7 @@ export class StrataScene {
 
     const common = {
       uSize: { value: BUILDING_SIZE },
+      uSizeK: { value: 0.6 },
       uBg: { value: new THREE.Color('#111') },
       uInk: { value: new THREE.Color('#ddd') },
       uAccent: { value: new THREE.Color('#6fd') },
@@ -508,6 +528,7 @@ export class StrataScene {
         uPointSize: { value: 2.2 },
         uFadeNear: { value: 800 },
         uFadeFar: { value: 4000 },
+        uPointDim: { value: 1 },
         uBg: common.uBg,
         uInk: common.uInk,
         uEink: common.uEink,
@@ -666,7 +687,7 @@ export class StrataScene {
     const verts: number[] = [];
     const ys = new Set<number>();
     for (const e of model.eraPlanes)
-      if (e.depth === 0) {
+      if (e.depth === 0 || e.depth === this.eraLevel) {
         ys.add(+e.y0.toFixed(3));
         ys.add(+e.y1.toFixed(3));
       }
@@ -737,31 +758,85 @@ export class StrataScene {
 
   /** Highlight a time band (an era or event) across the city; null clears it. */
   setBand(band: { y0: number; y1: number; color: string } | null): void {
-    if (this.bandMesh) {
-      this.scene.remove(this.bandMesh);
-      this.bandMesh.geometry.dispose();
-      (this.bandMesh.material as THREE.Material).dispose();
-      this.bandMesh = null;
+    this.setBands(band ? [band] : []);
+  }
+
+  /** Highlight several time bands at once (e.g. the eras picked in the filter). */
+  setBands(bands: Array<{ y0: number; y1: number; color: string }>): void {
+    for (const mesh of this.bandMeshes) {
+      this.scene.remove(mesh);
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
     }
-    if (band && this.model) {
+    this.bandMeshes = [];
+    if (this.model) {
       const b = this.model.bounds;
       const span = Math.max(b.maxX - b.minX, b.maxZ - b.minZ) + 60;
-      const h = Math.max(band.y1 - band.y0, 0.6);
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(span, h, span),
-        new THREE.MeshBasicMaterial({
-          color: band.color,
-          transparent: true,
-          opacity: 0.08,
-          depthWrite: false,
-        })
-      );
-      mesh.position.set((b.minX + b.maxX) / 2, band.y0 + h / 2, (b.minZ + b.maxZ) / 2);
-      mesh.renderOrder = 3;
-      this.bandMesh = mesh;
-      this.scene.add(mesh);
+      for (const band of bands) {
+        const h = Math.max(band.y1 - band.y0, 0.6);
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(span, h, span),
+          new THREE.MeshBasicMaterial({ color: band.color, transparent: true, opacity: 0.07, depthWrite: false })
+        );
+        mesh.position.set((b.minX + b.maxX) / 2, band.y0 + h / 2, (b.minZ + b.maxZ) / 2);
+        mesh.renderOrder = 3;
+        this.bandMeshes.push(mesh);
+        this.scene.add(mesh);
+      }
     }
     this.needsRender = true;
+  }
+
+  // ----- focus, size, bands --------------------------------------------------------------------
+
+  private focusMask: Uint8Array | null = null;
+  private nearBuildingList = new Uint32Array(0);
+  private eraLevel = 0;
+
+  /** Buildings near the view (drawn in full), best linked first, at most 4,000. */
+  nearBuildings(): Uint32Array {
+    return this.nearBuildingList;
+  }
+
+  /** Which nesting level of eras gets floor lines (top-level boundaries always do). */
+  setEraLevel(depth: number): void {
+    this.eraLevel = depth;
+    if (this.model) {
+      const b = this.model.bounds;
+      const span = Math.max(b.maxX - b.minX, b.maxZ - b.minZ) + 60;
+      this.buildEraLines(this.model, (b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2, span);
+    }
+    this.needsRender = true;
+  }
+
+  /**
+   * Keep these buildings (by index) at full strength and fade the rest, as the graph does on
+   * hover. null shows everything normally.
+   */
+  setFocus(buildings: Iterable<number> | null): void {
+    const m = this.model;
+    if (!m || !buildings) this.focusMask = null;
+    else {
+      const mask = new Uint8Array(m.buildings.length);
+      for (const b of buildings) if (b < mask.length) mask[b] = 1;
+      this.focusMask = mask;
+    }
+    // Faded buildings move to the see-through pass: rebuild the near set (a few ms).
+    if (this.model) this.updateLod(true);
+    this.pointMat.uniforms.uPointDim.value = this.focusMask ? 0.25 : 1;
+    this.needsRender = true;
+  }
+
+  /** How much more links widen a building (0 = all the same, 1 = the most). */
+  setSizeByLinks(k: number): void {
+    this.solidMat.uniforms.uSizeK.value = Math.max(0, Math.min(1, k));
+    this.needsRender = true;
+  }
+
+  /** Footprint radius of a building at the current size setting. */
+  buildingRadius(buildingIndex: number): number {
+    const links = this.model?.buildingLinks[buildingIndex] ?? 0;
+    return (BUILDING_SIZE / 2) * (1 + this.solidMat.uniforms.uSizeK.value * SIZE_GAIN * links);
   }
 
   // ----- picking ---------------------------------------------------------------------------------
@@ -782,7 +857,6 @@ export class StrataScene {
     const o = ray.ray.origin;
     const d = ray.ray.direction;
     const m = this.model;
-    const R = BUILDING_SIZE * 0.5;
     const a = d.x * d.x + d.z * d.z;
     let best = Infinity;
     let hit: StrataHit | null = null;
@@ -793,6 +867,7 @@ export class StrataScene {
       const cz = m.segments[off + 1];
       const y0 = m.segments[off + 2];
       const y1 = y0 + m.segments[off + 3];
+      const R = this.buildingRadius(m.segmentBuilding[i]);
       const fx = o.x - cx;
       const fz = o.z - cz;
       let t = Infinity;
@@ -863,6 +938,9 @@ export class StrataScene {
       pos: new Float32Array(cap * 4),
       color: new Float32Array(cap * 3),
       flags: new Float32Array(cap),
+      links: new Float32Array(cap),
+      dim: new Float32Array(cap),
+      building: new Uint32Array(cap),
       cap,
     };
     const g = mesh.geometry as THREE.InstancedBufferGeometry;
@@ -878,6 +956,8 @@ export class StrataScene {
       'iFlags',
       new THREE.InstancedBufferAttribute(buf.flags, 1).setUsage(THREE.DynamicDrawUsage)
     );
+    g.setAttribute('iLinks', new THREE.InstancedBufferAttribute(buf.links, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('iDim', new THREE.InstancedBufferAttribute(buf.dim, 1).setUsage(THREE.DynamicDrawUsage));
     // three.js remembers the first buffers' size as the most instances it will ever draw; forget it
     // when the buffers grow, or only the first few hundred buildings would show.
     delete (g as THREE.InstancedBufferGeometry & { _maxInstanceCount?: number })._maxInstanceCount;
@@ -917,7 +997,9 @@ export class StrataScene {
     const slotOf = (i: number) => {
       const shape = m.buildingShape[m.segmentBuilding[i]] ?? 0;
       const flags = m.segments[i * SEGMENT_STRIDE + 7];
-      const solid = (flags & SEG_FILLED) !== 0 || (flags & SEG_STRAGGLER) !== 0;
+      // Faded (out of focus) buildings go see-through, so the focused ones show through them.
+      const faded = this.focusMask !== null && !this.focusMask[m.segmentBuilding[i]];
+      const solid = !faded && ((flags & SEG_FILLED) !== 0 || (flags & SEG_STRAGGLER) !== 0);
       return shape * 2 + (solid ? 0 : 1);
     };
     for (let k = 0; k < sel.count; k++) counts[slotOf(sel.indices[k])]++;
@@ -941,6 +1023,10 @@ export class StrataScene {
       b.color[j * 3 + 1] = m.segments[o + 5];
       b.color[j * 3 + 2] = m.segments[o + 6];
       b.flags[j] = m.segments[o + 7];
+      const bi = m.segmentBuilding[i];
+      b.building[j] = bi;
+      b.links[j] = m.buildingLinks[bi] ?? 0;
+      b.dim[j] = this.focusMask && !this.focusMask[bi] ? 1 : 0;
     }
     this.meshes.forEach((sm, s) => {
       for (const [mesh, slot] of [
@@ -949,7 +1035,7 @@ export class StrataScene {
       ] as const) {
         const g = mesh.geometry as THREE.InstancedBufferGeometry;
         g.instanceCount = counts[slot];
-        for (const name of ['iPos', 'iColor', 'iFlags']) {
+        for (const name of ['iPos', 'iColor', 'iFlags', 'iLinks', 'iDim']) {
           const attr = g.getAttribute(name) as THREE.InstancedBufferAttribute;
           attr.clearUpdateRanges();
           attr.addUpdateRange(0, counts[slot] * attr.itemSize);
@@ -969,6 +1055,18 @@ export class StrataScene {
       if (mx >= 0 && mz >= 0 && mx < w && mz < this.maskSize.y) data[mz * w + mx] = 255;
     }
     this.mask.needsUpdate = true;
+    // Buildings drawn in full (label candidates), best linked first.
+    const seenB = new Uint8Array(m.buildings.length);
+    const near: number[] = [];
+    for (let k = 0; k < sel.count; k++) {
+      const bi = m.segmentBuilding[sel.indices[k]];
+      if (!seenB[bi]) {
+        seenB[bi] = 1;
+        near.push(bi);
+      }
+    }
+    near.sort((x, y) => (m.buildingLinks[y] ?? 0) - (m.buildingLinks[x] ?? 0));
+    this.nearBuildingList = Uint32Array.from(near.slice(0, 4000));
     this.stats.instances = sel.count;
     this.stats.lodRebuilds++;
     this.stats.lastLodMs = performance.now() - t0;
@@ -1006,7 +1104,8 @@ export class StrataScene {
   }
 
   render(): void {
-    if (this.contextLost) return;
+    // Our flag can lag the browser by an event; three.js would fail compiling on a lost context.
+    if (this.contextLost || this.renderer.getContext().isContextLost()) return;
     const t0 = performance.now();
     this.needsRender = false;
     this.renderer.render(this.scene, this.camera);

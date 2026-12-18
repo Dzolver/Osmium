@@ -17,6 +17,7 @@ import {
 import type { StrataLayoutFile } from '../../../shared/strata/strataLayoutFile';
 import {
   insertMilestoneText,
+  replaceMilestoneLine,
   safeNoteName,
   setFrontmatterField,
 } from '../../../shared/strata/noteEdits';
@@ -35,6 +36,7 @@ import {
   type StrataComputeRequest,
   type StrataComputeResult,
 } from './strataCompute';
+import { StrataLabels } from './strataLabels';
 import { DETAIL_BUDGET, StrataScene, type StrataDetail, type StrataHit } from './strataScene';
 import StrataWorker from './strataWorker?worker&inline';
 
@@ -56,6 +58,10 @@ interface Prefs {
   showStragglers: boolean;
   depth: number;
   hollowUpTo: number | null;
+  /** 0..1: how much more links widen a building. */
+  sizeByLinks: number;
+  /** Note names at the foot of each stack. */
+  showNames: boolean;
 }
 
 /** Load-phase timestamps (read by the stress test; cheap). */
@@ -69,7 +75,7 @@ const mark = (name: string) => {
 
 const PREFS_KEY = 'osmium.strata.prefs';
 const loadPrefs = (): Prefs => {
-  const d: Prefs = { detail: 'medium', showStragglers: false, depth: 0, hollowUpTo: null };
+  const d: Prefs = { detail: 'medium', showStragglers: false, depth: 0, hollowUpTo: null, sizeByLinks: 0.6, showNames: true };
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>;
     return {
@@ -77,6 +83,9 @@ const loadPrefs = (): Prefs => {
       showStragglers: raw.showStragglers === true,
       depth: Number.isInteger(raw.depth) && (raw.depth as number) >= 0 ? (raw.depth as number) : 0,
       hollowUpTo: Number.isInteger(raw.hollowUpTo) ? (raw.hollowUpTo as number) : null,
+      sizeByLinks:
+        typeof raw.sizeByLinks === 'number' && raw.sizeByLinks >= 0 && raw.sizeByLinks <= 1 ? raw.sizeByLinks : d.sizeByLinks,
+      showNames: raw.showNames !== false,
     };
   } catch {
     return d;
@@ -95,7 +104,15 @@ type Menu =
   | { kind: 'ground'; x: number; y: number; at: { x: number; z: number } };
 
 type Dialog =
-  | { kind: 'milestone'; path: string; date: string }
+  | {
+      kind: 'milestone';
+      path: string;
+      date: string;
+      /** Where the user pointed, shown as a hint. */
+      hint?: string;
+      /** Editing this existing milestone instead of adding one. */
+      edit?: { rawDate: string; title: string };
+    }
   | { kind: 'end'; path: string; date: string }
   | { kind: 'note'; at: { x: number; z: number } | null }
   | { kind: 'shapes' };
@@ -140,9 +157,12 @@ export const StrataView: React.FC<StrataViewProps> = ({
   const [menu, setMenu] = useState<Menu | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [search, setSearch] = useState('');
+  /** Era paths picked in the filter (empty: every era). */
+  const [eraFilter, setEraFilter] = useState<string[]>([]);
+  const [eraMenu, setEraMenu] = useState(false);
+  const labelsLayer = useRef<StrataLabels | null>(null);
   const [timings, setTimings] = useState<StrataComputeResult['timings'] | null>(null);
   const [stats, setStats] = useState({ instances: 0, points: 0 });
-  const labelsRef = useRef<HTMLDivElement | null>(null);
   const appearance = useAppearance();
   const editable = !readOnly;
   const shapes = useMemo(
@@ -179,6 +199,7 @@ export const StrataView: React.FC<StrataViewProps> = ({
     sceneRef.current = scene;
     mark('mounted');
     (host as HTMLElement & { __strata?: StrataScene }).__strata = scene;
+    labelsLayer.current = new StrataLabels(host);
     scene.onAfterLod = () =>
       setStats({ instances: scene.stats.instances, points: scene.stats.points });
     let giveUp: number | null = null;
@@ -198,6 +219,8 @@ export const StrataView: React.FC<StrataViewProps> = ({
     }
     return () => {
       if (giveUp !== null) window.clearTimeout(giveUp);
+      labelsLayer.current?.dispose();
+      labelsLayer.current = null;
       scene.dispose();
       sceneRef.current = null;
     };
@@ -231,6 +254,14 @@ export const StrataView: React.FC<StrataViewProps> = ({
   useEffect(() => {
     sceneRef.current?.setDetail(prefs.detail);
   }, [prefs.detail, sceneGen]);
+
+  useEffect(() => {
+    sceneRef.current?.setSizeByLinks(prefs.sizeByLinks);
+  }, [prefs.sizeByLinks, sceneGen]);
+
+  useEffect(() => {
+    sceneRef.current?.setEraLevel(prefs.depth);
+  }, [prefs.depth, sceneGen, model]);
 
   // ----- inputs: layout, colours ----------------------------------------------------------------
   useEffect(() => {
@@ -286,6 +317,17 @@ export const StrataView: React.FC<StrataViewProps> = ({
   // ----- compute --------------------------------------------------------------------------------
   const apply = useCallback(
     (res: StrataComputeResult) => {
+      // A newer request has superseded this one, but a new layout is still the latest layout:
+      // keep and save it, or the next build would find nothing new to save.
+      if (res.layout && !isGuest) {
+        // Keep spots it doesn't know yet (e.g. a building just placed by hand).
+        const kept = layoutRef.current?.positions ?? {};
+        const positions = { ...res.layout.positions };
+        for (const [p, xy] of Object.entries(kept)) if (!positions[p]) positions[p] = xy;
+        const merged: StrataLayoutFile = { ...res.layout, positions };
+        layoutRef.current = merged;
+        void window.osmium.saveStrataLayout(merged).catch(() => undefined);
+      }
       if (res.id !== reqId.current) return;
       mark('result');
       const m = hydrateModel(res.model);
@@ -297,10 +339,6 @@ export const StrataView: React.FC<StrataViewProps> = ({
       lastPoints.current = res.points;
       sceneRef.current?.setModel(m, res.points, first);
       mark('shown');
-      if (res.layout && !isGuest) {
-        layoutRef.current = res.layout;
-        void window.osmium.saveStrataLayout(res.layout).catch(() => undefined);
-      }
     },
     [model, isGuest]
   );
@@ -333,6 +371,7 @@ export const StrataView: React.FC<StrataViewProps> = ({
         depth: prefs.depth,
         showStragglers: prefs.showStragglers,
         hollowUpToEra: prefs.hollowUpTo,
+        eraFilter,
         pointBudget: POINT_BUDGET,
       };
       setBusy({ stage: 'Laying out the city', progress: 0 });
@@ -403,6 +442,7 @@ export const StrataView: React.FC<StrataViewProps> = ({
     prefs.depth,
     prefs.showStragglers,
     prefs.hollowUpTo,
+    eraFilter,
     layoutLoaded,
     layoutVersion,
     isGuest,
@@ -411,32 +451,91 @@ export const StrataView: React.FC<StrataViewProps> = ({
 
   useEffect(() => () => workerRef.current?.terminate(), []);
 
-  // ----- era labels (moved with the camera, outside React) ----------------------------------------
+  // ----- focus: the hovered or selected note and its links stay bright -----------------------------
+  const neighbours = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const [a, b] of links) {
+      (m.get(a) ?? m.set(a, []).get(a)!).push(b);
+      (m.get(b) ?? m.set(b, []).get(b)!).push(a);
+    }
+    return m;
+  }, [links]);
+  const buildingIndex = useMemo(() => new Map((model?.buildings ?? []).map((b, i) => [b.path, i])), [model]);
+  const focusPath = hover?.hit.building.path ?? selected;
+  const focus = useMemo(() => {
+    if (!focusPath) return null;
+    const set = new Set<number>();
+    const me = buildingIndex.get(focusPath);
+    if (me === undefined) return null;
+    set.add(me);
+    for (const n of neighbours.get(focusPath) ?? []) {
+      const bi = buildingIndex.get(n);
+      if (bi !== undefined) set.add(bi);
+    }
+    return set;
+  }, [focusPath, buildingIndex, neighbours]);
+  useEffect(() => {
+    sceneRef.current?.setFocus(focus);
+  }, [focus, model, sceneGen]);
+
+  // Esc clears the selection and any lit time band (when not typing somewhere).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || dialog || menu) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (!hostRef.current?.isConnected || !hostRef.current.offsetParent) return;
+      setSelected(null);
+      sceneRef.current?.setSelected(null);
+      sceneRef.current?.setBand(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [dialog, menu]);
+
+  // Picked eras are lit as bands across the city.
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene || !model) return;
+    const color = cssVar('--accent-teal', '#5e9ea0');
+    scene.setBands(
+      model.eraPlanes.filter((e) => eraFilter.includes(e.path)).map((e) => ({ y0: e.y0, y1: e.y1, color }))
+    );
+  }, [eraFilter, model, sceneGen]);
+
+  // ----- labels (moved with the camera, outside React) --------------------------------------------
+  const labelState = useRef({ showNames: prefs.showNames, focus, selected: null as number | null, depth: prefs.depth });
+  labelState.current = {
+    showNames: prefs.showNames,
+    focus,
+    selected: selected ? (buildingIndex.get(selected) ?? null) : null,
+    depth: prefs.depth,
+  };
   useEffect(() => {
     let raf = 0;
     let lastFrame = -1;
     const tick = () => {
       raf = requestAnimationFrame(tick);
       const scene = sceneRef.current;
-      const el = labelsRef.current;
-      if (!scene || !el || !model) return;
+      const layer = labelsLayer.current;
+      if (!scene || !layer || !model) return;
       if (scene.stats.frames === lastFrame) return;
       lastFrame = scene.stats.frames;
-      const b = model.bounds;
-      const kids = el.children;
-      model.eraPlanes
-        .filter((e) => e.depth === 0)
-        .forEach((e, i) => {
-          const node = kids[i] as HTMLElement | undefined;
-          if (!node) return;
-          const p = scene.project(b.minX - 20, (e.y0 + e.y1) / 2, b.maxZ + 20);
-          node.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
-          node.style.display = p.visible ? '' : 'none';
-        });
+      const st = labelState.current;
+      layer.update(scene, model, {
+        showNames: st.showNames,
+        focus: st.focus,
+        selected: st.selected,
+        eras: model.eraPlanes.filter((e) => e.depth === st.depth),
+      });
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [model]);
+  }, [model, sceneGen]);
+  // Label settings changed without the camera moving: draw a frame so the labels follow.
+  useEffect(() => {
+    sceneRef.current?.changed();
+  }, [prefs.showNames, prefs.depth, focus]);
 
   // ----- pointer ---------------------------------------------------------------------------------
   const pending = useRef<{ x: number; y: number } | null>(null);
@@ -470,6 +569,24 @@ export const StrataView: React.FC<StrataViewProps> = ({
 
   const dateAt = (y: number) =>
     model ? formatOrdinal(model.yToOrdinal(y), index.calendar, 'year') : '';
+
+  /** The innermost era at a height. */
+  const eraAtY = (y: number): string | null => {
+    if (!model) return null;
+    const o = model.yToOrdinal(y);
+    return index.eras.filter((e) => e.from <= o && e.to >= o).sort((a, b) => b.depth - a.depth)[0]?.name ?? null;
+  };
+
+  /** Up to three of a note's milestones nearest a height (to edit from the city). */
+  const nearestMilestones = (path: string, y: number) => {
+    const note = index.notes.get(path);
+    if (!note || !model) return [];
+    const o = model.yToOrdinal(y);
+    return note.milestones
+      .filter((m) => m.at !== null)
+      .sort((a, b) => Math.abs(a.at! - o) - Math.abs(b.at! - o))
+      .slice(0, 3);
+  };
 
   const onClick = (e: React.MouseEvent) => {
     if (!onCanvas(e) || !isClick(e)) return;
@@ -572,10 +689,21 @@ export const StrataView: React.FC<StrataViewProps> = ({
   };
 
   // ----- edits ------------------------------------------------------------------------------------
-  const editNote = async (path: string, change: (text: string) => string, done: string) => {
+  /** Change a note's text; `change` returns null when there's nothing to do (with `notFound` shown). */
+  const editNote = async (
+    path: string,
+    change: (text: string) => string | null,
+    done: string,
+    notFound = 'Nothing to change'
+  ) => {
     try {
       const text = await window.osmium.readFile(path);
-      const snap = await window.osmium.writeFile(path, change(text));
+      const next = change(text);
+      if (next === null) {
+        onToast(notFound);
+        return;
+      }
+      const snap = await window.osmium.writeFile(path, next);
       onSnapshot?.(snap);
       onToast(done);
     } catch (err) {
@@ -687,6 +815,71 @@ export const StrataView: React.FC<StrataViewProps> = ({
             </select>
           </label>
         )}
+        <div className="strata-era-filter">
+          <button
+            className={`low-btn${eraFilter.length ? ' primary' : ''}`}
+            aria-haspopup="listbox"
+            aria-expanded={eraMenu}
+            title="Show only notes alive in the eras you pick"
+            onClick={() => setEraMenu((v) => !v)}
+          >
+            {eraFilter.length === 0
+              ? 'All eras'
+              : eraFilter.length === 1
+                ? (index.eras.find((e) => e.path === eraFilter[0])?.name ?? '1 era')
+                : `${eraFilter.length} eras`}{' '}
+            ▾
+          </button>
+          {eraMenu && (
+            <>
+              <div className="tab-menu-backdrop" onMouseDown={() => setEraMenu(false)} />
+              <div className="strata-era-menu" role="listbox" aria-multiselectable="true" aria-label="Eras to show">
+                <button className="context-menu-item" onClick={() => setEraFilter([])}>
+                  {eraFilter.length === 0 ? '✓ ' : ''}All eras
+                </button>
+                {index.eras
+                  .filter((e) => Number.isFinite(e.from))
+                  .sort((a, b) => a.from - b.from || a.depth - b.depth)
+                  .map((e) => (
+                    <label key={e.path} className="strata-era-option" style={{ paddingLeft: 10 + e.depth * 14 }}>
+                      <input
+                        type="checkbox"
+                        checked={eraFilter.includes(e.path)}
+                        onChange={(ev) =>
+                          setEraFilter((cur) => (ev.target.checked ? [...cur, e.path] : cur.filter((p) => p !== e.path)))
+                        }
+                      />
+                      <span>{e.name}</span>
+                      <em>
+                        {e.startYear}–{e.endYear}
+                      </em>
+                    </label>
+                  ))}
+                {index.eras.length === 0 && <span className="context-menu-note">No eras yet</span>}
+              </div>
+            </>
+          )}
+        </div>
+        <label className="gallery-check" title="Make well-linked notes wider (like bigger nodes in the graph)">
+          Size by links
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            aria-label="Size by links"
+            value={prefs.sizeByLinks}
+            onChange={(e) => setPrefs({ ...prefs, sizeByLinks: Number(e.target.value) })}
+          />
+        </label>
+        <label className="gallery-check" title="Note names at the foot of each building">
+          <input
+            type="checkbox"
+            checked={prefs.showNames}
+            onChange={(e) => setPrefs({ ...prefs, showNames: e.target.checked })}
+          />
+          Names
+        </label>
         <label className="gallery-check" title="Show gaps (hollow floors) only up to this era">
           Gaps to
           <select
@@ -796,15 +989,6 @@ export const StrataView: React.FC<StrataViewProps> = ({
         onDoubleClick={onDoubleClick}
         onContextMenu={onContextMenu}
       >
-        <div className="strata-labels" ref={labelsRef} aria-hidden>
-          {model?.eraPlanes
-            .filter((e) => e.depth === 0)
-            .map((e) => (
-              <span key={e.path} className="strata-era-label">
-                {e.name}
-              </span>
-            ))}
-        </div>
         {error && <div className="strata-empty">{error}</div>}
         {glLost !== 'no' && (
           <div className="strata-empty" role="alert">
@@ -897,12 +1081,31 @@ export const StrataView: React.FC<StrataViewProps> = ({
                           kind: 'milestone',
                           path: menu.hit.building.path,
                           date: dateAt(menu.hit.y),
+                          hint: `You pointed at ${dateAt(menu.hit.y)}${eraAtY(menu.hit.y) ? ` (${eraAtY(menu.hit.y)})` : ''}. Pick a month and day for an exact date, or change the year.`,
                         });
                         setMenu(null);
                       }}
                     >
-                      Add milestone at {dateAt(menu.hit.y)}…
+                      Add milestone near {dateAt(menu.hit.y)}…
                     </button>
+                    {nearestMilestones(menu.hit.building.path, menu.hit.y).map((m) => (
+                      <button
+                        key={`${m.line}-${m.rawDate}`}
+                        className="context-menu-item"
+                        role="menuitem"
+                        onClick={() => {
+                          setDialog({
+                            kind: 'milestone',
+                            path: menu.hit.building.path,
+                            date: m.rawDate,
+                            edit: { rawDate: m.rawDate, title: m.title },
+                          });
+                          setMenu(null);
+                        }}
+                      >
+                        Edit “{m.title || m.rawDate}” ({m.rawDate})…
+                      </button>
+                    ))}
                     <button
                       className="context-menu-item"
                       role="menuitem"
@@ -941,11 +1144,24 @@ export const StrataView: React.FC<StrataViewProps> = ({
       {dialog?.kind === 'milestone' && (
         <MilestoneDialog
           index={index}
-          initial={{ date: dialog.date }}
+          initial={{ date: dialog.date, title: dialog.edit?.title }}
+          focus={dialog.edit ? 'year' : 'month'}
+          hint={dialog.hint}
+          editing={Boolean(dialog.edit)}
           onClose={() => setDialog(null)}
           onInsert={(line, dateText) => {
             const path = dialog.path;
+            const edit = dialog.edit;
             setDialog(null);
+            if (edit) {
+              void editNote(
+                path,
+                (text) => replaceMilestoneLine(text, edit.rawDate, edit.title, line),
+                'Milestone updated',
+                'That milestone was changed elsewhere, so nothing was edited'
+              );
+              return;
+            }
             const erasByName = new Map(index.eras.map((e) => [e.name.toLowerCase(), e]));
             const r = resolveWhen(dateText, index.calendar, erasByName);
             const at = r.ok ? r.from : 0;

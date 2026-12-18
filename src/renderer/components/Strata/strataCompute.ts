@@ -11,6 +11,7 @@ import { layoutSignature, layoutStrata } from '../../../shared/strata/strataLayo
 import {
   buildPointCloud,
   strataHeightFor,
+  degreeNorms,
   buildStrataModel,
   toModelData,
   type StrataModelData,
@@ -34,6 +35,8 @@ export interface StrataComputeRequest {
   depth: number;
   showStragglers: boolean;
   hollowUpToEra: number | null;
+  /** Era paths to show (empty: all). */
+  eraFilter: string[];
   pointBudget: number;
 }
 
@@ -97,6 +100,22 @@ export function computeStrata(
     positions = res.positions;
   }
   const t1 = performance.now();
+  // Link weight per note (unique neighbours), on the same scale the layout used for spacing.
+  const at = new Map(req.nodes.map((p, i) => [p, i]));
+  const deg = new Uint32Array(req.nodes.length);
+  const seen = new Set<string>();
+  for (const [a, b] of req.links) {
+    const i = at.get(a);
+    const j = at.get(b);
+    if (i === undefined || j === undefined || i === j) continue;
+    const key = i < j ? `${i}:${j}` : `${j}:${i}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deg[i]++;
+    deg[j]++;
+  }
+  const norms = degreeNorms(deg);
+  const linkNorms = new Map(req.nodes.map((p, i) => [p, norms[i]]));
   onProgress?.({ id: req.id, progress: 0, stage: 'model' });
   const posMap = new Map<string, { x: number; y: number }>();
   for (const n of req.nodes) {
@@ -109,6 +128,8 @@ export function computeStrata(
     hollowUpToEra: req.hollowUpToEra,
     shapes: req.shapes,
     height: strataHeightFor(posMap.values()),
+    linkNorms,
+    eraFilter: req.eraFilter,
   });
   const t2 = performance.now();
   const points = buildPointCloud(model, req.pointBudget);
@@ -128,6 +149,7 @@ export function transferables(r: StrataComputeResult): Transferable[] {
     r.model.segments.buffer as ArrayBuffer,
     r.model.segmentBuilding.buffer as ArrayBuffer,
     r.model.buildingShape.buffer as ArrayBuffer,
+    r.model.buildingLinks.buffer as ArrayBuffer,
     r.points.positions.buffer as ArrayBuffer,
     r.points.colors.buffer as ArrayBuffer,
     r.points.flags.buffer as ArrayBuffer,

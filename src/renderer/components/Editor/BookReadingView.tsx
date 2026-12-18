@@ -1,3 +1,4 @@
+import { handleTagChipClick } from '../../tags/tagEvents';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ParsedNote, VaultEntry } from '../../../shared/types';
@@ -67,6 +68,7 @@ export const BookReadingView: React.FC<BookReadingViewProps> = ({
   );
 
   const handleLinkClick = (e: React.MouseEvent) => {
+    if (handleTagChipClick(e)) return;
     const anchor = (e.target as HTMLElement).closest('a.wikilink');
     if (anchor) {
       e.preventDefault();

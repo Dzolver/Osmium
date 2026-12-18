@@ -8,6 +8,12 @@ interface MilestoneDialogProps {
   initial?: { date?: string; title?: string };
   onInsert: (line: string, dateText: string) => void;
   onClose: () => void;
+  /** Field to start in (default year). Strata starts at month: the year comes from the click. */
+  focus?: 'year' | 'month' | 'title';
+  /** A line under the heading, e.g. where in time the user pointed. */
+  hint?: string;
+  /** Editing an existing milestone instead of adding one. */
+  editing?: boolean;
 }
 
 /** Date picker for a milestone: a year with optional month and day, or an era. */
@@ -16,6 +22,9 @@ export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({
   initial,
   onInsert,
   onClose,
+  focus = 'year',
+  hint,
+  editing = false,
 }) => {
   const cal = index.calendar;
   const initialParsed = initial?.date ? parseDate(initial.date, cal) : null;
@@ -35,9 +44,12 @@ export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({
   const [title, setTitle] = useState(initial?.title ?? '');
   const yearRef = useRef<HTMLInputElement | null>(null);
 
+  const monthRef = useRef<HTMLSelectElement | null>(null);
+  const titleRef = useRef<HTMLInputElement | null>(null);
+
   useEffect(() => {
-    yearRef.current?.focus();
-  }, []);
+    (focus === 'month' ? monthRef.current : focus === 'title' ? titleRef.current : yearRef.current)?.focus();
+  }, [focus]);
 
   const dateText = useMemo(() => {
     if (mode === 'era') return index.eras.find((e) => e.path === era)?.name ?? '';
@@ -67,7 +79,7 @@ export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({
       <div
         className="modal-card milestone-dialog"
         role="dialog"
-        aria-label="Add milestone"
+        aria-label={editing ? 'Edit milestone' : 'Add milestone'}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === 'Escape') onClose();
@@ -78,7 +90,7 @@ export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({
         }}
       >
         <div className="milestone-dialog-head">
-          <Flag size={15} /> <strong>Milestone</strong>
+          <Flag size={15} /> <strong>{editing ? 'Edit milestone' : 'Milestone'}</strong>
           <button
             className="icon-btn"
             style={{ marginLeft: 'auto' }}
@@ -88,6 +100,7 @@ export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({
             <X size={14} />
           </button>
         </div>
+        {hint && <div className="timeline-hint">{hint}</div>}
         <div className="milestone-mode" role="tablist">
           <button
             role="tab"
@@ -126,7 +139,9 @@ export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({
             <label>
               Month
               <select
+                ref={monthRef}
                 className="low-input"
+                aria-label="Month"
                 value={month}
                 onChange={(e) => setMonth(e.target.value)}
               >
@@ -166,6 +181,7 @@ export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({
           </select>
         )}
         <input
+          ref={titleRef}
           className="low-input"
           placeholder="Title (optional), e.g. The Blight"
           value={title}
@@ -182,7 +198,7 @@ export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({
             Cancel
           </button>
           <button className="low-btn primary" disabled={!canInsert} onClick={submit}>
-            Add milestone
+            {editing ? 'Save' : 'Add milestone'}
           </button>
         </div>
       </div>

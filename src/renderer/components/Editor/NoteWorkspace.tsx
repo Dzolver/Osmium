@@ -1,3 +1,4 @@
+import { emitTagClick } from '../../tags/tagEvents';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FontPicker } from '../Common/FontPicker';
 import { NOTE_FONT_PROPERTY, resolveFont, type FontOption } from '../../../shared/fonts';
@@ -86,7 +87,6 @@ interface NoteWorkspaceProps {
   onChangeContent: (next: string) => void;
   onNavigateLink: (target: string, heading?: string) => void;
   onOpenLocalGraph: (path: string) => void;
-  onTagClick: (tag: string) => void;
   /** Default editor font (Settings → General), shown as the "Default" option. */
   defaultFont?: FontOption;
 }
@@ -125,7 +125,6 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   onNavigateLink,
   onOpenLocalGraph,
   defaultFont,
-  onTagClick,
 }) => {
   const titleFromPath =
     parsedNote?.title ?? notePath.split('/').pop()?.replace(/\.md$/i, '') ?? '';
@@ -961,7 +960,12 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           ))}
 
           {(parsedNote?.tags ?? []).map((t) => (
-            <span key={t} className="tag-pill" onClick={() => onTagClick(t)}>
+            <span
+              key={t}
+              className="tag-pill"
+              title={`#${t}: click to see notes with this tag`}
+              onClick={(e) => emitTagClick(t, e.clientX, e.clientY)}
+            >
               <Tag size={10} />#{t}
             </span>
           ))}

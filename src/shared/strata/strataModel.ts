@@ -33,6 +33,24 @@ export const STRATA_SHAPES: StrataShape[] = [
 export const STRATA_HEIGHT = 400;
 /** Footprint size of a building. */
 export const BUILDING_SIZE = 6;
+/** Most links make a building this much wider (times the Size by links setting, 0..1). */
+export const SIZE_GAIN = 1.4;
+
+/**
+ * 0..1 per note: how well linked it is, on a square-root scale against the 98th percentile (so
+ * one giant hub doesn't make everyone else tiny). Layout and model use the same numbers.
+ */
+export function degreeNorms(degrees: ArrayLike<number>): Float32Array {
+  const n = degrees.length;
+  const out = new Float32Array(n);
+  if (!n) return out;
+  const sorted = Float64Array.from(degrees as ArrayLike<number>).sort();
+  const ref = Math.max(1, sorted[Math.floor((n - 1) * 0.98)]);
+  const root = Math.sqrt(ref);
+  for (let i = 0; i < n; i++) out[i] = Math.min(1, Math.sqrt(degrees[i]) / root);
+  return out;
+}
+
 /** Height of a straggler (undated note) slab. */
 export const STRAGGLER_HEIGHT = 1.2;
 
@@ -93,6 +111,8 @@ export interface StrataModel {
   spans: Array<{ from: number; to: number }>;
   /** Shape index (into STRATA_SHAPES) per building. */
   buildingShape: Uint8Array;
+  /** 0..1 per building: how well linked (drives size with the Size by links setting). */
+  buildingLinks: Float32Array;
 }
 
 export const SEGMENT_STRIDE = 8;
@@ -109,6 +129,10 @@ export interface StrataModelOptions {
   shapes?: Map<string, StrataShape>;
   /** World height of the timeline (default: scaled to the city's footprint, see strataHeightFor). */
   height?: number;
+  /** 0..1 link weight per note path (see degreeNorms). */
+  linkNorms?: Map<string, number>;
+  /** Only notes alive during at least one of these eras (paths); undated notes are hidden then. */
+  eraFilter?: string[];
 }
 
 /** A city about as tall as it is wide reads like a tower; keep it lower than its footprint. */
@@ -294,12 +318,23 @@ export function buildStrataModel(
     .map((e, i) => ({ e, i, y0: ordinalToY(e.from), y1: ordinalToY(e.to + 1) }))
     .sort((a, b) => a.e.from - b.e.from);
 
+  const filterSpans = (opts.eraFilter ?? [])
+    .map((p) => index.eras.find((e) => e.path === p))
+    .filter((e): e is NonNullable<typeof e> => Boolean(e) && Number.isFinite(e!.from))
+    .map((e) => [e.from, e.to] as const);
+  const filtering = (opts.eraFilter?.length ?? 0) > 0;
+
   for (const n of index.notes.values()) {
     if (n.kind !== 'note') continue;
     const p = positions.get(n.path);
     if (!p) continue;
     const dated = isDated(n);
-    if (!dated && !opts.showStragglers) continue;
+    if (!dated && (!opts.showStragglers || filtering)) continue;
+    if (filtering && dated && hasTimeline) {
+      const f0 = n.from ?? index.timelineStart!;
+      const f1 = effectiveEnd(n, index) ?? index.timelineEnd!;
+      if (!filterSpans.some(([a, b]) => f0 <= b && f1 >= a)) continue;
+    }
     const color = hexToRgb(colors.get(n.path));
     const bIndex = buildings.length;
     const first = segN;
@@ -430,6 +465,7 @@ export function buildStrataModel(
     hasTimeline,
     height,
     spans,
+    buildingLinks: Float32Array.from(buildings.map((b) => opts.linkNorms?.get(b.path) ?? 0)),
     buildingShape: Uint8Array.from(
       buildings.map((b) => Math.max(0, STRATA_SHAPES.indexOf(opts.shapes?.get(b.path) ?? 'square')))
     ),

@@ -62,3 +62,20 @@ export function safeNoteName(name: string): string {
     .replace(/[. ]+$/, '')
     .slice(0, 120);
 }
+
+/**
+ * Replace an existing milestone line (`@@ <date> | <title>`) with `newLine`. Matches the first
+ * milestone line with that date and title; returns null if it's gone (edited elsewhere meanwhile).
+ */
+export function replaceMilestoneLine(text: string, rawDate: string, title: string, newLine: string): string | null {
+  const nl = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  const norm = (v: string) => v.trim().replace(/\s+/g, ' ');
+  const idx = lines.findIndex((l) => {
+    const m = /^\s*@@\s*([^|]*?)\s*(?:\|\s*(.*?))?\s*$/.exec(l);
+    return Boolean(m) && norm(m![1]) === norm(rawDate) && norm(m![2] ?? '') === norm(title);
+  });
+  if (idx < 0) return null;
+  lines[idx] = newLine;
+  return lines.join(nl);
+}

@@ -1,3 +1,4 @@
+import { handleTagChipClick } from '../../tags/tagEvents';
 import React, { useMemo } from 'react';
 import type { ParsedNote, VaultEntry } from '../../../shared/types';
 import { renderMarkdownToHtml } from './markdownRender';
@@ -47,6 +48,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
           fontSize: `${Math.round(15 * editorZoom * 10) / 10}px`,
         }}
         onClick={(e) => {
+          if (handleTagChipClick(e)) return;
           const anchor = (e.target as HTMLElement).closest('a.wikilink');
           if (anchor) {
             e.preventDefault();

@@ -4,7 +4,8 @@ import { imagePresentation, parseImageOptions } from '../../../shared/imageLayou
 import { resolveFont } from '../../../shared/fonts';
 import { marked } from 'marked';
 import { classifyAttachment, getPosixBasename, stripMdExtension } from '../../../shared/constants';
-import { extractFrontmatter, parseWikiLinkContent } from '../../../shared/parser/markdownParser';
+import { extractFrontmatter, inlineTagRegex, isTagLikeColor, parseWikiLinkContent } from '../../../shared/parser/markdownParser';
+import { lifespanTagTitle } from '../../tags/tagEvents';
 import type { ParsedNote, VaultEntry } from '../../../shared/types';
 
 export function escapeHtml(str: string): string {
@@ -28,7 +29,7 @@ export function sanitizeRenderedHtml(html: string): string {
   return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true },
     ALLOWED_URI_REGEXP: SAFE_URI,
-    ADD_ATTR: ['data-target', 'data-heading', 'data-osmium-col-placeholder'],
+    ADD_ATTR: ['data-target', 'data-heading', 'data-osmium-col-placeholder', 'data-osmium-tag'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'base', 'meta', 'link'],
     FORBID_ATTR: ['srcset', 'formaction', 'action', 'ping'],
   });
@@ -106,13 +107,14 @@ function renderInlineMarkdownFragment(
     )}" data-heading="${escapeHtml(parsed.heading ?? '')}">${escapeHtml(display)}</a>`;
   });
 
-  processed = processed.replace(
-    /(^|[\s([{"'])#([A-Za-z_][\w\-/]*)/g,
-    (full, prefix: string, tag: string) => {
-      if (/^[0-9a-fA-F]{6}$/.test(tag)) return full;
-      return `${prefix}<span class="tag-pill">#${escapeHtml(tag)}</span>`;
-    }
-  );
+  processed = processed.replace(inlineTagRegex(), (full, prefix: string, rawTag: string) => {
+    const tag = rawTag.replace(/\/+$/, '');
+    if (isTagLikeColor(tag)) return full;
+    const life = lifespanTagTitle(tag);
+    return `${prefix}<span class="tag-pill${life ? ' tag-life' : ''}" data-osmium-tag="${escapeHtml(tag)}" title="${escapeHtml(
+      life ?? `#${tag}`
+    )}">#${escapeHtml(tag)}</span>${rawTag.slice(tag.length)}`;
+  });
 
   return marked.parse(processed, { gfm: true, breaks: true }) as string;
 }

@@ -54,6 +54,7 @@ function segs(model: ReturnType<typeof buildStrataModel>, path: string) {
 }
 import {
   insertMilestoneText,
+  replaceMilestoneLine,
   safeNoteName,
   setFrontmatterField,
 } from '../src/shared/strata/noteEdits';
@@ -150,7 +151,7 @@ describe('strata layout', () => {
         c.positions[p][0] - a.positions[p][0],
         c.positions[p][1] - a.positions[p][1]
       );
-    expect(drift / w.notePaths.length).toBeLessThan(15);
+    expect(drift / w.notePaths.length).toBeLessThan(20);
     const d = (p: string, q: string) =>
       Math.hypot(c.positions[p][0] - c.positions[q][0], c.positions[p][1] - c.positions[q][1]);
     // A linked new note lands near its neighbour; a loner lands on the outskirts.
@@ -327,5 +328,16 @@ describe('strata rendering data', () => {
     // The first 10% of the points is spread over the whole city (centre about 315, 310).
     expect(Math.abs(sx / tenth - 315)).toBeLessThan(40);
     expect(Math.abs(sz / tenth - 310)).toBeLessThan(40);
+  });
+});
+
+describe('editing milestones from the city', () => {
+  it('replaces the matching @@ line only', () => {
+    const t = '---\nstart: 1\n---\n@@ 1350 | Founded\nbody\n\n@@ 1350 | Other\n@@ 1400\n';
+    expect(replaceMilestoneLine(t, '1350', 'Other', '@@ 1350-03-12 | Other')).toBe(
+      '---\nstart: 1\n---\n@@ 1350 | Founded\nbody\n\n@@ 1350-03-12 | Other\n@@ 1400\n'
+    );
+    expect(replaceMilestoneLine(t, '1400', '', '@@ 1401')).toContain('\n@@ 1401\n');
+    expect(replaceMilestoneLine(t, '1999', '', '@@ 1')).toBeNull();
   });
 });

@@ -46,8 +46,15 @@ location: Ashen Coast
 ---
 ```
 
-`@@ start 1200` and `@@ end Third Age` lines in the text mean the same; if both forms are present and
-disagree, the property wins and you'll see a warning. Notes with no dates are simply not shown.
+Or use tags anywhere in the text: `#start/1200`, `#start/1200-03-14`, `#end/Third-Age`. Tags can't hold
+spaces, so in an era name a dash or underscore stands for a space (`#end/Third-Age` is the era
+**Third Age**); dates keep their dashes. Lifespan tags show as amber chips.
+
+`@@ start 1200` and `@@ end Third Age` lines in the text mean the same too. If more than one form is
+present, the property wins, then the `@@` line, then the tag; when the property and the `@@` line
+disagree you'll see a warning. Notes with no dates are simply not shown.
+
+`@@` is for milestones and lifespans only; everything else is a `#tag` (groups, places, people…).
 
 ## 3. Write milestones
 

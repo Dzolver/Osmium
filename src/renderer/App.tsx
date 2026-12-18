@@ -23,6 +23,9 @@ import {
   CalendarClock,
   Eraser,
 } from 'lucide-react';
+import { TAG_CLICK_EVENT, type TagClickDetail } from './tags/tagEvents';
+import { TagNotesPopover } from './tags/TagNotesPopover';
+import { closeTabsInColumn, moveTab, type CloseMode } from './tabOps';
 import { getReleaseNoteForVersion } from '../shared/changelog';
 import {
   DEFAULT_SYNC_PREFERENCES,
@@ -202,6 +205,17 @@ export const App: React.FC = () => {
   const [scrollToLine, setScrollToLine] = useState<number | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  // Tab bar: right-click menu and drag-to-reorder.
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; colId: string; tabId: string } | null>(null);
+  const dragTab = useRef<{ colId: string; tabId: string } | null>(null);
+  const [dropMark, setDropMark] = useState<{ colId: string; index: number } | null>(null);
+  // A clicked #tag: list the notes that carry it.
+  const [tagPopover, setTagPopover] = useState<TagClickDetail | null>(null);
+  useEffect(() => {
+    const onTag = (e: Event) => setTagPopover((e as CustomEvent<TagClickDetail>).detail);
+    window.addEventListener(TAG_CLICK_EVENT, onTag);
+    return () => window.removeEventListener(TAG_CLICK_EVENT, onTag);
+  }, []);
   const [showCleanup, setShowCleanup] = useState(false);
   const [galleryFocus, setGalleryFocus] = useState<{ path: string; nonce: number } | null>(null);
   /** Images the user just removed from the last note using them (asks: move or delete). */
@@ -1452,6 +1466,56 @@ export const App: React.FC = () => {
           <span>{snapshot ? snapshot.vaultName : 'Osmium'}</span>
         </div>
 
+        {tagPopover && snapshot && (
+          <TagNotesPopover
+            tag={tagPopover.tag}
+            x={tagPopover.x}
+            y={tagPopover.y}
+            notes={snapshot.notes}
+            onOpen={(p) => void openFileTab(p)}
+            onSearch={(tag) => {
+              setLeftOpen(true);
+              setLeftTab('search');
+              setSearchQuery(`tag:#${tag}`);
+            }}
+            onClose={() => setTagPopover(null)}
+          />
+        )}
+
+        {tabMenu &&
+          (() => {
+            const col = columns.find((c) => c.id === tabMenu.colId);
+            const idx = col ? col.tabs.findIndex((t) => t.id === tabMenu.tabId) : -1;
+            if (!col || idx < 0) return null;
+            const run = (mode: CloseMode | 'this') => {
+              setTabMenu(null);
+              if (mode === 'this') closeTab(col.id, tabMenu.tabId);
+              else setColumns((prev) => prev.map((c) => (c.id === col.id ? closeTabsInColumn(c, tabMenu.tabId, mode) : c)));
+            };
+            return (
+              <>
+                <div className="tab-menu-backdrop" onMouseDown={() => setTabMenu(null)} onContextMenu={(e) => { e.preventDefault(); setTabMenu(null); }} />
+                <div
+                  className="context-menu"
+                  role="menu"
+                  style={{ left: Math.min(tabMenu.x, window.innerWidth - 210), top: Math.min(tabMenu.y, window.innerHeight - 180) }}
+                >
+                  <button className="context-menu-item" role="menuitem" onClick={() => run('this')}>Close</button>
+                  {col.tabs.length > 1 && (
+                    <button className="context-menu-item" role="menuitem" onClick={() => run('others')}>Close other tabs</button>
+                  )}
+                  {idx > 0 && (
+                    <button className="context-menu-item" role="menuitem" onClick={() => run('left')}>Close tabs on the left</button>
+                  )}
+                  {idx < col.tabs.length - 1 && (
+                    <button className="context-menu-item" role="menuitem" onClick={() => run('right')}>Close tabs on the right</button>
+                  )}
+                  <button className="context-menu-item" role="menuitem" onClick={() => run('all')}>Close all tabs</button>
+                </div>
+              </>
+            );
+          })()}
+
         {toast && (
           <div
             style={{
@@ -1932,13 +1996,74 @@ export const App: React.FC = () => {
                   }}
                 >
                   {/* Column Tab Bar */}
-                  <div className="tab-bar">
-                    {col.tabs.map((tab) => {
+                  <div
+                    className="tab-bar"
+                    onDragOver={(e) => {
+                      // Dropping past the last tab puts it at the end.
+                      if (!dragTab.current || (e.target as HTMLElement).closest('.tab-item')) return;
+                      e.preventDefault();
+                      setDropMark({ colId: col.id, index: col.tabs.length });
+                    }}
+                    onDrop={(e) => {
+                      const d = dragTab.current;
+                      if (!d || (e.target as HTMLElement).closest('.tab-item')) return;
+                      e.preventDefault();
+                      setColumns((prev) => moveTab(prev, d.colId, d.tabId, col.id, col.tabs.length));
+                      setActiveColumnId(col.id);
+                      dragTab.current = null;
+                      setDropMark(null);
+                    }}
+                  >
+                    {col.tabs.map((tab, tabIdx) => {
                       const isActive = tab.id === col.activeTabId;
+                      const markBefore = dropMark?.colId === col.id && dropMark.index === tabIdx;
+                      const markAfter =
+                        dropMark?.colId === col.id && dropMark.index === col.tabs.length && tabIdx === col.tabs.length - 1;
                       return (
                         <div
                           key={tab.id}
-                          className={`tab-item ${isActive ? 'active' : ''}`}
+                          className={`tab-item ${isActive ? 'active' : ''}${markBefore ? ' drop-before' : ''}${markAfter ? ' drop-after' : ''}`}
+                          draggable
+                          onDragStart={(e) => {
+                            dragTab.current = { colId: col.id, tabId: tab.id };
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('application/x-osmium-tab', tab.id);
+                          }}
+                          onDragEnd={() => {
+                            dragTab.current = null;
+                            setDropMark(null);
+                          }}
+                          onDragOver={(e) => {
+                            if (!dragTab.current) return;
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            const r = e.currentTarget.getBoundingClientRect();
+                            const index = e.clientX < r.left + r.width / 2 ? tabIdx : tabIdx + 1;
+                            if (dropMark?.colId !== col.id || dropMark.index !== index) setDropMark({ colId: col.id, index });
+                          }}
+                          onDrop={(e) => {
+                            const d = dragTab.current;
+                            if (!d) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const r = e.currentTarget.getBoundingClientRect();
+                            const index = e.clientX < r.left + r.width / 2 ? tabIdx : tabIdx + 1;
+                            setColumns((prev) => moveTab(prev, d.colId, d.tabId, col.id, index));
+                            setActiveColumnId(col.id);
+                            dragTab.current = null;
+                            setDropMark(null);
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            setTabMenu({ x: e.clientX, y: e.clientY, colId: col.id, tabId: tab.id });
+                          }}
+                          onAuxClick={(e) => {
+                            // Middle-click closes, as in browsers.
+                            if (e.button === 1) {
+                              e.preventDefault();
+                              closeTab(col.id, tab.id);
+                            }
+                          }}
                           onClick={() => {
                             setActiveColumnId(col.id);
                             setColumns((prev) =>
@@ -2192,11 +2317,6 @@ export const App: React.FC = () => {
                       onChangeContent={(next) => handleContentChange(colTab.path!, next)}
                       onNavigateLink={(t, h) => void handleNavigateLink(t, h)}
                       onOpenLocalGraph={() => setRightOpen(true)}
-                      onTagClick={(tag) => {
-                        setLeftOpen(true);
-                        setLeftTab('search');
-                        setSearchQuery(`tag:#${tag}`);
-                      }}
                     />
                   ) : null}
                 </div>

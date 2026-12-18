@@ -1,0 +1,171 @@
+/**
+ * Strata labels, drawn as DOM text over the canvas:
+ * - Note names at the foot of each stack, so the city can be read without hovering. Only buildings
+ *   drawn in full get one; focused notes first, then the best linked, then the nearest; labels that
+ *   would overlap are dropped, so there are never more than fit.
+ * - Era names on their floors, at the city's left edge as seen from the camera.
+ * Updated only when a frame is drawn.
+ */
+import type { StrataEraPlane, StrataModel } from '../../../shared/strata/strataModel';
+import type { StrataScene } from './strataScene';
+
+const MAX_LABELS = 140;
+const CHAR_W = 6.4;
+const LABEL_H = 17;
+
+export interface LabelOptions {
+  showNames: boolean;
+  /** Building indices in focus (hovered/selected and their links), or null. */
+  focus: Set<number> | null;
+  selected: number | null;
+  eras: StrataEraPlane[];
+}
+
+export class StrataLabels {
+  private names: HTMLSpanElement[] = [];
+  private eraNodes: HTMLSpanElement[] = [];
+  private nameLayer: HTMLDivElement;
+  private eraLayer: HTMLDivElement;
+
+  constructor(host: HTMLElement) {
+    this.nameLayer = document.createElement('div');
+    this.nameLayer.className = 'strata-name-layer';
+    this.eraLayer = document.createElement('div');
+    this.eraLayer.className = 'strata-era-layer';
+    host.append(this.nameLayer, this.eraLayer);
+    for (let i = 0; i < MAX_LABELS; i++) {
+      const el = document.createElement('span');
+      el.className = 'strata-name';
+      el.style.display = 'none';
+      this.nameLayer.appendChild(el);
+      this.names.push(el);
+    }
+  }
+
+  update(scene: StrataScene, model: StrataModel, opts: LabelOptions): void {
+    this.updateNames(scene, model, opts);
+    this.updateEras(scene, model, opts.eras);
+  }
+
+  private updateNames(scene: StrataScene, model: StrataModel, opts: LabelOptions): void {
+    let used = 0;
+    if (opts.showNames) {
+      const rect = scene.renderer.domElement.getBoundingClientRect();
+      const W = rect.width;
+      const H = rect.height;
+      const cam = scene.camera.position;
+      const t = scene.controls.target;
+      const camDist = cam.distanceTo(t);
+      const reach = Math.max(260, camDist * 1.6);
+      const cands: Array<{ bi: number; x: number; y: number; score: number; dist: number }> = [];
+      const consider = (bi: number) => {
+        const b = model.buildings[bi];
+        if (!b) return;
+        const dist = Math.hypot(b.x - cam.x, b.y0 - cam.y, b.z - cam.z);
+        const focused = opts.focus?.has(bi) ?? false;
+        if (!focused && dist > reach) return;
+        if (opts.focus && !focused) return;
+        const p = scene.project(b.x, b.y0, b.z);
+        if (!p.visible || p.x < -40 || p.y < -20 || p.x > W + 40 || p.y > H + 20) return;
+        const score = (bi === opts.selected ? 1000 : focused ? 100 : 0) + (model.buildingLinks[bi] ?? 0) * 2 - dist / reach;
+        cands.push({ bi, x: p.x, y: p.y, score, dist });
+      };
+      if (opts.focus) for (const bi of opts.focus) consider(bi);
+      else for (const bi of scene.nearBuildings()) consider(bi);
+      cands.sort((a, b) => b.score - a.score);
+      // Greedy placement on a coarse grid of taken boxes.
+      const taken: Array<[number, number, number, number]> = [];
+      const cell = 64;
+      const grid = new Map<number, number[]>();
+      const keyOf = (cx: number, cy: number) => cx * 4096 + cy;
+      for (const c of cands) {
+        if (used >= MAX_LABELS) break;
+        const b = model.buildings[c.bi];
+        const text = b.name.length > 32 ? `${b.name.slice(0, 31)}…` : b.name;
+        const w = text.length * CHAR_W + 12;
+        const x0 = c.x - w / 2;
+        const y0 = c.y + 3;
+        const box: [number, number, number, number] = [x0, y0, x0 + w, y0 + LABEL_H];
+        let clash = false;
+        for (let gx = Math.floor(box[0] / cell); gx <= Math.floor(box[2] / cell) && !clash; gx++) {
+          for (let gy = Math.floor(box[1] / cell); gy <= Math.floor(box[3] / cell) && !clash; gy++) {
+            for (const k of grid.get(keyOf(gx, gy)) ?? []) {
+              const o = taken[k];
+              if (box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1]) {
+                clash = true;
+                break;
+              }
+            }
+          }
+        }
+        if (clash) continue;
+        const k = taken.push(box) - 1;
+        for (let gx = Math.floor(box[0] / cell); gx <= Math.floor(box[2] / cell); gx++) {
+          for (let gy = Math.floor(box[1] / cell); gy <= Math.floor(box[3] / cell); gy++) {
+            const list = grid.get(keyOf(gx, gy));
+            if (list) list.push(k);
+            else grid.set(keyOf(gx, gy), [k]);
+          }
+        }
+        const el = this.names[used++];
+        if (el.textContent !== text) el.textContent = text;
+        el.style.transform = `translate(${Math.round(x0)}px, ${Math.round(y0)}px)`;
+        el.style.opacity = String(Math.max(0.35, 1 - (c.dist / reach) * 0.6));
+        el.classList.toggle('focus', opts.focus?.has(c.bi) ?? false);
+        el.classList.toggle('selected', c.bi === opts.selected);
+        el.title = b.name;
+        el.style.display = '';
+      }
+    }
+    for (let i = used; i < this.names.length; i++) if (this.names[i].style.display !== 'none') this.names[i].style.display = 'none';
+  }
+
+  private updateEras(scene: StrataScene, model: StrataModel, eras: StrataEraPlane[]): void {
+    while (this.eraNodes.length < eras.length) {
+      const el = document.createElement('span');
+      el.className = 'strata-era-label';
+      this.eraLayer.appendChild(el);
+      this.eraNodes.push(el);
+    }
+    // The corner of the city that is furthest left on screen.
+    const c = model.core;
+    const pad = 24;
+    const corners: Array<[number, number]> = [
+      [c.minX - pad, c.minZ - pad],
+      [c.maxX + pad, c.minZ - pad],
+      [c.minX - pad, c.maxZ + pad],
+      [c.maxX + pad, c.maxZ + pad],
+    ];
+    const midY = model.height / 2;
+    let best = corners[0];
+    let bestX = Infinity;
+    for (const k of corners) {
+      const p = scene.project(k[0], midY, k[1]);
+      if (p.visible && p.x < bestX) {
+        bestX = p.x;
+        best = k;
+      }
+    }
+    eras.forEach((e, i) => {
+      const el = this.eraNodes[i];
+      const text = `${e.name}  ${e.startYear}–${e.endYear}`;
+      if (el.textContent !== text) el.textContent = text;
+      const p = scene.project(best[0], (e.y0 + e.y1) / 2, best[1]);
+      const floorPx = Math.abs(scene.project(best[0], e.y0, best[1]).y - scene.project(best[0], e.y1, best[1]).y);
+      const show = p.visible && floorPx > 9;
+      el.style.display = show ? '' : 'none';
+      if (show) {
+        // Left of the city's edge, but never off the canvas.
+        const w = el.offsetWidth || text.length * 7;
+        const left = Math.max(4, p.x - w - 6);
+        el.style.transform = `translate(${Math.round(left)}px, ${Math.round(p.y)}px) translateY(-50%)`;
+      }
+    });
+    for (let i = eras.length; i < this.eraNodes.length; i++) this.eraNodes[i].style.display = 'none';
+  }
+
+  dispose(): void {
+    this.nameLayer.remove();
+    this.eraLayer.remove();
+  }
+}
