@@ -65,7 +65,8 @@ export interface ChronoEvent {
   warnings: string[];
 }
 
-export type ChronoMetricValue = { kind: 'number'; value: number } | { kind: 'link'; target: string };
+export type ChronoMetricValue =
+  { kind: 'number'; value: number } | { kind: 'link'; target: string };
 
 export interface ChronoMilestone {
   /** 0-based line index in the note body (after frontmatter). */
@@ -138,8 +139,18 @@ export function normalizeCalendar(input: unknown): ChronoCalendar {
     return Number.isInteger(n) && n >= min && n <= max ? n : dflt;
   };
   return {
-    monthsPerYear: int(o.monthsPerYear, CALENDAR_LIMITS.monthsMin, CALENDAR_LIMITS.monthsMax, DEFAULT_CALENDAR.monthsPerYear),
-    daysPerMonth: int(o.daysPerMonth, CALENDAR_LIMITS.daysMin, CALENDAR_LIMITS.daysMax, DEFAULT_CALENDAR.daysPerMonth),
+    monthsPerYear: int(
+      o.monthsPerYear,
+      CALENDAR_LIMITS.monthsMin,
+      CALENDAR_LIMITS.monthsMax,
+      DEFAULT_CALENDAR.monthsPerYear
+    ),
+    daysPerMonth: int(
+      o.daysPerMonth,
+      CALENDAR_LIMITS.daysMin,
+      CALENDAR_LIMITS.daysMax,
+      DEFAULT_CALENDAR.daysPerMonth
+    ),
   };
 }
 
@@ -175,7 +186,11 @@ export function formatDate(d: ChronoDate): string {
   return `${d.year}-${pad(d.month)}-${pad(d.day)}`;
 }
 
-export function formatOrdinal(ordinal: number, cal: ChronoCalendar, precision: ChronoPrecision): string {
+export function formatOrdinal(
+  ordinal: number,
+  cal: ChronoCalendar,
+  precision: ChronoPrecision
+): string {
   const d = ordinalToDate(ordinal, cal);
   if (precision === 'year') return formatDate({ year: d.year });
   if (precision === 'month') return formatDate({ year: d.year, month: d.month });
@@ -196,7 +211,10 @@ export function parseDate(
   if (m[2] === undefined) return { ok: true, date: { year }, precision: 'year' };
   const month = Number(m[2]);
   if (month < 1 || month > cal.monthsPerYear) {
-    return { ok: false, error: `Month ${month} doesn't exist (this world has ${cal.monthsPerYear} months)` };
+    return {
+      ok: false,
+      error: `Month ${month} doesn't exist (this world has ${cal.monthsPerYear} months)`,
+    };
   }
   if (m[3] === undefined) return { ok: true, date: { year, month }, precision: 'month' };
   const day = Number(m[3]);
@@ -216,7 +234,12 @@ export function frontmatterDateText(v: unknown): string | null {
   }
   if (typeof v === 'string') {
     // Allow [[Era]] links as well as plain names.
-    return v.trim().replace(/^\[\[(.+?)(?:\|.*)?\]\]$/, '$1').trim() || null;
+    return (
+      v
+        .trim()
+        .replace(/^\[\[(.+?)(?:\|.*)?\]\]$/, '$1')
+        .trim() || null
+    );
   }
   return null;
 }
@@ -274,7 +297,13 @@ export function scanMilestones(body: string): {
     const m = MILESTONE_RE.exec(line);
     if (m) {
       if (current) milestones.push(current);
-      current = { line: i, endLine: i, rawDate: m[1].trim(), title: (m[2] ?? '').trim(), bodyLines: [] };
+      current = {
+        line: i,
+        endLine: i,
+        rawDate: m[1].trim(),
+        title: (m[2] ?? '').trim(),
+        bodyLines: [],
+      };
       continue;
     }
     // A heading ends the current milestone (cards don't swallow the rest of the note).
@@ -315,16 +344,27 @@ export function resolveWhen(
   text: string,
   cal: ChronoCalendar,
   erasByName: Map<string, ChronoEra>
-): { ok: true; from: number; to: number; precision: ChronoPrecision | 'era' } | { ok: false; error: string } {
+):
+  | { ok: true; from: number; to: number; precision: ChronoPrecision | 'era' }
+  | { ok: false; error: string } {
   const parsed = parseDate(text, cal);
-  if (parsed.ok) return { ok: true, from: dateStart(parsed.date, cal), to: dateEnd(parsed.date, cal), precision: parsed.precision };
+  if (parsed.ok)
+    return {
+      ok: true,
+      from: dateStart(parsed.date, cal),
+      to: dateEnd(parsed.date, cal),
+      precision: parsed.precision,
+    };
   const era = erasByName.get(text.trim().toLowerCase());
   if (era) return { ok: true, from: era.from, to: era.to, precision: 'era' };
   if (DATE_RE.test(text.trim())) return parsed;
   return { ok: false, error: `"${text}" is neither a date nor an era name` };
 }
 
-export function buildChronology(notesIn: Iterable<ChronoSourceNote>, calendarIn?: unknown): ChronologyIndex {
+export function buildChronology(
+  notesIn: Iterable<ChronoSourceNote>,
+  calendarIn?: unknown
+): ChronologyIndex {
   const cal = normalizeCalendar(calendarIn);
   const notes = Array.from(notesIn);
 
@@ -347,13 +387,33 @@ export function buildChronology(notesIn: Iterable<ChronoSourceNote>, calendarIn?
     if (!ps || !ps.ok) warnings.push(ps && !ps.ok ? ps.error : 'An era needs a start year');
     if (!pe || !pe.ok) warnings.push(pe && !pe.ok ? pe.error : 'An era needs an end year');
     if (!ps?.ok || !pe?.ok) {
-      eras.push({ path: n.path, name, from: NaN, to: NaN, startYear: NaN, endYear: NaN, parent: null, depth: 0, warnings });
+      eras.push({
+        path: n.path,
+        name,
+        from: NaN,
+        to: NaN,
+        startYear: NaN,
+        endYear: NaN,
+        parent: null,
+        depth: 0,
+        warnings,
+      });
       continue;
     }
     const from = dateStart(ps.date, cal);
     const to = dateEnd(pe.date, cal);
     if (to < from) warnings.push('The era ends before it starts');
-    eras.push({ path: n.path, name, from, to, startYear: ps.date.year, endYear: pe.date.year, parent: frontmatterDateText(n.frontmatter.parent), depth: 0, warnings });
+    eras.push({
+      path: n.path,
+      name,
+      from,
+      to,
+      startYear: ps.date.year,
+      endYear: pe.date.year,
+      parent: frontmatterDateText(n.frontmatter.parent),
+      depth: 0,
+      warnings,
+    });
   }
   const byName = new Map<string, ChronoEra>();
   for (const era of eras) byName.set(era.name.toLowerCase(), era);
@@ -385,7 +445,9 @@ export function buildChronology(notesIn: Iterable<ChronoSourceNote>, calendarIn?
     }
     era.depth = depth;
   }
-  const valid = eras.filter((e) => Number.isFinite(e.from) && Number.isFinite(e.to) && e.to >= e.from);
+  const valid = eras.filter(
+    (e) => Number.isFinite(e.from) && Number.isFinite(e.to) && e.to >= e.from
+  );
   for (const era of valid) {
     if (era.parent) {
       const p = byPath.get(era.parent)!;
@@ -401,7 +463,7 @@ export function buildChronology(notesIn: Iterable<ChronoSourceNote>, calendarIn?
       }
     }
   }
-  eras.sort((a, b) => (a.from - b.from) || (a.depth - b.depth) || a.name.localeCompare(b.name));
+  eras.sort((a, b) => a.from - b.from || a.depth - b.depth || a.name.localeCompare(b.name));
   const topLevel = valid.filter((e) => e.depth === 0);
   const timelineStart = topLevel.length ? Math.min(...topLevel.map((e) => e.from)) : null;
   const timelineEnd = topLevel.length ? Math.max(...topLevel.map((e) => e.to)) : null;
@@ -438,7 +500,9 @@ export function buildChronology(notesIn: Iterable<ChronoSourceNote>, calendarIn?
       const propStart = frontmatterDateText(n.frontmatter.start);
       const propEnd = frontmatterDateText(n.frontmatter.end);
       if (propStart && lifespan.start && propStart !== lifespan.start) {
-        warnings.push(`start: ${propStart} and @@ start ${lifespan.start} disagree; the property wins`);
+        warnings.push(
+          `start: ${propStart} and @@ start ${lifespan.start} disagree; the property wins`
+        );
       }
       if (propEnd && lifespan.end && propEnd !== lifespan.end) {
         warnings.push(`end: ${propEnd} and @@ end ${lifespan.end} disagree; the property wins`);
@@ -455,14 +519,17 @@ export function buildChronology(notesIn: Iterable<ChronoSourceNote>, calendarIn?
         if (r.ok) to = r.to;
         else warnings.push(`end: ${r.error}`);
       }
-      if (from !== null && to !== null && to < from) warnings.push('The end comes before the start');
+      if (from !== null && to !== null && to < from)
+        warnings.push('The end comes before the start');
     }
 
     const milestones = buildMilestones(raw, cal, byName, metrics);
     for (const m of milestones) {
       if (m.at === null) continue;
-      if (from !== null && m.atEnd! < from) warnings.push(`Milestone "${m.title || m.rawDate}" is before the start`);
-      if (to !== null && m.at > to) warnings.push(`Milestone "${m.title || m.rawDate}" is after the end`);
+      if (from !== null && m.atEnd! < from)
+        warnings.push(`Milestone "${m.title || m.rawDate}" is before the start`);
+      if (to !== null && m.at > to)
+        warnings.push(`Milestone "${m.title || m.rawDate}" is after the end`);
     }
 
     if (kind === 'event' && from !== null) events.push({ path: n.path, name, from, to, warnings });
@@ -478,7 +545,10 @@ export function buildChronology(notesIn: Iterable<ChronoSourceNote>, calendarIn?
       endLabel,
       milestones,
       warnings,
-      location: typeof loc === 'string' && loc.trim() ? loc.trim().replace(/^\[\[(.+?)(?:\|.*)?\]\]$/, '$1') : null,
+      location:
+        typeof loc === 'string' && loc.trim()
+          ? loc.trim().replace(/^\[\[(.+?)(?:\|.*)?\]\]$/, '$1')
+          : null,
     });
   }
   events.sort((a, b) => a.from - b.from);
@@ -493,42 +563,42 @@ function buildMilestones(
   metrics: Map<string, string>
 ): ChronoMilestone[] {
   const milestones: ChronoMilestone[] = raw.map((rm) => {
-      const r = resolveWhen(rm.rawDate, cal, byName);
-      const metricsOut: Record<string, ChronoMetricValue> = {};
-      const relations: Array<{ name: string; target: string }> = [];
-      const links: string[] = [];
-      let error: string | null = r.ok ? null : r.error;
-      for (const bl of rm.bodyLines) {
-        const f = FIELD_RE.exec(bl);
-        if (f) {
-          const key = metricKey(f[1]);
-          const value = f[2];
-          const link = /^\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]$/.exec(value);
-          if (metrics.has(key)) {
-            if (NUMBER_RE.test(value)) metricsOut[key] = { kind: 'number', value: Number(value) };
-            else if (link) metricsOut[key] = { kind: 'link', target: link[1].trim() };
-            else error = error ?? `${f[1]}:: must be a number or a [[link]] (it's a metric)`;
-          } else if (link) {
-            relations.push({ name: key, target: link[1].trim() });
-          }
+    const r = resolveWhen(rm.rawDate, cal, byName);
+    const metricsOut: Record<string, ChronoMetricValue> = {};
+    const relations: Array<{ name: string; target: string }> = [];
+    const links: string[] = [];
+    let error: string | null = r.ok ? null : r.error;
+    for (const bl of rm.bodyLines) {
+      const f = FIELD_RE.exec(bl);
+      if (f) {
+        const key = metricKey(f[1]);
+        const value = f[2];
+        const link = /^\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]$/.exec(value);
+        if (metrics.has(key)) {
+          if (NUMBER_RE.test(value)) metricsOut[key] = { kind: 'number', value: Number(value) };
+          else if (link) metricsOut[key] = { kind: 'link', target: link[1].trim() };
+          else error = error ?? `${f[1]}:: must be a number or a [[link]] (it's a metric)`;
+        } else if (link) {
+          relations.push({ name: key, target: link[1].trim() });
         }
-        for (const lm of bl.matchAll(LINK_RE)) links.push(lm[1].trim());
       }
-      return {
-        line: rm.line,
-        endLine: rm.endLine,
-        rawDate: rm.rawDate,
-        title: rm.title,
-        at: r.ok ? r.from : null,
-        atEnd: r.ok ? r.to : null,
-        precision: r.ok ? r.precision : 'year',
-        metrics: metricsOut,
-        relations,
-        links: Array.from(new Set(links)),
-        error,
-        outOfOrder: null,
-      };
-    });
+      for (const lm of bl.matchAll(LINK_RE)) links.push(lm[1].trim());
+    }
+    return {
+      line: rm.line,
+      endLine: rm.endLine,
+      rawDate: rm.rawDate,
+      title: rm.title,
+      at: r.ok ? r.from : null,
+      atEnd: r.ok ? r.to : null,
+      precision: r.ok ? r.precision : 'year',
+      metrics: metricsOut,
+      relations,
+      links: Array.from(new Set(links)),
+      error,
+      outOfOrder: null,
+    };
+  });
   markOutOfOrder(milestones, cal);
   return milestones;
 }
@@ -553,7 +623,15 @@ export function analyzeMilestones(
  */
 export function moveMilestoneBlock(text: string, from: number, to: number): string {
   const { milestones } = scanMilestones(text);
-  if (from < 0 || from >= milestones.length || to < 0 || to > milestones.length || to === from || to === from + 1) return text;
+  if (
+    from < 0 ||
+    from >= milestones.length ||
+    to < 0 ||
+    to > milestones.length ||
+    to === from ||
+    to === from + 1
+  )
+    return text;
   const lines = text.split('\n');
   const src = milestones[from];
   // A block runs to the line before the next milestone (blank lines included) or its own end.
@@ -625,12 +703,18 @@ export function erasAtDepth(idx: ChronologyIndex, depth: number): ChronoEra[] {
 export type EraState = 'filled' | 'hollow' | 'absent';
 
 /** Filled = a milestone in that era; hollow = alive then but nothing written; absent = not alive. */
-export function eraState(n: ChronoNote, era: { from: number; to: number }, idx: ChronologyIndex): EraState {
+export function eraState(
+  n: ChronoNote,
+  era: { from: number; to: number },
+  idx: ChronologyIndex
+): EraState {
   const start = n.from ?? era.from;
   const end = effectiveEnd(n, idx);
   if (n.from === null && n.to === null) return 'absent';
   if (end === null || start > era.to || end < era.from) return 'absent';
-  const filled = n.milestones.some((m) => m.at !== null && m.at <= era.to && (m.atEnd ?? m.at) >= era.from);
+  const filled = n.milestones.some(
+    (m) => m.at !== null && m.at <= era.to && (m.atEnd ?? m.at) >= era.from
+  );
   return filled ? 'filled' : 'hollow';
 }
 
@@ -644,13 +728,18 @@ export function metricAt(
   let best: { value: ChronoMetricValue; recordedAt: number; rawDate: string } | null = null;
   for (const m of n.milestones) {
     if (m.at === null || m.at > at || !(key in m.metrics)) continue;
-    if (!best || m.at >= best.recordedAt) best = { value: m.metrics[key], recordedAt: m.at, rawDate: m.rawDate };
+    if (!best || m.at >= best.recordedAt)
+      best = { value: m.metrics[key], recordedAt: m.at, rawDate: m.rawDate };
   }
   return best;
 }
 
 /** Relationships active within a span: a milestone's relation holds until the next milestone or the end. */
-export function relationsDuring(n: ChronoNote, span: ChronoSpan, idx: ChronologyIndex): Array<{ name: string; target: string; from: number; to: number }> {
+export function relationsDuring(
+  n: ChronoNote,
+  span: ChronoSpan,
+  idx: ChronologyIndex
+): Array<{ name: string; target: string; from: number; to: number }> {
   const dated = n.milestones.filter((m) => m.at !== null).sort((a, b) => a.at! - b.at!);
   const end = effectiveEnd(n, idx) ?? Number.MAX_SAFE_INTEGER;
   const out: Array<{ name: string; target: string; from: number; to: number }> = [];
@@ -709,7 +798,16 @@ export interface ChronoQuery {
 }
 
 export function parseChronoQuery(input: string): ChronoQuery {
-  const q: ChronoQuery = { text: [], tags: [], era: null, event: null, hollow: false, span: null, metricFilters: [], relationFilters: [] };
+  const q: ChronoQuery = {
+    text: [],
+    tags: [],
+    era: null,
+    event: null,
+    hollow: false,
+    span: null,
+    metricFilters: [],
+    relationFilters: [],
+  };
   let rest = input;
   const at = /@\s*(.+?)\s*$/.exec(rest);
   if (at) {
@@ -731,7 +829,11 @@ export function parseChronoQuery(input: string): ChronoQuery {
       else if (key === 'event') q.event = quoted ?? value;
       else if (link) q.relationFilters.push({ name: metricKey(key), target: link.trim() });
       else if (m[7] !== undefined) {
-        q.metricFilters.push({ name: metricKey(key), op: (m[6] as ChronoQuery['metricFilters'][0]['op']) ?? '=', value: Number(m[7]) });
+        q.metricFilters.push({
+          name: metricKey(key),
+          op: (m[6] as ChronoQuery['metricFilters'][0]['op']) ?? '=',
+          value: Number(m[7]),
+        });
       } else q.text.push(m[0]);
     } else if (m[8] !== undefined) q.text.push(m[8]);
     else if (m[9]) {
@@ -749,7 +851,10 @@ export interface ChronoQueryResult {
   milestones: Array<{ rawDate: string; title: string; line: number }>;
 }
 
-export function runChronoQuery(idx: ChronologyIndex, input: string): { results: ChronoQueryResult[]; error: string | null } {
+export function runChronoQuery(
+  idx: ChronologyIndex,
+  input: string
+): { results: ChronoQueryResult[]; error: string | null } {
   const q = parseChronoQuery(input);
   const erasByName = new Map(idx.eras.map((e) => [e.name.toLowerCase(), e]));
   let span: ChronoSpan | null = null;
@@ -778,12 +883,14 @@ export function runChronoQuery(idx: ChronologyIndex, input: string): { results: 
     if (!ev) return { results: [], error: `No event named "${q.event}"` };
     eventSpan = { from: ev.from, to: ev.to ?? idx.timelineEnd ?? ev.from };
   }
-  const window: ChronoSpan | null = eventSpan ?? (eraSpan ? { from: eraSpan.from, to: eraSpan.to } : span);
+  const window: ChronoSpan | null =
+    eventSpan ?? (eraSpan ? { from: eraSpan.from, to: eraSpan.to } : span);
   const results: ChronoQueryResult[] = [];
   for (const n of idx.notes.values()) {
     // Results are world notes; eras, events and metric definitions describe the timeline itself.
     if (n.kind !== 'note') continue;
-    if (q.text.length && !q.text.every((t) => n.name.toLowerCase().includes(t.toLowerCase()))) continue;
+    if (q.text.length && !q.text.every((t) => n.name.toLowerCase().includes(t.toLowerCase())))
+      continue;
     if (q.tags.length && !q.tags.every((t) => hasTag(n.tags, t))) continue;
     const end = effectiveEnd(n, idx);
     if (window) {
@@ -802,7 +909,15 @@ export function runChronoQuery(idx: ChronologyIndex, input: string): { results: 
         if (!v || v.value.kind !== 'number') return false;
         if (window && v.recordedAt < window.from && !eraSpan && !eventSpan && !span) return false;
         const x = v.value.value;
-        return f.op === '>' ? x > f.value : f.op === '>=' ? x >= f.value : f.op === '<' ? x < f.value : f.op === '<=' ? x <= f.value : x === f.value;
+        return f.op === '>'
+          ? x > f.value
+          : f.op === '>='
+            ? x >= f.value
+            : f.op === '<'
+              ? x < f.value
+              : f.op === '<='
+                ? x <= f.value
+                : x === f.value;
       })
     ) {
       continue;
@@ -813,12 +928,21 @@ export function runChronoQuery(idx: ChronologyIndex, input: string): { results: 
         const v = metricAt(n, name, at);
         return v?.value.kind === 'link' && v.value.target.toLowerCase() === target.toLowerCase();
       };
-      if (!q.relationFilters.every((f) => rels.some((r) => r.name === f.name && r.target.toLowerCase() === f.target.toLowerCase()) || metricLinks(f.name, f.target))) {
+      if (
+        !q.relationFilters.every(
+          (f) =>
+            rels.some(
+              (r) => r.name === f.name && r.target.toLowerCase() === f.target.toLowerCase()
+            ) || metricLinks(f.name, f.target)
+        )
+      ) {
         continue;
       }
     }
     const milestones = n.milestones
-      .filter((m) => m.at !== null && (!window || (m.at <= window.to && (m.atEnd ?? m.at) >= window.from)))
+      .filter(
+        (m) => m.at !== null && (!window || (m.at <= window.to && (m.atEnd ?? m.at) >= window.from))
+      )
       .map((m) => ({ rawDate: m.rawDate, title: m.title, line: m.line }));
     results.push({ path: n.path, name: n.name, milestones });
   }
@@ -839,16 +963,19 @@ export function chronologySummary(
   const top = erasAtDepth(idx, 0);
   const lines: string[] = [];
   lines.push(`calendar ${cal.monthsPerYear}x${cal.daysPerMonth}`);
-  const eraLine = (e: ChronoEra) => `${'  '.repeat(e.depth)}${e.name} ${e.startYear}-${e.endYear}${e.warnings.length ? ' !' + e.warnings.join('; ') : ''}`;
+  const eraLine = (e: ChronoEra) =>
+    `${'  '.repeat(e.depth)}${e.name} ${e.startYear}-${e.endYear}${e.warnings.length ? ' !' + e.warnings.join('; ') : ''}`;
   lines.push(`eras (${idx.eras.length}):`);
   for (const e of idx.eras) lines.push(`  ${eraLine(e)}`);
   if (idx.events.length) {
     lines.push(`events (${idx.events.length}):`);
-    for (const ev of idx.events) lines.push(`  ${ev.name} ${year(ev.from)}-${ev.to === null ? '…' : year(ev.to)}`);
+    for (const ev of idx.events)
+      lines.push(`  ${ev.name} ${year(ev.from)}-${ev.to === null ? '…' : year(ev.to)}`);
   }
   if (idx.metrics.size) lines.push(`metrics: ${Array.from(idx.metrics.keys()).join(', ')}`);
   let notes = Array.from(idx.notes.values()).filter(isDated);
-  if (opts.tag) notes = notes.filter((n) => hasTag(n.tags, opts.tag!.toLowerCase().replace(/^#/, '')));
+  if (opts.tag)
+    notes = notes.filter((n) => hasTag(n.tags, opts.tag!.toLowerCase().replace(/^#/, '')));
   if (opts.era) {
     const era = idx.eras.find((e) => e.name.toLowerCase() === opts.era!.toLowerCase());
     if (era) notes = notes.filter((n) => eraState(n, era, idx) !== 'absent');
@@ -857,7 +984,9 @@ export function chronologySummary(
   const offset = opts.offset ?? 0;
   const limit = opts.limit ?? 300;
   const page = notes.slice(offset, offset + limit);
-  lines.push(`notes ${offset + 1}-${offset + page.length} of ${notes.length} (era marks: ● filled ○ hollow, by top-level era order):`);
+  lines.push(
+    `notes ${offset + 1}-${offset + page.length} of ${notes.length} (era marks: ● filled ○ hollow, by top-level era order):`
+  );
   for (const n of page) {
     const span = `${n.from === null ? '?' : year(n.from)}-${n.to === null ? '…' : year(n.to)}`;
     const marks = top
@@ -868,9 +997,12 @@ export function chronologySummary(
       .filter(Boolean)
       .join(' ');
     const warn = n.warnings.length + n.milestones.filter((m) => m.error || m.outOfOrder).length;
-    lines.push(`${n.name} ${span} | ${marks || '-'} | ${n.milestones.length}ms${warn ? ` | ${warn}!` : ''}`);
+    lines.push(
+      `${n.name} ${span} | ${marks || '-'} | ${n.milestones.length}ms${warn ? ` | ${warn}!` : ''}`
+    );
   }
-  if (offset + page.length < notes.length) lines.push(`… ${notes.length - offset - page.length} more (use offset)`);
+  if (offset + page.length < notes.length)
+    lines.push(`… ${notes.length - offset - page.length} more (use offset)`);
   return { text: lines.join('\n'), total: notes.length, shown: page.length };
 }
 
@@ -886,7 +1018,10 @@ export interface CalendarConflict {
 }
 
 /** Every date in the vault that wouldn't be valid under `next`. Nothing is rewritten. */
-export function calendarConflicts(notes: Iterable<ChronoSourceNote>, next: ChronoCalendar): CalendarConflict[] {
+export function calendarConflicts(
+  notes: Iterable<ChronoSourceNote>,
+  next: ChronoCalendar
+): CalendarConflict[] {
   const out: CalendarConflict[] = [];
   const check = (path: string, where: string, value: string | null) => {
     if (!value || !DATE_RE.test(value.trim())) return;
@@ -905,7 +1040,12 @@ export function calendarConflicts(notes: Iterable<ChronoSourceNote>, next: Chron
 }
 
 /** Where a new milestone with this date belongs in a note body (line index to insert before). */
-export function milestoneInsertLine(body: string, at: number, cal: ChronoCalendar, erasByName: Map<string, ChronoEra>): number {
+export function milestoneInsertLine(
+  body: string,
+  at: number,
+  cal: ChronoCalendar,
+  erasByName: Map<string, ChronoEra>
+): number {
   const { milestones } = scanMilestones(body);
   for (const m of milestones) {
     const r = resolveWhen(m.rawDate, cal, erasByName);

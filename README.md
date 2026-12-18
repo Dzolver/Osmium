@@ -40,6 +40,13 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.12.0
+
+- **Chronology.** Give notes a lifespan (`start:` / `end:`) and dated milestones (`@@ 1350-03 | The Blight`), set your world's calendar and (nestable) eras, and see every note against the eras in the **Chronology** view (**Ctrl+Shift+Y**), with gaps highlighted. Milestones show as reorderable cards with a date picker, out-of-order warnings and an **As of** view. Guide: [docs/CHRONOLOGY.md](docs/CHRONOLOGY.md).
+- **Metrics & relationships over time.** `population:: 4000` (declared by a note tagged `metric`) and `allied:: [[Iron Pact]]`, with queries like `population:>3000 @ 1300..1400`.
+- **Claude builds timelines** with new tools: chronology summary, gap finding, timeline queries, calendar/era setup, milestones, lifespans and events.
+- **Safer Sync Sessions.** Approve who joins (with a key fingerprint), edit or view-only access, remove/block, expiring or replaceable invite links, and a new handshake where the invite key never crosses the network. Collaborators need 0.12.0+.
+
 ## What's new in 0.11.0
 
 - **Gallery grid.** Images snap together in a tidy grid: drag to reshuffle, drag a corner to resize (the rest reflows), scroll down or sideways. **Ctrl+Shift+G**.
@@ -78,7 +85,8 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 - **Typography** — 22 bundled fonts per note, and any selected text can have its own font.
 - **Vault cleanup** — find and trash accidental empty notes.
 - **Kanban boards** (`.kanban`) — multiple boards, custom columns, simple/detailed cards, comments, linked notes and an archive.
-- **Real-time collaboration (SSS)** — host an end-to-end encrypted (AES-256-GCM) Yjs session over LAN/VPN or a Cloudflare tunnel; selection locking, per-note version history with diff & restore, divergence handling.
+- **Chronology** — lifespans, nestable eras, events, dated milestone cards, metrics and relationships over time, gap finding and a timeline query language.
+- **Real-time collaboration (SSS)** — host an end-to-end encrypted (AES-256-GCM) Yjs session over LAN/VPN or a Cloudflare tunnel; join approval, view-only access and removal; collaborator file changes held for your approval; selection locking, per-note version history with diff & restore, divergence handling.
 - **Offline voice dictation** — bundled Moonshine-tiny ONNX model, runs entirely on-device.
 - **Appearance** — Flat, Frosted Glass (configurable gradient, blur and opacity) or E-ink; colour presets plus custom colours; 22 bundled open-source fonts with per-note choice → [docs/FONTS.md](docs/FONTS.md).
 - **Built-in terminal** — multiple tabs, opens in the vault folder, follows the theme.

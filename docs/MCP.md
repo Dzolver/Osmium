@@ -67,11 +67,19 @@ Claude can never modify the hidden `.osmium/` folder (vault config, ownership, h
 | `osmium_graph_settings` | read / ui | Colour groups, node/label/link look, opacity, physics presets, saved views — applied live |
 | `osmium_find_empty_notes` | read | Notes with no text (empty or only a title), with backlink counts, for cleaning up |
 | `osmium_appearance` | ui | Flat / Frosted Glass / E-ink, glass colours, E-ink brightness, default note font |
+| `osmium_chronology_summary` | read | Compact timeline overview: calendar, eras, events, metrics, one short line per dated note with filled/hollow era marks |
+| `osmium_find_gaps` | read | Notes alive in an era with no milestone there (e.g. crops in the Second Age), grouped and capped |
+| `osmium_timeline_query` | read | Timeline query language: `tag:` `era:` `event:` `hollow` `population:>3000` `allied:[[Iron Pact]]` `@ 1300..1400` |
+| `osmium_setup_timeline` | write | Set the calendar (with a confirm step that lists dates that would no longer fit) and create/update era notes, nested eras included |
+| `osmium_add_milestone` | write | Add an `@@ date \| title` milestone in date order, with declared metrics and typed relationships |
+| `osmium_set_lifespan` | write | Set a note's `start` / `end` (a date or an era name) |
+| `osmium_create_event` | write | Create an event note with start and end |
 
 ### Formatting Claude can use
 
 - Image layout: `![[Attachments/map.webp|right 320]]` (also `left`, `center`, `full`, `inline`, a width in px or `%`).
 - A font for part of a note: `<span data-font="cinzel">text</span>` (a bundled font id, or an installed font name).
+- Milestones: `@@ 1350-03 | The Blight` on its own line, text below it; metrics as `population:: 4000` or `ruler:: [[Queen Asha]]` (only names declared by a note tagged `metric`). See [CHRONOLOGY.md](CHRONOLOGY.md).
 
 ## How it works
 

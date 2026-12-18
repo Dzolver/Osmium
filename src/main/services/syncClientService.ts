@@ -320,7 +320,10 @@ export class SyncClientService {
         ws.send(JSON.stringify(hello));
       });
 
-      const fail = (error: string, extra?: { upgradeRequired?: boolean; minAppVersion?: string }) => {
+      const fail = (
+        error: string,
+        extra?: { upgradeRequired?: boolean; minAppVersion?: string }
+      ) => {
         if (settled) return;
         settled = true;
         clearTimeout(timeout);
@@ -352,8 +355,17 @@ export class SyncClientService {
         if (frame.kind === 'challenge') {
           if (challenged || settled) return;
           challenged = true;
-          if (!verifyHostProof(parsed.secretKeyBase64, clientNonce, frame.serverNonce, frame.hostProof)) {
-            fail('This host could not prove it holds the invite key. The link may be wrong or tampered with.');
+          if (
+            !verifyHostProof(
+              parsed.secretKeyBase64,
+              clientNonce,
+              frame.serverNonce,
+              frame.hostProof
+            )
+          ) {
+            fail(
+              'This host could not prove it holds the invite key. The link may be wrong or tampered with.'
+            );
             return;
           }
           const privateKey = await this.callbacks.getProfilePrivateKey?.();
@@ -369,7 +381,12 @@ export class SyncClientService {
           this.channel = channel;
           const auth: PlainAuthFrame = {
             kind: 'auth',
-            clientProof: clientProof(parsed.secretKeyBase64, clientNonce, frame.serverNonce, localProfile),
+            clientProof: clientProof(
+              parsed.secretKeyBase64,
+              clientNonce,
+              frame.serverNonce,
+              localProfile
+            ),
             signature: signIdentity(privateKey, clientNonce, frame.serverNonce, localProfile),
           };
           ws.send(JSON.stringify(auth));
@@ -399,7 +416,10 @@ export class SyncClientService {
           } else if (msg.type === 'join-pending') {
             // The Master is deciding; wait longer than the plain connect timeout.
             clearTimeout(timeout);
-            timeout = setTimeout(() => fail('The Vault Master did not answer in time.'), 4 * 60_000);
+            timeout = setTimeout(
+              () => fail('The Vault Master did not answer in time.'),
+              4 * 60_000
+            );
             this.joinStatus = 'waiting-approval';
             this.emitState();
             this.callbacks.onToast?.('Waiting for the Vault Master to let you in…');
@@ -1275,7 +1295,10 @@ export class SyncClientService {
   }
 
   /** Ask the Vault Master to change the calendar (held for their approval). */
-  async requestCalendarChange(calendar: { monthsPerYear: number; daysPerMonth: number }, conflicts: number): Promise<void> {
+  async requestCalendarChange(
+    calendar: { monthsPerYear: number; daysPerMonth: number },
+    conflicts: number
+  ): Promise<void> {
     await this.rpcCall<null>((requestId) => ({
       type: 'chronology-request',
       requestId,

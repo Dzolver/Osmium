@@ -9,7 +9,11 @@ import path from 'node:path';
 import * as Y from 'yjs';
 import { WebSocket, WebSocketServer } from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createSignedOwnership, generateProfileCredentials, randomNonce } from '../src/main/services/syncCrypto';
+import {
+  createSignedOwnership,
+  generateProfileCredentials,
+  randomNonce,
+} from '../src/main/services/syncCrypto';
 import { SyncClientService } from '../src/main/services/syncClientService';
 import { SyncHostService } from '../src/main/services/syncHostService';
 import { VaultService } from '../src/main/services/vaultService';
@@ -25,11 +29,19 @@ const tmp = async (label: string) => {
   cleanups.push(() => fs.rm(d, { recursive: true, force: true }));
   return d;
 };
-const exists = (p: string) => fs.access(p).then(() => true, () => false);
+const exists = (p: string) =>
+  fs.access(p).then(
+    () => true,
+    () => false
+  );
 
 async function hostWith(opts: { requireApproval?: boolean } = {}) {
   const dir = await tmp('host');
-  const master = generateProfileCredentials({ displayName: 'Master', handle: 'm', avatarColor: '#111111' });
+  const master = generateProfileCredentials({
+    displayName: 'Master',
+    handle: 'm',
+    avatarColor: '#111111',
+  });
   const vault = new VaultService({ enableWatcher: false });
   cleanups.push(() => vault.close());
   await vault.openVault(dir);
@@ -44,7 +56,10 @@ async function hostWith(opts: { requireApproval?: boolean } = {}) {
     onAwarenessForRenderer: () => {},
   });
   cleanups.push(() => host.stop());
-  const st = await host.start(master.profile, { port: 0, requireApproval: opts.requireApproval ?? false });
+  const st = await host.start(master.profile, {
+    port: 0,
+    requireApproval: opts.requireApproval ?? false,
+  });
   const info = () => {
     const u = new URL(host.getState(master.profile).lanShareUrl!);
     const key = u.searchParams.get('key')!;
@@ -81,7 +96,8 @@ function realClient(creds: { profile: any; privateKey: string }, wsOverride?: st
   return { vault, client, states };
 }
 
-const creds = (name: string) => generateProfileCredentials({ displayName: name, handle: name, avatarColor: '#444444' });
+const creds = (name: string) =>
+  generateProfileCredentials({ displayName: name, handle: name, avatarColor: '#444444' });
 
 describe('SSS v2 handshake', () => {
   it('never sends the invite key or token, and a recorded session cannot be replayed', async () => {
@@ -107,7 +123,10 @@ describe('SSS v2 handshake', () => {
       });
     });
     await new Promise((r) => relay.on('listening', r));
-    const viaRelay = link.replace(`127.0.0.1%3A${h.port}`, `127.0.0.1%3A${(relay.address() as any).port}`);
+    const viaRelay = link.replace(
+      `127.0.0.1%3A${h.port}`,
+      `127.0.0.1%3A${(relay.address() as any).port}`
+    );
     expect(viaRelay).not.toBe(link);
     const guest = creds('Ana');
     const { client } = realClient(guest);
@@ -133,26 +152,45 @@ describe('SSS v2 handshake', () => {
     }
     expect(await closed).toBe(4004);
     expect(got.some((g) => g.includes('"welcome"'))).toBe(false);
-    expect(h.host.getState(h.master.profile).peers.filter((p) => p.role !== 'owner')).toHaveLength(1);
+    expect(h.host.getState(h.master.profile).peers.filter((p) => p.role !== 'owner')).toHaveLength(
+      1
+    );
   });
 
   it('refuses a wrong key, a forged identity and a borrowed Master identity', async () => {
     const h = await hostWith();
     const { key, url } = h.info();
-    const wrong = await rawGuest(url, key, { waitForWelcome: false, tamper: { wrongKey: Buffer.alloc(32, 9).toString('base64url') }, cleanups });
+    const wrong = await rawGuest(url, key, {
+      waitForWelcome: false,
+      tamper: { wrongKey: Buffer.alloc(32, 9).toString('base64url') },
+      cleanups,
+    });
     expect((await wrong.closed).code).toBe(4004);
 
     const someone = creds('Someone');
-    const forged = await rawGuest(url, key, { waitForWelcome: false, creds: creds('Forger'), tamper: { signWith: someone.privateKey }, cleanups });
+    const forged = await rawGuest(url, key, {
+      waitForWelcome: false,
+      creds: creds('Forger'),
+      tamper: { signWith: someone.privateKey },
+      cleanups,
+    });
     expect((await forged.closed).code).toBe(4005);
 
-    const asMaster = await rawGuest(url, key, { waitForWelcome: false, tamper: { profile: { id: h.master.profile.id, displayName: 'Master' } }, cleanups });
+    const asMaster = await rawGuest(url, key, {
+      waitForWelcome: false,
+      tamper: { profile: { id: h.master.profile.id, displayName: 'Master' } },
+      cleanups,
+    });
     expect((await asMaster.closed).code).toBe(4005);
 
     // First key to use a profile id keeps it for the session.
     const ana = creds('Ana');
     await rawGuest(url, key, { creds: ana, cleanups });
-    const impostor = await rawGuest(url, key, { waitForWelcome: false, tamper: { profile: { id: ana.profile.id, displayName: 'Ana' } }, cleanups });
+    const impostor = await rawGuest(url, key, {
+      waitForWelcome: false,
+      tamper: { profile: { id: ana.profile.id, displayName: 'Ana' } },
+      cleanups,
+    });
     expect((await impostor.closed).code).toBe(4005);
   });
 
@@ -163,11 +201,25 @@ describe('SSS v2 handshake', () => {
     fake.on('connection', (ws) =>
       ws.on('message', (m) => {
         const f = JSON.parse(m.toString());
-        if (f.kind === 'hello') ws.send(JSON.stringify({ kind: 'challenge', serverNonce: randomNonce(), hostProof: 'not-a-proof' }));
+        if (f.kind === 'hello')
+          ws.send(
+            JSON.stringify({
+              kind: 'challenge',
+              serverNonce: randomNonce(),
+              hostProof: 'not-a-proof',
+            })
+          );
       })
     );
     await new Promise((r) => fake.on('listening', r));
-    const link = buildSyncShareUrl({ wsUrl: `ws://127.0.0.1:${(fake.address() as any).port}`, vaultId: 'v', vaultName: 'v', sessionToken: 't', secretKeyBase64: key, minAppVersion: '0.2.0' });
+    const link = buildSyncShareUrl({
+      wsUrl: `ws://127.0.0.1:${(fake.address() as any).port}`,
+      vaultId: 'v',
+      vaultName: 'v',
+      sessionToken: 't',
+      secretKeyBase64: key,
+      minAppVersion: '0.2.0',
+    });
     const guest = creds('Careful');
     const { client } = realClient(guest);
     const res = await client.inspectJoinLink(link, guest.profile);
@@ -180,13 +232,21 @@ describe('SSS v2 handshake', () => {
     const { key, url } = h.info();
     const g = await rawGuest(url, key, { cleanups });
     const frame = JSON.stringify(
-      g.channel!.seal({ type: 'file-op', requestId: 'x', op: 'createNote', path: 'Once.md', contentBase64: Buffer.from('1').toString('base64') })
+      g.channel!.seal({
+        type: 'file-op',
+        requestId: 'x',
+        op: 'createNote',
+        path: 'Once.md',
+        contentBase64: Buffer.from('1').toString('base64'),
+      })
     );
     g.ws.send(frame);
     await g.waitFor((m) => m.requestId === 'x');
     g.ws.send(frame);
     expect((await g.closed).code).toBe(4006);
-    expect(h.host.getState(h.master.profile).pendingChanges!.filter((c) => c.path === 'Once.md')).toHaveLength(1);
+    expect(
+      h.host.getState(h.master.profile).pendingChanges!.filter((c) => c.path === 'Once.md')
+    ).toHaveLength(1);
   });
 
   it('old (v1) clients are asked to update', async () => {
@@ -195,7 +255,15 @@ describe('SSS v2 handshake', () => {
     const got: any[] = [];
     ws.on('message', (m) => got.push(JSON.parse(m.toString())));
     await new Promise((r) => ws.on('open', r));
-    ws.send(JSON.stringify({ kind: 'hello', appVersion: '0.11.1', protocolVersion: 1, token: h.info().token, profile: creds('Old').profile }));
+    ws.send(
+      JSON.stringify({
+        kind: 'hello',
+        appVersion: '0.11.1',
+        protocolVersion: 1,
+        token: h.info().token,
+        profile: creds('Old').profile,
+      })
+    );
     await sleep(200);
     expect(got[0]).toMatchObject({ kind: 'upgrade-required' });
     expect(SYNC_PROTOCOL_VERSION).toBe(2);
@@ -228,7 +296,9 @@ describe('SSS session controls', () => {
     // Someone else: denied.
     const other = await rawGuest(url, key, { waitForWelcome: false, cleanups });
     expect(await other.waitFor((m) => m.type === 'join-pending')).toBeTruthy();
-    const otherReq = h.host.getState(h.master.profile).joinRequests!.find((r) => r.profile.displayName === 'Raw')!;
+    const otherReq = h.host
+      .getState(h.master.profile)
+      .joinRequests!.find((r) => r.profile.displayName === 'Raw')!;
     h.host.denyJoin(otherReq.requestId);
     expect(await other.waitFor((m) => m.type === 'join-denied')).toBeTruthy();
     expect((await other.closed).code).toBe(4009);
@@ -261,7 +331,11 @@ describe('SSS session controls', () => {
     Y.applyUpdate(d, Buffer.from(st.updateBase64, 'base64'));
     const sv = Y.encodeStateVector(d);
     d.getText('content').insert(0, 'VANDAL ');
-    g.send({ type: 'y-update', notePath: 'Story/Intro.md', updateBase64: Buffer.from(Y.encodeStateAsUpdate(d, sv)).toString('base64') });
+    g.send({
+      type: 'y-update',
+      notePath: 'Story/Intro.md',
+      updateBase64: Buffer.from(Y.encodeStateAsUpdate(d, sv)).toString('base64'),
+    });
     await sleep(500);
     expect(await fs.readFile(path.join(h.dir, 'Story/Intro.md'), 'utf-8')).not.toContain('VANDAL');
     expect(g.inbox.some((m) => m.type === 'error' && /not edit/.test(m.message))).toBe(true);
@@ -275,7 +349,9 @@ describe('SSS session controls', () => {
     }
 
     // Promote to editor live.
-    const peerId = h.host.getState(h.master.profile).peers.find((p) => p.role === 'viewer')!.peerId!;
+    const peerId = h.host
+      .getState(h.master.profile)
+      .peers.find((p) => p.role === 'viewer')!.peerId!;
     h.host.setPeerAccess(peerId, 'edit');
     expect(await g.waitFor((m) => m.type === 'access-update' && m.access === 'edit')).toBeTruthy();
     expect((await g.rpc({ type: 'file-op', op: 'createNote', path: 'Now.md' })).ok).toBe(true);
@@ -286,7 +362,9 @@ describe('SSS session controls', () => {
     const { key, url } = h.info();
     const ana = creds('Ana');
     const g = await rawGuest(url, key, { creds: ana, cleanups });
-    const peerId = h.host.getState(h.master.profile).peers.find((p) => p.profile.displayName === 'Ana')!.peerId!;
+    const peerId = h.host
+      .getState(h.master.profile)
+      .peers.find((p) => p.profile.displayName === 'Ana')!.peerId!;
     h.host.kickPeer(peerId, true);
     expect(await g.waitFor((m) => m.type === 'kicked')).toBeTruthy();
     expect((await g.closed).code).toBe(4010);
@@ -305,7 +383,9 @@ describe('SSS session controls', () => {
     const late = await rawGuest(before.url, before.key, { waitForWelcome: false, cleanups });
     expect((await late.closed).code).toBe(4004);
     // Existing collaborator keeps working
-    expect((await g.rpc({ type: 'y-join-note', notePath: 'Story/Intro.md' })).text).toContain('Iron Pact');
+    expect((await g.rpc({ type: 'y-join-note', notePath: 'Story/Intro.md' })).text).toContain(
+      'Iron Pact'
+    );
     // New link works
     await rawGuest(after.url, after.key, { cleanups });
     // Expiry
@@ -319,10 +399,13 @@ describe('SSS session controls', () => {
     const h = await hostWith();
     const { key, url } = h.info();
     const flood = await rawGuest(url, key, { cleanups });
-    for (let i = 0; i < 7000; i++) flood.send({ type: 'y-awareness', notePath: 'Story/Intro.md', awarenessBase64: 'AA==' });
+    for (let i = 0; i < 7000; i++)
+      flood.send({ type: 'y-awareness', notePath: 'Story/Intro.md', awarenessBase64: 'AA==' });
     expect((await flood.closed).code).toBe(4008);
     const fine = await rawGuest(url, key, { cleanups });
-    expect((await fine.rpc({ type: 'y-join-note', notePath: 'Story/Intro.md' })).text).toContain('Iron Pact');
+    expect((await fine.rpc({ type: 'y-join-note', notePath: 'Story/Intro.md' })).text).toContain(
+      'Iron Pact'
+    );
     expect(await exists(h.dir)).toBe(true);
   });
 });
@@ -331,8 +414,15 @@ describe('key fingerprints', () => {
   it('the profile window shows the same fingerprint the Master sees', async () => {
     const { keyFingerprint } = await import('../src/main/services/syncHostService');
     const c = creds('Finger');
-    const buf = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(c.profile.publicKey));
-    const hex = Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16).toUpperCase();
+    const buf = await globalThis.crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(c.profile.publicKey)
+    );
+    const hex = Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+      .slice(0, 16)
+      .toUpperCase();
     expect(hex.match(/.{4}/g)!.join('-')).toBe(keyFingerprint(c.profile.publicKey));
   });
 });
@@ -340,27 +430,43 @@ describe('key fingerprints', () => {
 describe('chronology in a session', () => {
   it('sends the calendar to joiners; a collaborator calendar change waits for the Master', async () => {
     const h = await hostWith();
-    await h.vault.saveVaultConfig({ ...h.vault.getConfig()!, chronology: { calendar: { monthsPerYear: 13, daysPerMonth: 28 } } });
+    await h.vault.saveVaultConfig({
+      ...h.vault.getConfig()!,
+      chronology: { calendar: { monthsPerYear: 13, daysPerMonth: 28 } },
+    });
     const { link, key, url } = h.info();
     const guest = creds('Ana');
     const { client, vault: gv } = realClient(guest);
     await client.inspectJoinLink(link, guest.profile);
     await client.finalizeSyncIntoFolder(await tmp('ana-chrono'), 'override');
-    expect(gv.getConfig()!.chronology).toEqual({ calendar: { monthsPerYear: 13, daysPerMonth: 28 } });
+    expect(gv.getConfig()!.chronology).toEqual({
+      calendar: { monthsPerYear: 13, daysPerMonth: 28 },
+    });
 
     await client.requestCalendarChange({ monthsPerYear: 10, daysPerMonth: 36 }, 2);
     const [item] = h.host.getState(h.master.profile).pendingChanges!;
-    expect(item).toMatchObject({ kind: 'calendar', calendar: { monthsPerYear: 10, daysPerMonth: 36 }, conflicts: 2, authorName: 'Ana' });
+    expect(item).toMatchObject({
+      kind: 'calendar',
+      calendar: { monthsPerYear: 10, daysPerMonth: 36 },
+      conflicts: 2,
+      authorName: 'Ana',
+    });
     expect(h.vault.getConfig()!.chronology!.calendar.monthsPerYear).toBe(13);
 
     const watcher = await rawGuest(url, key, { cleanups });
     await h.host.approvePendingChange(item.id);
-    expect(h.vault.getConfig()!.chronology!.calendar).toEqual({ monthsPerYear: 10, daysPerMonth: 36 });
+    expect(h.vault.getConfig()!.chronology!.calendar).toEqual({
+      monthsPerYear: 10,
+      daysPerMonth: 36,
+    });
     expect(await watcher.waitFor((m) => m.type === 'chronology-update')).toBeTruthy();
-    for (let i = 0; i < 40 && gv.getConfig()!.chronology!.calendar.monthsPerYear !== 10; i++) await sleep(25);
+    for (let i = 0; i < 40 && gv.getConfig()!.chronology!.calendar.monthsPerYear !== 10; i++)
+      await sleep(25);
     expect(gv.getConfig()!.chronology!.calendar).toEqual({ monthsPerYear: 10, daysPerMonth: 36 });
     // The config file itself never travelled
-    expect(watcher.inbox.some((m) => m.type === 'file-op' && /\.osmium/.test(m.path ?? ''))).toBe(false);
+    expect(watcher.inbox.some((m) => m.type === 'file-op' && /\.osmium/.test(m.path ?? ''))).toBe(
+      false
+    );
   });
 
   it('view-only collaborators cannot propose a calendar', async () => {
@@ -370,7 +476,11 @@ describe('chronology in a session', () => {
     await g.waitFor((m) => m.type === 'join-pending');
     await h.host.approveJoin(h.host.getState(h.master.profile).joinRequests![0].requestId, 'view');
     await g.waitFor((m) => m.type === 'welcome');
-    const r = await g.rpc({ type: 'chronology-request', calendar: { monthsPerYear: 2, daysPerMonth: 2 }, conflicts: 0 });
+    const r = await g.rpc({
+      type: 'chronology-request',
+      calendar: { monthsPerYear: 2, daysPerMonth: 2 },
+      conflicts: 0,
+    });
     expect(r.ok).toBe(false);
     expect(h.host.getState(h.master.profile).pendingChanges ?? []).toHaveLength(0);
   });

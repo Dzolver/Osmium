@@ -6,7 +6,13 @@
  * out-of-order card offers a suggested date, and "As of" folds every milestone after a date.
  * Source mode shows the raw text with the same card borders.
  */
-import { RangeSetBuilder, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
+import {
+  RangeSetBuilder,
+  StateEffect,
+  StateField,
+  type EditorState,
+  type Extension,
+} from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
 import {
   analyzeMilestones,
@@ -33,7 +39,8 @@ function eraOf(index: ChronologyIndex, at: number | null): string | null {
   // Innermost era containing the date.
   let best: { name: string; depth: number } | null = null;
   for (const e of index.eras) {
-    if (Number.isFinite(e.from) && at >= e.from && at <= e.to && (!best || e.depth > best.depth)) best = e;
+    if (Number.isFinite(e.from) && at >= e.from && at <= e.to && (!best || e.depth > best.depth))
+      best = e;
   }
   return best?.name ?? null;
 }
@@ -125,7 +132,10 @@ class MilestoneHeaderWidget extends WidgetType {
 }
 
 class FoldedWidget extends WidgetType {
-  constructor(readonly count: number, readonly label: string) {
+  constructor(
+    readonly count: number,
+    readonly label: string
+  ) {
     super();
   }
   eq(o: FoldedWidget): boolean {
@@ -143,7 +153,10 @@ function replaceDate(view: EditorView, headerFrom: number, raw: string, next: st
   const line = view.state.doc.lineAt(headerFrom);
   const idx = line.text.indexOf(raw, 2);
   if (idx < 0) return;
-  view.dispatch({ changes: { from: line.from + idx, to: line.from + idx + raw.length, insert: next }, userEvent: 'input' });
+  view.dispatch({
+    changes: { from: line.from + idx, to: line.from + idx + raw.length, insert: next },
+    userEvent: 'input',
+  });
 }
 
 /** Smallest change turning `a` into `b`, so undo and live collaboration see a tidy edit. */
@@ -164,7 +177,8 @@ function minimalChange(a: string, b: string): { from: number; to: number; insert
 function startDrag(view: EditorView, fromIndex: number, down: MouseEvent): void {
   down.preventDefault();
   down.stopPropagation();
-  const heads = () => Array.from(view.contentDOM.querySelectorAll<HTMLElement>('.osm-ms-head[data-ms-index]'));
+  const heads = () =>
+    Array.from(view.contentDOM.querySelectorAll<HTMLElement>('.osm-ms-head[data-ms-index]'));
   const source = heads().find((h) => Number(h.dataset.msIndex) === fromIndex);
   source?.closest('.cm-line')?.classList.add('osm-ms-dragging');
   let target: number | null = null;
@@ -228,7 +242,11 @@ function build(state: EditorState, ctx: MilestoneContext): DecorationSet {
       let j = i;
       while (j + 1 < ms.length && ms[j + 1].at !== null && ms[j + 1].at! > asOf) j++;
       const last = doc.line(Math.min(ms[j].endLine + 1, doc.lines));
-      builder.add(head.from, last.to, Decoration.replace({ widget: new FoldedWidget(j - i + 1, label), block: true }));
+      builder.add(
+        head.from,
+        last.to,
+        Decoration.replace({ widget: new FoldedWidget(j - i + 1, label), block: true })
+      );
       i = j;
       continue;
     }
@@ -238,7 +256,9 @@ function build(state: EditorState, ctx: MilestoneContext): DecorationSet {
       builder.add(
         head.from,
         head.to,
-        Decoration.replace({ widget: new MilestoneHeaderWidget(m, eraOf(index, m.at), head.from, i, !ctx.readOnly) })
+        Decoration.replace({
+          widget: new MilestoneHeaderWidget(m, eraOf(index, m.at), head.from, i, !ctx.readOnly),
+        })
       );
     }
     for (let ln = head.number + 1; ln <= end.number; ln++) {
@@ -278,7 +298,11 @@ export function milestoneCards(ctxRef: { current: MilestoneContext }): Extension
  * Where a milestone dated `at` belongs in the note text: the start of the first later milestone,
  * or after the last one (or the end of the note).
  */
-export function milestoneInsertPos(text: string, index: ChronologyIndex, at: number): { pos: number; needsGapBefore: boolean } {
+export function milestoneInsertPos(
+  text: string,
+  index: ChronologyIndex,
+  at: number
+): { pos: number; needsGapBefore: boolean } {
   const ms = analyzeMilestones(text, index.calendar, index.eras, index.metrics);
   const lines = text.split('\n');
   const lineStart = (ln: number) => lines.slice(0, ln).reduce((s, l) => s + l.length + 1, 0);

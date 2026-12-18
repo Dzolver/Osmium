@@ -53,7 +53,13 @@ export function createSignedOwnership(params: {
 }
 
 export function verifyVaultOwnership(ownership: VaultOwnership | undefined): boolean {
-  if (!ownership || !ownership.vaultId || !ownership.ownerProfileId || !ownership.ownerPublicKey || !ownership.signature) {
+  if (
+    !ownership ||
+    !ownership.vaultId ||
+    !ownership.ownerProfileId ||
+    !ownership.ownerPublicKey ||
+    !ownership.signature
+  ) {
     return false;
   }
   try {
@@ -133,7 +139,14 @@ export function randomNonce(): string {
 
 /** Field order is fixed so both sides hash the same bytes. */
 export function profileDigest(profile: UserProfile): string {
-  const fields = [profile.id, profile.displayName, profile.handle, profile.avatarColor, profile.initials, profile.publicKey];
+  const fields = [
+    profile.id,
+    profile.displayName,
+    profile.handle,
+    profile.avatarColor,
+    profile.initials,
+    profile.publicKey,
+  ];
   return crypto.createHash('sha256').update(JSON.stringify(fields)).digest('base64url');
 }
 
@@ -153,17 +166,36 @@ function macEquals(a: unknown, b: string): boolean {
 }
 
 /** Host's answer to a hello: proves the host holds the invite key without revealing it. */
-export function hostProof(secretKeyBase64: string, clientNonce: string, serverNonce: string): string {
+export function hostProof(
+  secretKeyBase64: string,
+  clientNonce: string,
+  serverNonce: string
+): string {
   return mac(authKey(secretKeyBase64), ['host', clientNonce, serverNonce]);
 }
 
-export function verifyHostProof(secretKeyBase64: string, clientNonce: string, serverNonce: string, proof: unknown): boolean {
+export function verifyHostProof(
+  secretKeyBase64: string,
+  clientNonce: string,
+  serverNonce: string,
+  proof: unknown
+): boolean {
   return macEquals(proof, hostProof(secretKeyBase64, clientNonce, serverNonce));
 }
 
 /** Collaborator's proof of the invite key, bound to its profile. */
-export function clientProof(secretKeyBase64: string, clientNonce: string, serverNonce: string, profile: UserProfile): string {
-  return mac(authKey(secretKeyBase64), ['client', clientNonce, serverNonce, profileDigest(profile)]);
+export function clientProof(
+  secretKeyBase64: string,
+  clientNonce: string,
+  serverNonce: string,
+  profile: UserProfile
+): string {
+  return mac(authKey(secretKeyBase64), [
+    'client',
+    clientNonce,
+    serverNonce,
+    profileDigest(profile),
+  ]);
 }
 
 export function verifyClientProof(
@@ -177,27 +209,59 @@ export function verifyClientProof(
 }
 
 function identityPayload(clientNonce: string, serverNonce: string, profile: UserProfile): Buffer {
-  return Buffer.from([V2, 'identity', clientNonce, serverNonce, profileDigest(profile)].join('|'), 'utf-8');
+  return Buffer.from(
+    [V2, 'identity', clientNonce, serverNonce, profileDigest(profile)].join('|'),
+    'utf-8'
+  );
 }
 
 /** Signature with the collaborator's own Ed25519 profile key (proves who they are). */
-export function signIdentity(privateKeyBase64: string, clientNonce: string, serverNonce: string, profile: UserProfile): string {
-  const keyObj = crypto.createPrivateKey({ key: Buffer.from(privateKeyBase64, 'base64url'), format: 'der', type: 'pkcs8' });
-  return crypto.sign(null, identityPayload(clientNonce, serverNonce, profile), keyObj).toString('base64url');
+export function signIdentity(
+  privateKeyBase64: string,
+  clientNonce: string,
+  serverNonce: string,
+  profile: UserProfile
+): string {
+  const keyObj = crypto.createPrivateKey({
+    key: Buffer.from(privateKeyBase64, 'base64url'),
+    format: 'der',
+    type: 'pkcs8',
+  });
+  return crypto
+    .sign(null, identityPayload(clientNonce, serverNonce, profile), keyObj)
+    .toString('base64url');
 }
 
-export function verifyIdentity(clientNonce: string, serverNonce: string, profile: UserProfile, signature: unknown): boolean {
+export function verifyIdentity(
+  clientNonce: string,
+  serverNonce: string,
+  profile: UserProfile,
+  signature: unknown
+): boolean {
   if (typeof signature !== 'string' || typeof profile?.publicKey !== 'string') return false;
   try {
-    const keyObj = crypto.createPublicKey({ key: Buffer.from(profile.publicKey, 'base64url'), format: 'der', type: 'spki' });
-    return crypto.verify(null, identityPayload(clientNonce, serverNonce, profile), keyObj, Buffer.from(signature, 'base64url'));
+    const keyObj = crypto.createPublicKey({
+      key: Buffer.from(profile.publicKey, 'base64url'),
+      format: 'der',
+      type: 'spki',
+    });
+    return crypto.verify(
+      null,
+      identityPayload(clientNonce, serverNonce, profile),
+      keyObj,
+      Buffer.from(signature, 'base64url')
+    );
   } catch {
     return false;
   }
 }
 
 /** Per-connection key: a fresh one for every connection, from both nonces. */
-export function connectionKey(secretKeyBase64: string, clientNonce: string, serverNonce: string): Buffer {
+export function connectionKey(
+  secretKeyBase64: string,
+  clientNonce: string,
+  serverNonce: string
+): Buffer {
   return hkdf(
     Buffer.from(secretKeyBase64, 'base64url'),
     Buffer.from(`${clientNonce}.${serverNonce}`, 'utf-8'),
@@ -230,8 +294,15 @@ export class SecureChannel {
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', this.key, iv);
     cipher.setAAD(Buffer.from(`${V2}|${this.sendDir}|${seq}`));
-    const encrypted = Buffer.concat([cipher.update(Buffer.from(JSON.stringify(payload), 'utf-8')), cipher.final()]);
-    return { kind: 'enc', seq, payload: Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64') };
+    const encrypted = Buffer.concat([
+      cipher.update(Buffer.from(JSON.stringify(payload), 'utf-8')),
+      cipher.final(),
+    ]);
+    return {
+      kind: 'enc',
+      seq,
+      payload: Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64'),
+    };
   }
 
   open<T = unknown>(frame: { seq?: unknown; payload?: unknown }): T {

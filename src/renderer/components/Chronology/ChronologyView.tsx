@@ -81,7 +81,9 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
   }, [index, eras]);
 
   const openAt = (n: ChronoNote, era?: { from: number; to: number }) => {
-    const m = era ? n.milestones.find((x) => x.at !== null && x.at <= era.to && (x.atEnd ?? x.at) >= era.from) : null;
+    const m = era
+      ? n.milestones.find((x) => x.at !== null && x.at <= era.to && (x.atEnd ?? x.at) >= era.from)
+      : null;
     onOpenNote(n.path, m ? m.line : undefined);
   };
 
@@ -91,10 +93,14 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
         <CalendarClock size={15} />
         <span className="gallery-title">Chronology</span>
         <span className="gallery-count">
-          {rows.length} dated note{rows.length === 1 ? '' : 's'} · {index.eras.length} era{index.eras.length === 1 ? '' : 's'} ·{' '}
-          {index.calendar.monthsPerYear} × {index.calendar.daysPerMonth} calendar
+          {rows.length} dated note{rows.length === 1 ? '' : 's'} · {index.eras.length} era
+          {index.eras.length === 1 ? '' : 's'} · {index.calendar.monthsPerYear} ×{' '}
+          {index.calendar.daysPerMonth} calendar
         </span>
-        <div className="gallery-search chronology-search" title="Try: tag:crop hollow era:&quot;Second Age&quot;  ·  population:>3000 @ 1300..1400  ·  allied:[[Iron Pact]]">
+        <div
+          className="gallery-search chronology-search"
+          title='Try: tag:crop hollow era:"Second Age"  ·  population:>3000 @ 1300..1400  ·  allied:[[Iron Pact]]'
+        >
           <Search size={13} />
           <input
             aria-label="Filter the timeline"
@@ -106,7 +112,11 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
         {maxDepth > 0 && (
           <label className="gallery-check">
             Eras
-            <select className="low-input" value={depth} onChange={(e) => setDepth(Number(e.target.value))}>
+            <select
+              className="low-input"
+              value={depth}
+              onChange={(e) => setDepth(Number(e.target.value))}
+            >
               {Array.from({ length: maxDepth + 1 }, (_, d) => (
                 <option key={d} value={d}>
                   {d === 0 ? 'Top level' : `Level ${d + 1}`}
@@ -116,10 +126,18 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
           </label>
         )}
         <label className="gallery-check">
-          <input type="checkbox" checked={gapsOnly} onChange={(e) => setGapsOnly(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={gapsOnly}
+            onChange={(e) => setGapsOnly(e.target.checked)}
+          />
           Gaps only
         </label>
-        <button className={`low-btn ${showSetup ? 'active' : ''}`} style={{ marginLeft: 'auto' }} onClick={() => setShowSetup((v) => !v)}>
+        <button
+          className={`low-btn ${showSetup ? 'active' : ''}`}
+          style={{ marginLeft: 'auto' }}
+          onClick={() => setShowSetup((v) => !v)}
+        >
           <Settings2 size={13} /> {showSetup ? 'Hide setup' : 'Timeline setup'}
         </button>
       </div>
@@ -129,8 +147,9 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
           <div className="chronology-setup-card">
             {needsSetup && (
               <p className="timeline-hint">
-                Set up this world&apos;s timeline: its calendar, then its eras. Notes then get a lifespan with <code>start:</code> and{' '}
-                <code>end:</code>, and dated milestones with <code>@@ 1350 | Title</code>.
+                Set up this world&apos;s timeline: its calendar, then its eras. Notes then get a
+                lifespan with <code>start:</code> and <code>end:</code>, and dated milestones with{' '}
+                <code>@@ 1350 | Title</code>.
               </p>
             )}
             <TimelineSetupPanel
@@ -154,7 +173,10 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
                 title={`Show notes with something written during ${ev.name}`}
                 onClick={() => setQuery(`event:"${ev.name}"`)}
               >
-                {ev.name} <span>{year(ev.from)}–{ev.to === null ? '…' : year(ev.to)}</span>
+                {ev.name}{' '}
+                <span>
+                  {year(ev.from)}–{ev.to === null ? '…' : year(ev.to)}
+                </span>
               </button>
             ))}
           </div>
@@ -163,8 +185,9 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
         {error && <div className="timeline-warn chronology-error">{error}</div>}
         {totals.warnings > 0 && (
           <div className="chronology-note">
-            <AlertTriangle size={13} /> {totals.warnings} date problem{totals.warnings === 1 ? '' : 's'} (out of order, unknown era or
-            outside the lifespan): open a note to see the warning on its card.
+            <AlertTriangle size={13} /> {totals.warnings} date problem
+            {totals.warnings === 1 ? '' : 's'} (out of order, unknown era or outside the lifespan):
+            open a note to see the warning on its card.
           </div>
         )}
 
@@ -182,7 +205,12 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
                   <th scope="col">Note</th>
                   <th scope="col">Lifespan</th>
                   {eras.map((e) => (
-                    <th key={e.path} scope="col" className="era-col" title={`${e.name}: ${e.startYear}–${e.endYear}`}>
+                    <th
+                      key={e.path}
+                      scope="col"
+                      className="era-col"
+                      title={`${e.name}: ${e.startYear}–${e.endYear}`}
+                    >
                       <span>{e.name}</span>
                       <small>
                         {e.startYear}–{e.endYear}
@@ -196,7 +224,8 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
               </thead>
               <tbody>
                 {rows.map((n) => {
-                  const problems = n.warnings.length + n.milestones.filter((m) => m.error || m.outOfOrder).length;
+                  const problems =
+                    n.warnings.length + n.milestones.filter((m) => m.error || m.outOfOrder).length;
                   return (
                     <tr key={n.path}>
                       <th scope="row">
@@ -204,7 +233,10 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
                           {n.name}
                         </button>
                         {problems > 0 && (
-                          <span className="chronology-warn" title={n.warnings.join('\n') || 'A milestone has a date problem'}>
+                          <span
+                            className="chronology-warn"
+                            title={n.warnings.join('\n') || 'A milestone has a date problem'}
+                          >
                             <AlertTriangle size={12} />
                           </span>
                         )}
@@ -239,8 +271,8 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
         )}
         {totals.hollow > 0 && (
           <div className="chronology-legend">
-            ■ something written in that era · □ alive then but nothing written ({totals.hollow} gap{totals.hollow === 1 ? '' : 's'}) · blank =
-            not alive
+            ■ something written in that era · □ alive then but nothing written ({totals.hollow} gap
+            {totals.hollow === 1 ? '' : 's'}) · blank = not alive
           </div>
         )}
       </div>

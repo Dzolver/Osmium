@@ -46,9 +46,11 @@ export const TimelineSetupPanel: React.FC<TimelineSetupPanelProps> = ({
   const [eraParent, setEraParent] = useState('');
 
   const next = normalizeCalendar({ monthsPerYear: Number(months), daysPerMonth: Number(days) });
-  const valid =
-    Number(months) === next.monthsPerYear && Number(days) === next.daysPerMonth;
-  const changing = !saved || saved.monthsPerYear !== next.monthsPerYear || saved.daysPerMonth !== next.daysPerMonth;
+  const valid = Number(months) === next.monthsPerYear && Number(days) === next.daysPerMonth;
+  const changing =
+    !saved ||
+    saved.monthsPerYear !== next.monthsPerYear ||
+    saved.daysPerMonth !== next.daysPerMonth;
   const conflicts = useMemo(
     () => (changing && valid ? calendarConflicts(chronoSources(notes), next) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -118,7 +120,9 @@ export const TimelineSetupPanel: React.FC<TimelineSetupPanelProps> = ({
     <div className="timeline-setup">
       <section>
         <h3>1. Calendar</h3>
-        <p className="timeline-hint">How this world counts time. Years start at 0; there are no negative years.</p>
+        <p className="timeline-hint">
+          How this world counts time. Years start at 0; there are no negative years.
+        </p>
         <div className="timeline-row">
           <label>
             Months per year
@@ -150,19 +154,25 @@ export const TimelineSetupPanel: React.FC<TimelineSetupPanelProps> = ({
               }}
             />
           </label>
-          <button className="low-btn primary" disabled={readOnly || busy || !valid || !changing} onClick={() => void saveCalendar()}>
-            <Check size={13} /> {saved ? (confirming ? 'Change anyway' : 'Save calendar') : 'Save calendar'}
+          <button
+            className="low-btn primary"
+            disabled={readOnly || busy || !valid || !changing}
+            onClick={() => void saveCalendar()}
+          >
+            <Check size={13} />{' '}
+            {saved ? (confirming ? 'Change anyway' : 'Save calendar') : 'Save calendar'}
           </button>
         </div>
         {!valid && (
           <div className="timeline-warn">
-            Months: {CALENDAR_LIMITS.monthsMin}–{CALENDAR_LIMITS.monthsMax}; days: {CALENDAR_LIMITS.daysMin}–{CALENDAR_LIMITS.daysMax}.
+            Months: {CALENDAR_LIMITS.monthsMin}–{CALENDAR_LIMITS.monthsMax}; days:{' '}
+            {CALENDAR_LIMITS.daysMin}–{CALENDAR_LIMITS.daysMax}.
           </div>
         )}
         {saved && changing && valid && conflicts.length > 0 && (
           <div className="timeline-warn" role="alert">
-            <AlertTriangle size={13} /> {conflicts.length} date{conflicts.length === 1 ? '' : 's'} would no longer fit. Nothing is
-            rewritten; you fix them yourself.
+            <AlertTriangle size={13} /> {conflicts.length} date{conflicts.length === 1 ? '' : 's'}{' '}
+            would no longer fit. Nothing is rewritten; you fix them yourself.
             <ul>
               {conflicts.slice(0, 12).map((c, i) => (
                 <li key={i}>
@@ -181,7 +191,8 @@ export const TimelineSetupPanel: React.FC<TimelineSetupPanelProps> = ({
       <section>
         <h3>2. Eras</h3>
         <p className="timeline-hint">
-          Eras are notes tagged <code>era</code>. Eras at the same level can&apos;t overlap; an era can sit inside another.
+          Eras are notes tagged <code>era</code>. Eras at the same level can&apos;t overlap; an era
+          can sit inside another.
         </p>
         {index.eras.length === 0 ? (
           <div className="timeline-empty">No eras yet. Add the first one below.</div>
@@ -209,7 +220,11 @@ export const TimelineSetupPanel: React.FC<TimelineSetupPanelProps> = ({
                     {Number.isFinite(era.startYear) ? `${era.startYear}–${era.endYear}` : '—'}
                   </td>
                   <td>
-                    <button className="icon-btn" title="Open the era note" onClick={() => onOpenNote(era.path)}>
+                    <button
+                      className="icon-btn"
+                      title="Open the era note"
+                      onClick={() => onOpenNote(era.path)}
+                    >
                       <ExternalLink size={13} />
                     </button>
                   </td>
@@ -220,10 +235,34 @@ export const TimelineSetupPanel: React.FC<TimelineSetupPanelProps> = ({
         )}
         {!readOnly && (
           <div className="timeline-row timeline-add-era">
-            <input className="low-input" placeholder="Era name" value={eraName} onChange={(e) => setEraName(e.target.value)} />
-            <input className="low-input" type="number" min={0} placeholder="Start year" value={eraStart} onChange={(e) => setEraStart(e.target.value)} />
-            <input className="low-input" type="number" min={0} placeholder="End year" value={eraEnd} onChange={(e) => setEraEnd(e.target.value)} />
-            <select className="low-input" value={eraParent} onChange={(e) => setEraParent(e.target.value)} title="Sits inside">
+            <input
+              className="low-input"
+              placeholder="Era name"
+              value={eraName}
+              onChange={(e) => setEraName(e.target.value)}
+            />
+            <input
+              className="low-input"
+              type="number"
+              min={0}
+              placeholder="Start year"
+              value={eraStart}
+              onChange={(e) => setEraStart(e.target.value)}
+            />
+            <input
+              className="low-input"
+              type="number"
+              min={0}
+              placeholder="End year"
+              value={eraEnd}
+              onChange={(e) => setEraEnd(e.target.value)}
+            />
+            <select
+              className="low-input"
+              value={eraParent}
+              onChange={(e) => setEraParent(e.target.value)}
+              title="Sits inside"
+            >
               <option value="">Top level</option>
               {index.eras.map((era) => (
                 <option key={era.path} value={era.path}>

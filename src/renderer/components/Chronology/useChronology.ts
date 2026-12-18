@@ -1,5 +1,9 @@
 import { useMemo } from 'react';
-import { buildChronology, type ChronologyIndex, type ChronoSourceNote } from '../../../shared/chronology/chronology';
+import {
+  buildChronology,
+  type ChronologyIndex,
+  type ChronoSourceNote,
+} from '../../../shared/chronology/chronology';
 import type { ParsedNote, VaultChronologySettings } from '../../../shared/types';
 
 export function chronoSources(notes: Record<string, ParsedNote>): ChronoSourceNote[] {

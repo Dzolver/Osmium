@@ -50,7 +50,11 @@ export async function rawGuest(
 ): Promise<RawGuest> {
   const creds =
     opts.creds ??
-    generateProfileCredentials({ displayName: opts.name ?? 'Raw', handle: opts.name ?? 'raw', avatarColor: '#333333' });
+    generateProfileCredentials({
+      displayName: opts.name ?? 'Raw',
+      handle: opts.name ?? 'raw',
+      avatarColor: '#333333',
+    });
   const profile: UserProfile = { ...creds.profile, ...(opts.tamper?.profile ?? {}) };
   const ws = new WebSocket(url);
   const inbox: any[] = [];
@@ -78,9 +82,13 @@ export async function rawGuest(
     rpc: async (m) => {
       const requestId = `r${Math.random().toString(36).slice(2)}`;
       g.send({ ...m, requestId });
-      return g.waitFor((x) => x.requestId === requestId && (x.type === 'rpc-result' || x.type === 'y-state'));
+      return g.waitFor(
+        (x) => x.requestId === requestId && (x.type === 'rpc-result' || x.type === 'y-state')
+      );
     },
-    closed: new Promise((resolve) => ws.on('close', (code, reason) => resolve({ code, reason: reason.toString() }))),
+    closed: new Promise((resolve) =>
+      ws.on('close', (code, reason) => resolve({ code, reason: reason.toString() }))
+    ),
   };
   ws.on('message', (raw) => {
     const t = raw.toString();
@@ -94,7 +102,12 @@ export async function rawGuest(
         JSON.stringify({
           kind: 'auth',
           clientProof: clientProof(k, clientNonce, f.serverNonce, profile),
-          signature: signIdentity(opts.tamper?.signWith ?? creds.privateKey, clientNonce, f.serverNonce, profile),
+          signature: signIdentity(
+            opts.tamper?.signWith ?? creds.privateKey,
+            clientNonce,
+            f.serverNonce,
+            profile
+          ),
         })
       );
       return;
@@ -104,7 +117,13 @@ export async function rawGuest(
   });
   await new Promise((r) => ws.on('open', r));
   ws.send(
-    JSON.stringify({ kind: 'hello', appVersion: '0.12.0', protocolVersion: SYNC_PROTOCOL_VERSION, clientNonce, profile })
+    JSON.stringify({
+      kind: 'hello',
+      appVersion: '0.12.0',
+      protocolVersion: SYNC_PROTOCOL_VERSION,
+      clientNonce,
+      profile,
+    })
   );
   opts.cleanups?.push(async () => ws.close());
   if (opts.waitForWelcome !== false) {
@@ -131,7 +150,13 @@ export function fakeHostHandshake(
       clientNonce = f.clientNonce;
       profile = f.profile;
       serverNonce = randomNonce();
-      ws.send(JSON.stringify({ kind: 'challenge', serverNonce, hostProof: hostProof(key, clientNonce, serverNonce) }));
+      ws.send(
+        JSON.stringify({
+          kind: 'challenge',
+          serverNonce,
+          hostProof: hostProof(key, clientNonce, serverNonce),
+        })
+      );
     } else if (f.kind === 'auth') {
       if (!verifyClientProof(key, clientNonce, serverNonce, profile!, f.clientProof)) return;
       channel = new SecureChannel(connectionKey(key, clientNonce, serverNonce), 'h2c', 'c2h');

@@ -11,14 +11,26 @@ interface MilestoneDialogProps {
 }
 
 /** Date picker for a milestone: a year with optional month and day, or an era. */
-export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({ index, initial, onInsert, onClose }) => {
+export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({
+  index,
+  initial,
+  onInsert,
+  onClose,
+}) => {
   const cal = index.calendar;
   const initialParsed = initial?.date ? parseDate(initial.date, cal) : null;
-  const initialEra = initial?.date && !initialParsed?.ok ? index.eras.find((e) => e.name.toLowerCase() === initial.date!.toLowerCase()) : null;
+  const initialEra =
+    initial?.date && !initialParsed?.ok
+      ? index.eras.find((e) => e.name.toLowerCase() === initial.date!.toLowerCase())
+      : null;
   const [mode, setMode] = useState<'date' | 'era'>(initialEra ? 'era' : 'date');
   const [year, setYear] = useState(initialParsed?.ok ? String(initialParsed.date.year) : '');
-  const [month, setMonth] = useState(initialParsed?.ok && initialParsed.date.month ? String(initialParsed.date.month) : '');
-  const [day, setDay] = useState(initialParsed?.ok && initialParsed.date.day ? String(initialParsed.date.day) : '');
+  const [month, setMonth] = useState(
+    initialParsed?.ok && initialParsed.date.month ? String(initialParsed.date.month) : ''
+  );
+  const [day, setDay] = useState(
+    initialParsed?.ok && initialParsed.date.day ? String(initialParsed.date.day) : ''
+  );
   const [era, setEra] = useState(initialEra?.path ?? index.eras[0]?.path ?? '');
   const [title, setTitle] = useState(initial?.title ?? '');
   const yearRef = useRef<HTMLInputElement | null>(null);
@@ -30,10 +42,19 @@ export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({ index, initial
   const dateText = useMemo(() => {
     if (mode === 'era') return index.eras.find((e) => e.path === era)?.name ?? '';
     if (!/^\d+$/.test(year)) return '';
-    return formatDate({ year: Number(year), month: month ? Number(month) : undefined, day: month && day ? Number(day) : undefined });
+    return formatDate({
+      year: Number(year),
+      month: month ? Number(month) : undefined,
+      day: month && day ? Number(day) : undefined,
+    });
   }, [mode, era, year, month, day, index.eras]);
   const check = mode === 'date' && dateText ? parseDate(dateText, cal) : null;
-  const error = mode === 'date' && year && !/^\d+$/.test(year) ? 'Years are whole numbers from 0' : check && !check.ok ? check.error : null;
+  const error =
+    mode === 'date' && year && !/^\d+$/.test(year)
+      ? 'Years are whole numbers from 0'
+      : check && !check.ok
+        ? check.error
+        : null;
   const canInsert = Boolean(dateText) && !error;
 
   const submit = () => {
@@ -58,12 +79,22 @@ export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({ index, initial
       >
         <div className="milestone-dialog-head">
           <Flag size={15} /> <strong>Milestone</strong>
-          <button className="icon-btn" style={{ marginLeft: 'auto' }} onClick={onClose} aria-label="Close">
+          <button
+            className="icon-btn"
+            style={{ marginLeft: 'auto' }}
+            onClick={onClose}
+            aria-label="Close"
+          >
             <X size={14} />
           </button>
         </div>
         <div className="milestone-mode" role="tablist">
-          <button role="tab" aria-selected={mode === 'date'} className={mode === 'date' ? 'active' : ''} onClick={() => setMode('date')}>
+          <button
+            role="tab"
+            aria-selected={mode === 'date'}
+            className={mode === 'date' ? 'active' : ''}
+            onClick={() => setMode('date')}
+          >
             Date
           </button>
           <button
@@ -71,7 +102,9 @@ export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({ index, initial
             aria-selected={mode === 'era'}
             className={mode === 'era' ? 'active' : ''}
             disabled={index.eras.length === 0}
-            title={index.eras.length === 0 ? 'Set up eras first (Settings → Chronology)' : undefined}
+            title={
+              index.eras.length === 0 ? 'Set up eras first (Settings → Chronology)' : undefined
+            }
             onClick={() => setMode('era')}
           >
             Era
@@ -81,11 +114,22 @@ export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({ index, initial
           <div className="milestone-date">
             <label>
               Year
-              <input ref={yearRef} className="low-input" inputMode="numeric" value={year} onChange={(e) => setYear(e.target.value.trim())} placeholder="1350" />
+              <input
+                ref={yearRef}
+                className="low-input"
+                inputMode="numeric"
+                value={year}
+                onChange={(e) => setYear(e.target.value.trim())}
+                placeholder="1350"
+              />
             </label>
             <label>
               Month
-              <select className="low-input" value={month} onChange={(e) => setMonth(e.target.value)}>
+              <select
+                className="low-input"
+                value={month}
+                onChange={(e) => setMonth(e.target.value)}
+              >
                 <option value="">—</option>
                 {Array.from({ length: cal.monthsPerYear }, (_, i) => (
                   <option key={i} value={i + 1}>
@@ -96,7 +140,12 @@ export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({ index, initial
             </label>
             <label>
               Day
-              <select className="low-input" value={day} disabled={!month} onChange={(e) => setDay(e.target.value)}>
+              <select
+                className="low-input"
+                value={day}
+                disabled={!month}
+                onChange={(e) => setDay(e.target.value)}
+              >
                 <option value="">—</option>
                 {Array.from({ length: cal.daysPerMonth }, (_, i) => (
                   <option key={i} value={i + 1}>
@@ -116,10 +165,17 @@ export const MilestoneDialog: React.FC<MilestoneDialogProps> = ({ index, initial
             ))}
           </select>
         )}
-        <input className="low-input" placeholder="Title (optional), e.g. The Blight" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input
+          className="low-input"
+          placeholder="Title (optional), e.g. The Blight"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
         {error && <div className="timeline-warn">{error}</div>}
         <div className="milestone-preview">
-          <code>{canInsert ? `@@ ${dateText}${title.trim() ? ` | ${title.trim()}` : ''}` : '@@ …'}</code>
+          <code>
+            {canInsert ? `@@ ${dateText}${title.trim() ? ` | ${title.trim()}` : ''}` : '@@ …'}
+          </code>
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <button className="low-btn" onClick={onClose}>

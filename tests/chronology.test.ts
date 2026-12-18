@@ -21,7 +21,12 @@ import {
 } from '../src/shared/chronology/chronology';
 
 const cal = normalizeCalendar({ monthsPerYear: 12, daysPerMonth: 30 });
-const note = (path: string, tags: string[], frontmatter: Record<string, unknown>, body = ''): ChronoSourceNote => ({
+const note = (
+  path: string,
+  tags: string[],
+  frontmatter: Record<string, unknown>,
+  body = ''
+): ChronoSourceNote => ({
   path,
   title: path.replace(/^.*\//, '').replace(/\.md$/, ''),
   tags,
@@ -79,10 +84,15 @@ describe('dates and calendar', () => {
     expect(formatOrdinal(dateStart(d, cal), cal, 'day')).toBe('1350-03-14');
     expect(dateEnd({ year: 1350 }, cal) - dateStart({ year: 1350 }, cal)).toBe(359);
     const odd = normalizeCalendar({ monthsPerYear: 13, daysPerMonth: 28 });
-    expect(formatOrdinal(dateStart({ year: 7, month: 13, day: 28 }, odd), odd, 'day')).toBe('7-13-28');
+    expect(formatOrdinal(dateStart({ year: 7, month: 13, day: 28 }, odd), odd, 'day')).toBe(
+      '7-13-28'
+    );
   });
   it('clamps silly calendars to the default and reads YAML dates', () => {
-    expect(normalizeCalendar({ monthsPerYear: 0, daysPerMonth: 'x' })).toEqual({ monthsPerYear: 12, daysPerMonth: 30 });
+    expect(normalizeCalendar({ monthsPerYear: 0, daysPerMonth: 'x' })).toEqual({
+      monthsPerYear: 12,
+      daysPerMonth: 30,
+    });
     expect(frontmatterDateText(new Date(Date.UTC(1200, 2, 14)))).toBe('1200-03-14');
     expect(frontmatterDateText(1200)).toBe('1200');
     expect(frontmatterDateText('[[Second Age]]')).toBe('Second Age');
@@ -92,7 +102,19 @@ describe('dates and calendar', () => {
 describe('milestones', () => {
   it('splits notes into milestone cards and skips code blocks', () => {
     const { milestones, lifespan } = scanMilestones(
-      ['intro', '@@ start 1200', '@@ 1200 | A', 'body', '', '```', '@@ 9999 | not a card', '```', '@@ 1300', '## Heading', 'after'].join('\n')
+      [
+        'intro',
+        '@@ start 1200',
+        '@@ 1200 | A',
+        'body',
+        '',
+        '```',
+        '@@ 9999 | not a card',
+        '```',
+        '@@ 1300',
+        '## Heading',
+        'after',
+      ].join('\n')
     );
     expect(lifespan.start).toBe('1200');
     expect(milestones.map((m) => [m.rawDate, m.title, m.line, m.endLine])).toEqual([
@@ -106,11 +128,17 @@ describe('milestones', () => {
     expect(v.milestones[0].metrics.population).toEqual({ kind: 'number', value: 800 });
     expect(v.milestones[0].relations).toEqual([{ name: 'allied', target: 'Iron Pact' }]);
     expect(v.milestones[1].metrics.ruler).toEqual({ kind: 'link', target: 'Queen Asha' });
-    const bad = buildChronology([...world(), note('X.md', [], { start: 1 }, '@@ 2\nruler:: Queen Asha')], cal);
+    const bad = buildChronology(
+      [...world(), note('X.md', [], { start: 1 }, '@@ 2\nruler:: Queen Asha')],
+      cal
+    );
     expect(bad.notes.get('X.md')!.milestones[0].error).toMatch(/number or a \[\[link\]\]/);
   });
   it('warns about out-of-order milestones and suggests a date between neighbours, never rewriting', () => {
-    const idx = buildChronology([note('N.md', [], { start: 0 }, '@@ 1000\n\n@@ 900-05 | late\n\n@@ 1400')], cal);
+    const idx = buildChronology(
+      [note('N.md', [], { start: 0 }, '@@ 1000\n\n@@ 900-05 | late\n\n@@ 1400')],
+      cal
+    );
     const ms = idx.notes.get('N.md')!.milestones;
     expect(ms[1].outOfOrder).toEqual({ suggestion: '1200-01' });
     expect(ms[1].rawDate).toBe('900-05');
@@ -128,23 +156,37 @@ describe('milestones', () => {
 describe('eras, lifespans and gaps', () => {
   it('nests eras, resolves era names in lifespans and flags overlaps', () => {
     const idx = buildChronology(world(), cal);
-    expect(erasAtDepth(idx, 0).map((e) => e.name)).toEqual(['First Age', 'Second Age', 'Third Age']);
+    expect(erasAtDepth(idx, 0).map((e) => e.name)).toEqual([
+      'First Age',
+      'Second Age',
+      'Third Age',
+    ]);
     expect(erasAtDepth(idx, 1).map((e) => e.name)).toEqual(['Dawn', 'Long Night']);
     const v = idx.notes.get('Places/Valmora.md')!;
     expect(v.from).toBe(dateStart({ year: 0 }, cal));
     expect(v.location).toBe('Ashen Coast');
     const bad = buildChronology(
-      [...world(), note('Eras/Clash.md', ['era'], { start: 1500, end: 2100 }), note('Eras/Stray.md', ['era'], { start: 50, end: 60, parent: 'Second Age' })],
+      [
+        ...world(),
+        note('Eras/Clash.md', ['era'], { start: 1500, end: 2100 }),
+        note('Eras/Stray.md', ['era'], { start: 50, end: 60, parent: 'Second Age' }),
+      ],
       cal
     );
-    expect(bad.eras.find((e) => e.name === 'Clash')!.warnings.join()).toMatch(/Overlaps "Second Age"/);
+    expect(bad.eras.find((e) => e.name === 'Clash')!.warnings.join()).toMatch(
+      /Overlaps "Second Age"/
+    );
     expect(bad.eras.find((e) => e.name === 'Stray')!.warnings.join()).toMatch(/outside its parent/);
   });
   it('marks eras filled, hollow or absent; open lifespans run to the end of the timeline', () => {
     const idx = buildChronology(world(), cal);
     const [first, second, third] = erasAtDepth(idx, 0);
     const a = idx.notes.get('Places/Crop A.md')!;
-    expect([eraState(a, first, idx), eraState(a, second, idx), eraState(a, third, idx)]).toEqual(['filled', 'hollow', 'hollow']);
+    expect([eraState(a, first, idx), eraState(a, second, idx), eraState(a, third, idx)]).toEqual([
+      'filled',
+      'hollow',
+      'hollow',
+    ]);
     const b = idx.notes.get('Places/Crop B.md')!;
     expect([eraState(b, first, idx), eraState(b, second, idx)]).toEqual(['absent', 'filled']);
   });
@@ -152,13 +194,22 @@ describe('eras, lifespans and gaps', () => {
     const idx = buildChronology(world(), cal);
     const [gap] = findGaps(idx, { era: 'Second Age', tag: 'crop' });
     expect(gap.notes.map((n) => n.name)).toEqual(['Crop A']);
-    expect(findGaps(idx, { era: 'Dawn' })[0].notes.map((n) => n.name)).toEqual(['Crop A', 'Crop B', 'Valmora']);
+    expect(findGaps(idx, { era: 'Dawn' })[0].notes.map((n) => n.name)).toEqual([
+      'Crop A',
+      'Crop B',
+      'Valmora',
+    ]);
   });
   it('reports metrics as the latest recorded value, never interpolated', () => {
     const idx = buildChronology(world(), cal);
     const v = idx.notes.get('Places/Valmora.md')!;
-    expect(metricAt(v, 'population', dateStart({ year: 1349 }, cal))).toMatchObject({ value: { value: 800 }, rawDate: '800' });
-    expect(metricAt(v, 'Population', dateStart({ year: 1999 }, cal))).toMatchObject({ value: { value: 4000 } });
+    expect(metricAt(v, 'population', dateStart({ year: 1349 }, cal))).toMatchObject({
+      value: { value: 800 },
+      rawDate: '800',
+    });
+    expect(metricAt(v, 'Population', dateStart({ year: 1999 }, cal))).toMatchObject({
+      value: { value: 4000 },
+    });
     expect(metricAt(v, 'population', dateStart({ year: 10 }, cal))).toBeNull();
   });
   it('lists calendar conflicts without changing anything', () => {
@@ -170,7 +221,9 @@ describe('eras, lifespans and gaps', () => {
 
 describe('queries and summary', () => {
   it('parses the query language', () => {
-    const q = parseChronoQuery('tag:settlement era:"Second Age" hollow population:>3000 allied:[[Iron Pact]] Valmora @ 1300..1400');
+    const q = parseChronoQuery(
+      'tag:settlement era:"Second Age" hollow population:>3000 allied:[[Iron Pact]] Valmora @ 1300..1400'
+    );
     expect(q).toMatchObject({
       tags: ['settlement'],
       era: 'Second Age',
@@ -191,7 +244,9 @@ describe('queries and summary', () => {
     expect(names('tag:crop hollow era:"Second Age"')).toEqual(['Crop A']);
     expect(names('event:"The Blight"').sort()).toEqual(['Crop A', 'Crop B', 'Valmora']);
     expect(runChronoQuery(idx, 'era:Nope').error).toMatch(/No era/);
-    expect(runChronoQuery(idx, 'Valmora @ 1350').results[0].milestones.map((m) => m.title)).toEqual(['The Blight']);
+    expect(runChronoQuery(idx, 'Valmora @ 1350').results[0].milestones.map((m) => m.title)).toEqual(
+      ['The Blight']
+    );
   });
   it('summarises the world in one short line per note', () => {
     const idx = buildChronology(world(), cal);
@@ -220,17 +275,26 @@ describe('editor helpers', () => {
   it('moves a milestone card with its text, never touching dates', async () => {
     const { moveMilestoneBlock } = await import('../src/shared/chronology/chronology');
     const text = 'intro\n\n@@ 1 | A\na1\na2\n\n@@ 2 | B\nb1\n\n@@ 3 | C\nc1\n\n## After\nrest';
-    expect(moveMilestoneBlock(text, 2, 0)).toBe('intro\n\n@@ 3 | C\nc1\n\n@@ 1 | A\na1\na2\n\n@@ 2 | B\nb1\n\n## After\nrest');
-    expect(moveMilestoneBlock(text, 0, 3)).toBe('intro\n\n@@ 2 | B\nb1\n\n@@ 3 | C\nc1\n\n@@ 1 | A\na1\na2\n\n## After\nrest');
+    expect(moveMilestoneBlock(text, 2, 0)).toBe(
+      'intro\n\n@@ 3 | C\nc1\n\n@@ 1 | A\na1\na2\n\n@@ 2 | B\nb1\n\n## After\nrest'
+    );
+    expect(moveMilestoneBlock(text, 0, 3)).toBe(
+      'intro\n\n@@ 2 | B\nb1\n\n@@ 3 | C\nc1\n\n@@ 1 | A\na1\na2\n\n## After\nrest'
+    );
     expect(moveMilestoneBlock(text, 1, 1)).toBe(text);
   });
 });
 
 describe('reading view', () => {
   it('renders milestone lines as card headers, escaped, and leaves code alone', async () => {
-    const { renderMilestoneHeaders } = await import('../src/renderer/components/Editor/markdownRender');
-    const out = renderMilestoneHeaders('@@ 1350-03 | The <img src=x onerror=alert(1)>\ntext\n```\n@@ 1 | code\n```\n@@ start 1200');
-    expect(out).toContain('<div class="osm-ms-card-head"><span class="osm-ms-date">1350-03</span><span class="osm-ms-title">The &lt;img');
+    const { renderMilestoneHeaders } =
+      await import('../src/renderer/components/Editor/markdownRender');
+    const out = renderMilestoneHeaders(
+      '@@ 1350-03 | The <img src=x onerror=alert(1)>\ntext\n```\n@@ 1 | code\n```\n@@ start 1200'
+    );
+    expect(out).toContain(
+      '<div class="osm-ms-card-head"><span class="osm-ms-date">1350-03</span><span class="osm-ms-title">The &lt;img'
+    );
     expect(out).not.toContain('<img');
     expect(out).toContain('@@ 1 | code');
     expect(out).toContain('<div class="osm-ms-life">Starts 1200</div>');
@@ -239,7 +303,10 @@ describe('reading view', () => {
 
 describe('out-of-order suggestions', () => {
   it('suggests a date that really comes after the previous card, at the finest needed precision', () => {
-    const idx = buildChronology([note('N.md', [], { start: 0 }, '@@ 1350-03 | a\n\n@@ 1100 | b')], cal);
+    const idx = buildChronology(
+      [note('N.md', [], { start: 0 }, '@@ 1350-03 | a\n\n@@ 1100 | b')],
+      cal
+    );
     const s = idx.notes.get('N.md')!.milestones[1].outOfOrder!.suggestion;
     expect(s).toBe('1350-03');
   });

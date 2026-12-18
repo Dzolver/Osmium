@@ -10,7 +10,10 @@ This tutorial explains how **Windows**, **Linux**, and **macOS** machines runnin
    - Only the **Vault Master** (creator whose local Ed25519 profile owns `.osmium/config.json -> ownership`) can click **Start Sync Session (`SSS`)** in the left ribbon/sidebar overlay.
    - All edits by the Master hit the Master's local `Y.Doc` and disk immediately (**0 ms local latency**), while Osmium's embedded `SyncHostService` broadcasts AES-256-GCM encrypted CRDT deltas and file operations to all connected peers.
 2. **Minimum Version Enforcement:**
-   - During handshake, peers running older versions (`< 0.2.0`) receive an automatic **Upgrade Required** prompt before touching vault data.
+   - During handshake, peers running older versions (`< 0.12.0`, protocol v1) receive an automatic **Upgrade Required** prompt before touching vault data.
+3. **Handshake (protocol v2, 0.12+):**
+   - The invite key never crosses the network. The host and the collaborator each prove they hold it with a challenge on fresh random values, and the collaborator also signs with their own profile key, so nobody can pose as another collaborator or as the Vault Master.
+   - Every connection gets its own encryption key, and every message is numbered: a recorded message can't be replayed into the session.
 3. **Cross-OS Compatibility Rules (`v0.2.1+`):**
    - Path separators are normalized to POSIX `/`.
    - Line diffs normalize CRLF/LF cleanly.
@@ -50,7 +53,13 @@ Collaborators never change the Vault Master's files directly. Everyone, the Mast
 3. Choose how collaborators will reach you:
    - **Same Wi-Fi / LAN / Tailscale / ZeroTier:** Copy the **Local Network / VPN Invite Link** (`osmium://sync?...`).
    - **Different Networks / Internet (Zero Router Config):** Click **Create 1-Click Internet Link**. Osmium launches a Cloudflare Quick Tunnel (`wss://...trycloudflare.com`) and produces an Internet `osmium://sync?...` link.
-4. Send the link to your collaborators. Watch connected members appear in the **Active Session Members** card (`Owner` / `Can edit`).
+4. Send the link to your collaborators. Watch connected members appear in the **Active Session Members** card (`Owner` / `Can edit` / `View only`).
+
+### Who gets in, and what they can do (0.12+)
+- **Ask me before someone joins** is on by default. Each request shows the person's name and a key fingerprint; they can see the same fingerprint in their profile window if you want to check it's really them. Choose **Let in, can edit**, **Let in, view only** or **Deny**. People you let in can reconnect during the same session without asking again.
+- **View only** collaborators can read and follow along, but every change they try is refused by the host (their editor is read-only too). You can switch anyone between *Can edit* and *View only* at any time.
+- **Remove** disconnects someone (they can ask to join again). **Block** also keeps their profile key out until the session stops.
+- **Link works:** until you stop the session, or for 1 hour, 24 hours or 7 days. **New link** replaces the invite: people already in the session stay connected, and the old link stops working for new joins.
 
 ### Fine-Grained Control (Master Only)
 Inside the **SSS** modal → **Fine-grained control**, Master can configure:

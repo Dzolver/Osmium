@@ -10,6 +10,48 @@ export interface ReleaseNoteEntry {
 
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.12.0',
+    title: 'Chronology & Safer Sessions',
+    date: '2026-12-19',
+    highlights: [
+      {
+        category: 'Chronology: Time in Your Notes',
+        description:
+          "Give notes a lifespan with start: and end: (a date like 1350-03 or an era name), and write dated milestones as @@ 1350-03 | The Blight. Set up your world's calendar and eras (eras can nest) in the new Chronology view or Settings → Chronology. See docs/CHRONOLOGY.md.",
+      },
+      {
+        category: 'Milestone Cards',
+        description:
+          'In live view milestones are cards with their date, title and era. Type @@ or press Milestone for a date picker; drag cards to reorder (dates never change; an out-of-order card suggests a date you can apply); As of folds later milestones to read a note as it stood then.',
+      },
+      {
+        category: 'Find the Gaps',
+        description:
+          'The Chronology view shows every dated note against your eras: filled where something is written, hollow where it existed but nothing is written. Filter with tag:, era:, event:, hollow, metrics like population:>3000 and relationships like allied:[[Iron Pact]], with @ 1300..1400 for a time.',
+      },
+      {
+        category: 'Metrics and Relationships',
+        description:
+          'Declare a metric with a note tagged metric, then record it in a milestone as population:: 4000 or ruler:: [[Queen Asha]]. Always the latest recorded value, never interpolated.',
+      },
+      {
+        category: 'Claude Builds Your Timeline',
+        description:
+          'New tools for Claude: a compact chronology summary, gap finding, timeline queries, calendar and era setup (with a confirm step before a calendar change), milestones in date order, lifespans and events.',
+      },
+      {
+        category: 'Safer Sessions: You Decide Who Joins',
+        description:
+          "Ask before someone joins (on by default), with a key fingerprint to check who's asking. Let people in to edit or view only, switch them at any time, remove or block them, and make invite links expire or replace them without disconnecting anyone.",
+      },
+      {
+        category: 'Stronger Session Security',
+        description:
+          "A new handshake: the invite key never crosses the network, both sides prove they hold it, collaborators sign in with their own profile key, every connection has its own key and every message is numbered, so captured traffic can't be reused. Collaborators need Osmium 0.12.0 or newer.",
+      },
+    ],
+  },
+  {
     version: '0.11.1',
     title: 'Safer Live Collaboration (SSS) & Changes You Approve',
     date: '2026-12-18',
@@ -368,7 +410,7 @@ export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
       {
         category: 'Post-Update Release Window',
         description:
-          'Automatically presents this What\'s New summary whenever Osmium launches after an update.',
+          "Automatically presents this What's New summary whenever Osmium launches after an update.",
       },
     ],
   },
@@ -397,8 +439,5 @@ export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
 ];
 
 export function getReleaseNoteForVersion(version: string): ReleaseNoteEntry {
-  return (
-    CHANGELOG_ENTRIES.find((entry) => entry.version === version) ??
-    CHANGELOG_ENTRIES[0]
-  );
+  return CHANGELOG_ENTRIES.find((entry) => entry.version === version) ?? CHANGELOG_ENTRIES[0];
 }
