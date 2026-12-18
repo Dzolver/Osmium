@@ -144,6 +144,7 @@ export function setupMcpIntegration(deps: McpIntegrationDeps) {
     revisionContent: (p, id) => getRevisionContent(vaultRoot(), p, id),
     ops: {
       createFolder: async (p) => void (await invokeInternal('osmium:createFolder', p)),
+      setCalendar: async (calendar) => invokeInternal('osmium:setChronologyCalendar', calendar),
       rename: async (a, b, u) => void (await invokeInternal('osmium:renameEntry', a, b, u)),
       move: async (a, f, u) => void (await invokeInternal('osmium:moveEntry', a, f, u)),
       trash: async (p) => void (await invokeInternal('osmium:deleteEntry', p)),

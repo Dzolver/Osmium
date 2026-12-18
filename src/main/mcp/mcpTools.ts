@@ -4,6 +4,17 @@
  * filesystem directly, so path confinement, sync propagation and link rewriting stay identical
  * to what the UI does.
  */
+import {
+  buildChronology,
+  calendarConflicts,
+  chronologySummary,
+  findGaps,
+  metricKey,
+  milestoneInsertLine,
+  normalizeCalendar,
+  resolveWhen,
+  runChronoQuery,
+} from '../../shared/chronology/chronology';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
@@ -84,6 +95,8 @@ export interface McpVaultReader {
     saveImage: (bytes: Uint8Array, notePath: string | null) => Promise<string>;
     /** Permanently delete an image no note uses any more. */
     deleteImage: (path: string) => Promise<void>;
+    /** Save the world's calendar (in someone else's session: a request to the Vault Master). */
+    setCalendar: (calendar: { monthsPerYear: number; daysPerMonth: number }) => Promise<{ status: 'saved' | 'requested'; conflicts: number }>;
     /** Change the app appearance (Flat / Frosted Glass / E-ink) and default note font. */
     setAppearance: (patch: {
       style?: 'flat' | 'glass' | 'eink';
@@ -1533,6 +1546,279 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
     })
   );
 
+  // ============================== CHRONOLOGY (0.12) ==============================
+
+  const chronoIndex = () => {
+    const s = snap();
+    const sources = Object.values(s.notes).map((n) => ({
+      path: n.path,
+      title: n.title,
+      tags: n.tags,
+      frontmatter: n.frontmatter,
+      body: n.contentWithoutFrontmatter,
+    }));
+    return { s, sources, idx: buildChronology(sources, s.config.chronology?.calendar) };
+  };
+  const chronoReady = (idx: ReturnType<typeof buildChronology>) =>
+    idx.eras.length
+      ? ''
+      : ' No eras yet: the timeline needs setting up (osmium_setup_timeline) before lifespans can use era names.';
+
+  server.registerTool(
+    'osmium_chronology_summary',
+    {
+      title: 'Chronology summary',
+      description:
+        "Compact overview of the world's timeline: calendar, eras (nested ones indented), events, declared metrics, and one short line per dated note: " +
+        "'Name start-end | 1● 2○ 3● | 4ms' where the marks are top-level eras in order, ● = has a milestone there, ○ = alive there but nothing written (a gap), and Nms = milestone count. " +
+        'Filter by tag or era; page with offset. Use it to find what to ask the user about, then read only the notes you need.',
+      inputSchema: {
+        tag: z.string().optional(),
+        era: z.string().optional(),
+        offset: z.number().int().min(0).optional(),
+        limit: z.number().int().min(1).max(1000).optional(),
+      },
+    },
+    read(async (a: { tag?: string; era?: string; offset?: number; limit?: number }) => {
+      const { idx } = chronoIndex();
+      const res = chronologySummary(idx, a);
+      return { content: [{ type: 'text', text: res.text + chronoReady(idx) }] };
+    })
+  );
+
+  server.registerTool(
+    'osmium_find_gaps',
+    {
+      title: 'Find timeline gaps',
+      description:
+        'Notes that exist during an era but have no milestone in it (hollow sections), e.g. "crops alive in the Second Age with no milestone": era="Second Age", tag="crop". ' +
+        'Without era, checks every top-level era. Ask the user one specific question per gap rather than inventing history, unless they asked you to generate it.',
+      inputSchema: {
+        era: z.string().optional(),
+        tag: z.string().optional(),
+        limit: z.number().int().min(1).max(500).optional(),
+      },
+    },
+    read(async (a: { era?: string; tag?: string; limit?: number }) => {
+      const { idx } = chronoIndex();
+      if (a.era && !idx.eras.some((e) => e.name.toLowerCase() === a.era!.toLowerCase())) {
+        return fail(`No era named "${a.era}". Eras: ${idx.eras.map((e) => e.name).join(', ') || 'none'}.`);
+      }
+      const gaps = findGaps(idx, { era: a.era, tag: a.tag, limit: a.limit ?? 50 });
+      const total = findGaps(idx, { era: a.era, tag: a.tag, limit: 1_000_000 }).map((g) => g.notes.length);
+      return text({
+        gaps: gaps.map((g, i) => ({ era: g.era, count: total[i], notes: g.notes.map((n) => n.name) })),
+        hint: chronoReady(idx).trim() || undefined,
+      });
+    })
+  );
+
+  server.registerTool(
+    'osmium_timeline_query',
+    {
+      title: 'Timeline query',
+      description:
+        'Search the timeline. Tokens combine with AND: name words; tag:x; era:"Second Age"; event:"The Blight"; hollow (alive but nothing written, needs a time); ' +
+        'metric filters like population:>3000; relationships like allied:[[Iron Pact]]; and a time at the end: "@ 1350", "@ 1300..1400" or "@ Second Age". ' +
+        'Returns matching notes and their milestones inside that time.',
+      inputSchema: { query: z.string().min(1), limit: z.number().int().min(1).max(500).optional() },
+    },
+    read(async (a: { query: string; limit?: number }) => {
+      const { idx } = chronoIndex();
+      const res = runChronoQuery(idx, a.query);
+      if (res.error) return fail(res.error);
+      const limit = a.limit ?? 100;
+      return text({ count: res.results.length, results: res.results.slice(0, limit) });
+    })
+  );
+
+  server.registerTool(
+    'osmium_setup_timeline',
+    {
+      title: 'Set up the timeline',
+      description:
+        "Set the world's calendar (months per year, days per month; default 12 x 30) and create or update era notes (tagged era, with start/end years; " +
+        'parent nests an era inside another, and eras at the same level must not overlap). Years start at 0; no negative years. ' +
+        'Changing an existing calendar first returns the dates that would no longer fit: call again with confirm=true to apply. Nothing is rewritten automatically.',
+      inputSchema: {
+        calendar: z.object({ monthsPerYear: z.number().int().min(1).max(100), daysPerMonth: z.number().int().min(1).max(1000) }).optional(),
+        eras: z
+          .array(
+            z.object({
+              name: z.string().min(1).max(120),
+              start: z.number().int().min(0),
+              end: z.number().int().min(0),
+              parent: z.string().optional(),
+              folder: z.string().optional().describe('Folder for a new era note (default "Eras")'),
+            })
+          )
+          .optional(),
+        confirm: z.boolean().optional(),
+      },
+    },
+    guarded(async (a: { calendar?: { monthsPerYear: number; daysPerMonth: number }; eras?: Array<{ name: string; start: number; end: number; parent?: string; folder?: string }>; confirm?: boolean }) => {
+      const { s, sources, idx } = chronoIndex();
+      const done: string[] = [];
+      if (a.calendar) {
+        const next = normalizeCalendar(a.calendar);
+        const current = s.config.chronology?.calendar;
+        const changing = current && (current.monthsPerYear !== next.monthsPerYear || current.daysPerMonth !== next.daysPerMonth);
+        const conflicts = calendarConflicts(sources, next);
+        if (changing && !a.confirm) {
+          return text({
+            needsConfirm: true,
+            message: `Changing the calendar to ${next.monthsPerYear} x ${next.daysPerMonth}. ${conflicts.length} date(s) would no longer fit. Show these to the user and call again with confirm=true only if they agree.`,
+            conflicts: conflicts.slice(0, 50),
+          });
+        }
+        const res = await runtime.operation({
+          clientId: client(),
+          tool: 'osmium_setup_timeline',
+          permission: 'write',
+          summary: `Set the calendar to ${next.monthsPerYear} months x ${next.daysPerMonth} days`,
+          detail: conflicts.length ? `${conflicts.length} date(s) would no longer fit.` : undefined,
+          apply: () => reader.ops.setCalendar(next),
+        });
+        if (!res.applied) return fail(res.message);
+        done.push(res.result.status === 'requested' ? 'calendar change sent to the Vault Master for approval' : 'calendar saved');
+      }
+      for (const era of a.eras ?? []) {
+        if (era.end < era.start) return fail(`Era "${era.name}" ends before it starts.`);
+        const existing = idx.eras.find((e) => e.name.toLowerCase() === era.name.toLowerCase());
+        const props: Record<string, unknown> = { start: era.start, end: era.end };
+        if (era.parent) props.parent = era.parent;
+        if (existing) {
+          const r = await runtime.changeFile({
+            clientId: client(),
+            tool: 'osmium_setup_timeline',
+            summary: `Update era ${era.name} (${era.start}-${era.end})`,
+            path: existing.path,
+            next: setFrontmatter(await reader.readFile(existing.path), props, era.parent ? [] : ['parent']),
+            mustExist: true,
+          });
+          if (!r.applied) return fail(r.message);
+          done.push(`updated era ${era.name}`);
+        } else {
+          const folder = normPath(era.folder ?? 'Eras').replace(/\/$/, '');
+          const p = ensureMd(`${folder ? `${folder}/` : ''}${era.name.replace(/[\\/:*?"<>|]/g, '-')}`);
+          const fm = ['---', 'tags: [era]', `start: ${era.start}`, `end: ${era.end}`, ...(era.parent ? [`parent: "${era.parent.replace(/"/g, '')}"`] : []), '---', `# ${era.name}`, ''];
+          const r = await runtime.changeFile({ clientId: client(), tool: 'osmium_setup_timeline', summary: `Create era ${era.name} (${era.start}-${era.end})`, path: p, next: fm.join('\n') });
+          if (!r.applied) return fail(r.message);
+          done.push(`created era ${era.name}`);
+        }
+      }
+      if (!done.length) return fail('Nothing to do: pass calendar and/or eras.');
+      const after = chronoIndex().idx;
+      const warnings = after.eras.filter((e) => e.warnings.length).map((e) => `${e.name}: ${e.warnings.join('; ')}`);
+      return text({ done, warnings: warnings.length ? warnings : undefined });
+    })
+  );
+
+  server.registerTool(
+    'osmium_add_milestone',
+    {
+      title: 'Add milestone',
+      description:
+        'Add a dated milestone card to a note, placed in date order: "@@ <date or era> | <title>" followed by its text. ' +
+        'Dates are 1200, 1200-03 or 1200-03-14 (checked against the calendar), or an era name. ' +
+        'metrics: values for metrics declared by notes tagged "metric" (a number, or a note name for a link). relations: typed links such as {"allied": "Iron Pact"}.',
+      inputSchema: {
+        path: z.string(),
+        date: z.string().min(1),
+        title: z.string().max(200).optional(),
+        text: z.string().max(20000).optional(),
+        metrics: z.record(z.union([z.number(), z.string()])).optional(),
+        relations: z.record(z.string()).optional(),
+      },
+    },
+    guarded(async (a: { path: string; date: string; title?: string; text?: string; metrics?: Record<string, number | string>; relations?: Record<string, string> }) => {
+      const { idx } = chronoIndex();
+      const erasByName = new Map(idx.eras.map((e) => [e.name.toLowerCase(), e]));
+      const when = resolveWhen(a.date, idx.calendar, erasByName);
+      if (!when.ok) return fail(when.error);
+      const lines = [`@@ ${a.date.trim()}${a.title ? ` | ${a.title.trim()}` : ''}`];
+      if (a.text?.trim()) lines.push(a.text.trim());
+      for (const [k, v] of Object.entries(a.metrics ?? {})) {
+        if (!idx.metrics.has(metricKey(k))) {
+          return fail(`"${k}" is not a declared metric. Declared: ${Array.from(idx.metrics.keys()).join(', ') || 'none'} (a metric is a note tagged "metric").`);
+        }
+        if (typeof v === 'string' && !/^-?\d+(\.\d+)?$/.test(v.trim())) lines.push(`${k}:: [[${v.replace(/^\[\[|\]\]$/g, '')}]]`);
+        else lines.push(`${k}:: ${Number(v)}`);
+      }
+      for (const [k, v] of Object.entries(a.relations ?? {})) lines.push(`${k}:: [[${v.replace(/^\[\[|\]\]$/g, '')}]]`);
+      return change('osmium_add_milestone', a.path, `Add milestone ${a.date}${a.title ? ` "${a.title}"` : ''} to ${a.path}`, (c) => {
+        const fmEnd = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(c);
+        const head = fmEnd ? fmEnd[0] : '';
+        const body = c.slice(head.length);
+        const at = milestoneInsertLine(body, when.from, idx.calendar, erasByName);
+        const bodyLines = body.split('\n');
+        const block = [...lines, ''];
+        if (at > 0 && bodyLines[at - 1]?.trim()) block.unshift('');
+        bodyLines.splice(at, 0, ...block);
+        return head + bodyLines.join('\n').replace(/\n{3,}/g, '\n\n');
+      });
+    })
+  );
+
+  server.registerTool(
+    'osmium_set_lifespan',
+    {
+      title: 'Set lifespan',
+      description:
+        'Set when a note\'s subject exists: start and/or end as a date (1200, 1200-03, 1200-03-14) or an era name. end=null removes the end (it still exists).',
+      inputSchema: { path: z.string(), start: z.string().optional(), end: z.string().nullable().optional() },
+    },
+    guarded(async (a: { path: string; start?: string; end?: string | null }) => {
+      const { idx } = chronoIndex();
+      const erasByName = new Map(idx.eras.map((e) => [e.name.toLowerCase(), e]));
+      const set: Record<string, unknown> = {};
+      const remove: string[] = [];
+      for (const key of ['start', 'end'] as const) {
+        const v = a[key];
+        if (v === undefined) continue;
+        if (v === null) {
+          remove.push(key);
+          continue;
+        }
+        const r = resolveWhen(v, idx.calendar, erasByName);
+        if (!r.ok) return fail(`${key}: ${r.error}`);
+        set[key] = /^\d+$/.test(v.trim()) ? Number(v) : v.trim();
+      }
+      return change('osmium_set_lifespan', a.path, `Set lifespan of ${a.path}`, (c) => setFrontmatter(c, set, remove));
+    })
+  );
+
+  server.registerTool(
+    'osmium_create_event',
+    {
+      title: 'Create event',
+      description: 'Create an event note (tagged event) with start and optional end. Events may cross eras (a war, a plague).',
+      inputSchema: {
+        name: z.string().min(1).max(160),
+        start: z.string(),
+        end: z.string().optional(),
+        folder: z.string().optional().describe('Default "Events"'),
+        text: z.string().optional(),
+      },
+    },
+    guarded(async (a: { name: string; start: string; end?: string; folder?: string; text?: string }) => {
+      const { s, idx } = chronoIndex();
+      const erasByName = new Map(idx.eras.map((e) => [e.name.toLowerCase(), e]));
+      for (const v of [a.start, a.end]) {
+        if (v === undefined) continue;
+        const r = resolveWhen(v, idx.calendar, erasByName);
+        if (!r.ok) return fail(r.error);
+      }
+      const folder = normPath(a.folder ?? 'Events').replace(/\/$/, '');
+      const p = ensureMd(`${folder ? `${folder}/` : ''}${a.name.replace(/[\\/:*?"<>|]/g, '-')}`);
+      if (s.entries.some((e) => e.path.toLowerCase() === p.toLowerCase())) return fail(`"${p}" already exists.`);
+      const q = (v: string) => (/^\d+$/.test(v.trim()) ? v.trim() : `"${v.trim().replace(/"/g, '')}"`);
+      const content = ['---', 'tags: [event]', `start: ${q(a.start)}`, ...(a.end ? [`end: ${q(a.end)}`] : []), '---', `# ${a.name}`, '', a.text?.trim() ?? ''].join('\n');
+      const r = await runtime.changeFile({ clientId: client(), tool: 'osmium_create_event', summary: `Create event ${a.name}`, path: p, next: content });
+      return r.applied ? text(r.message) : fail(r.message);
+    })
+  );
+
   server.registerTool(
     'osmium_edit_selection',
     {
@@ -1598,6 +1884,11 @@ export const OSMIUM_MCP_INSTRUCTIONS = [
   'their alias: ![[img.webp|right 320]] floats right with text beside it (also left, center, full, inline, a width',
   'in px or %). Give a piece of text its own font with <span data-font="cinzel">text</span> (a bundled font id or an',
   'installed font name). osmium_find_empty_notes lists notes with no text, for cleaning up the vault.',
+  'Chronology: notes can have a lifespan (start:/end: properties, a date like 1200, 1200-03, 1200-03-14 or an era name) and',
+  'dated milestones written as "@@ <date or era> | <title>" lines with text below. Eras are notes tagged era (start/end, optional',
+  'parent); events are notes tagged event; a metric is declared by a note tagged metric, and recorded in a milestone as',
+  '"name:: 4000" or "name:: [[Note]]" (never free text). Start with osmium_chronology_summary (compact), find hollow periods',
+  'with osmium_find_gaps, and ask the user short, specific questions about them before writing milestones yourself.',
 ].join(' ');
 
 export function createOsmiumMcpServer(

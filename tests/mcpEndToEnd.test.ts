@@ -126,6 +126,10 @@ beforeAll(async () => {
         (await vault.writeNewBinaryFile(`Attachments/test-${Date.now()}${sniffImageType(bytes)}`, Buffer.from(bytes))).path,
       deleteImage: async (p) => void (await vault.deletePermanently(p)),
       setAppearance: async (p) => ({ style: p.style ?? 'flat', editorFont: p.editorFont ?? 'inter' }),
+      setCalendar: async (calendar) => {
+        await vault.saveVaultConfig({ ...vault.getConfig()!, chronology: { calendar } });
+        return { status: 'saved' as const, conflicts: 0 };
+      },
     },
   };
 
@@ -313,6 +317,52 @@ describe('Osmium MCP bridge (end-to-end)', () => {
     expect(byPath['Scratch.md']).toBe('empty');
     expect(byPath['Untitled.md']).toBe('title-only');
     expect(byPath['Characters/Aria.md']).toBeUndefined();
+    await client.close();
+  }, 30_000);
+
+  it('0.12: sets up a timeline, adds milestones in date order, finds gaps and answers queries', async () => {
+    const client = await connect();
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const r = await client.callTool({ name, arguments: args });
+      if (r.isError) throw new Error(textOf(r));
+      return textOf(r);
+    };
+    await call('osmium_setup_timeline', {
+      calendar: { monthsPerYear: 12, daysPerMonth: 30 },
+      eras: [
+        { name: 'First Age', start: 0, end: 999 },
+        { name: 'Second Age', start: 1000, end: 1999 },
+        { name: 'Dawn', start: 1000, end: 1199, parent: 'Second Age' },
+      ],
+    });
+    expect(vault.getConfig()!.chronology!.calendar).toEqual({ monthsPerYear: 12, daysPerMonth: 30 });
+    expect(await vault.readFile('Eras/Dawn.md')).toMatch(/tags: \[era\][\s\S]*parent: "Second Age"/);
+
+    await vault.createNote('Metrics/Population.md', '---\ntags: [metric]\n---\n# Population\n');
+    await call('osmium_set_lifespan', { path: 'Iron Pact', start: 'First Age' });
+    await call('osmium_add_milestone', { path: 'Iron Pact', date: '1500', title: 'Schism', metrics: { population: 900 } });
+    await call('osmium_add_milestone', { path: 'Iron Pact', date: '200-03', title: 'Founded', relations: { allied: 'Aria' } });
+    const pact = await vault.readFile('Iron Pact.md');
+    expect(pact.indexOf('@@ 200-03 | Founded')).toBeLessThan(pact.indexOf('@@ 1500 | Schism'));
+    expect(pact).toContain('population:: 900');
+    expect(pact).toContain('allied:: [[Aria]]');
+    await expect(call('osmium_add_milestone', { path: 'Iron Pact', date: '1200-13' })).rejects.toThrow(/Month 13/);
+    await expect(call('osmium_add_milestone', { path: 'Iron Pact', date: '1300', metrics: { mood: 3 } })).rejects.toThrow(/not a declared metric/);
+
+    const summary = await call('osmium_chronology_summary', {});
+    expect(summary).toMatch(/Iron Pact 0-… \| 1● 2● \| 2ms/);
+    const gaps = JSON.parse(await call('osmium_find_gaps', { era: 'Dawn' }));
+    expect(gaps.gaps[0]).toMatchObject({ era: 'Dawn', notes: ['Iron Pact'] });
+    const q = JSON.parse(await call('osmium_timeline_query', { query: 'allied:[[Aria]] @ 100..300' }));
+    expect(q.results.map((r: { name: string }) => r.name)).toEqual(['Iron Pact']);
+
+    const pending = JSON.parse(await call('osmium_setup_timeline', { calendar: { monthsPerYear: 2, daysPerMonth: 10 } }));
+    expect(pending.needsConfirm).toBe(true);
+    expect(pending.conflicts.length).toBeGreaterThan(0);
+    expect(vault.getConfig()!.chronology!.calendar.monthsPerYear).toBe(12);
+
+    await call('osmium_create_event', { name: 'The Blight', start: '1350', end: 'Second Age' });
+    expect(await vault.readFile('Events/The Blight.md')).toContain('tags: [event]');
     await client.close();
   }, 30_000);
 
