@@ -8,7 +8,7 @@ import { SyncClientService } from '../src/main/services/syncClientService';
 import { SyncHostService } from '../src/main/services/syncHostService';
 import { SyncLogService } from '../src/main/services/syncLogService';
 import { VaultService } from '../src/main/services/vaultService';
-import { buildSyncShareUrl } from '../src/shared/sync/syncProtocol';
+import { buildSyncShareUrl, MIN_SYNC_APP_VERSION } from '../src/shared/sync/syncProtocol';
 
 describe('Real-Time Sync Collaboration, Locks, History & Divergence', () => {
   const cleanups: Array<() => Promise<void>> = [];
@@ -83,20 +83,20 @@ describe('Real-Time Sync Collaboration, Locks, History & Divergence', () => {
       minAppVersion: '0.2.0',
     });
 
-    // 2. Minimum version gate rejects older 0.1.5 Osmium client
+    // 2. Minimum version gate rejects an older Osmium client
     const oldVault = new VaultService({ enableWatcher: false });
     cleanups.push(() => oldVault.close());
     const oldClient = new SyncClientService(oldVault, {
       onStateChanged: () => {},
       onDocUpdateForRenderer: () => {},
       onAwarenessForRenderer: () => {},
-      getRunningVersion: () => '0.1.5',
+      getRunningVersion: () => '0.11.0',
     });
     cleanups.push(() => oldClient.disconnect());
 
     const upgradeRes = await oldClient.inspectJoinLink(testShareUrl, peerACreds.profile);
     expect(upgradeRes.stage).toBe('upgrade-required');
-    expect(upgradeRes.requiredMinVersion).toBe('0.2.0');
+    expect(upgradeRes.requiredMinVersion).toBe(MIN_SYNC_APP_VERSION);
 
     // 3. Compatible Peer A connects cleanly and clones initial vault
     const peerVault = new VaultService({ enableWatcher: false });
@@ -111,7 +111,7 @@ describe('Real-Time Sync Collaboration, Locks, History & Divergence', () => {
       onVaultOpenedFromSync: async (p) => {
         await peerVault.openVault(p);
       },
-      getRunningVersion: () => '0.2.0',
+      getRunningVersion: () => '0.11.1',
     });
     cleanups.push(() => peerClient.disconnect());
 
@@ -137,8 +137,9 @@ describe('Real-Time Sync Collaboration, Locks, History & Divergence', () => {
     );
     await host.applyMasterYUpdate('Story/Intro.md', masterDelta);
 
-    // Wait briefly for WebSocket delivery
-    await new Promise((r) => setTimeout(r, 80));
+    // Peer A hasn't opened the note, so it fetches the full state once (0.11.1) instead of
+    // applying a delta it can't place.
+    for (let i = 0; i < 40 && !peerLatestUpdateB64; i++) await new Promise((r) => setTimeout(r, 50));
     expect(peerLatestUpdateB64).toBeTruthy();
 
     // 5. Selection Locking: Master locks "Iron Pact" -> Peer A cannot edit inside it, but CAN edit before it!
@@ -314,7 +315,7 @@ describe('Real-Time Sync Collaboration, Locks, History & Divergence', () => {
         await peerVault.openVault(p);
       },
       onToast: (m) => peerToasts.push(m),
-      getRunningVersion: () => '0.2.2',
+      getRunningVersion: () => '0.11.2',
     });
     cleanups.push(() => client.disconnect());
 

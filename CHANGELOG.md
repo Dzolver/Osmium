@@ -2,6 +2,13 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.11.1 — Safer Live Collaboration (SSS) & Changes You Approve (2026-12-18)
+
+- **You Approve What Changes:** Collaborators now work in a shared session copy of your vault. Their typing in notes you already have is saved live, as before, but new notes, images, renames, moves and deletes wait for you under Sync Session → Changes to review. Approve or reject each one (or all at once) during the session or after it, even after a restart. Rejecting a change undoes it for everyone in the session.
+- **Security Fixes for Sync Sessions:** Collaborators can only reach the notes and files you share: hidden folders and excluded notes stay private, and joining someone else’s session can only ever write inside the folder you chose. Everyone who hosts or joins sessions should update; collaborators need Osmium 0.11.1 or newer to join.
+- **Faster Over the Internet:** Each keystroke now sends only the change instead of the whole note, so large notes stay responsive over a tunnel. Open notes also check every few seconds that nothing was missed.
+- **Fix:** A collaborator’s copy of a note they hadn’t opened could end up empty when someone else edited it. It now stays up to date. Claude can change Osmium’s appearance again (that tool was hidden from Claude).
+
 ## 0.11.0 — A Tidy Gallery Grid, Image Layouts, Fonts for Any Text & Vault Cleanup (2026-12-18)
 
 - **Gallery Grid:** The Gallery is now a neat grid where images snap together like building blocks. Drag a picture to reshuffle it (as often as you like), drag its corner to make it bigger or smaller and the rest rearrange to fit, and switch between scrolling down or sideways. Ctrl+Shift+G opens it.

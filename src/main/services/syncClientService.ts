@@ -4,7 +4,12 @@ import path from 'node:path';
 import * as Y from 'yjs';
 import WebSocket from 'ws';
 import { DEFAULT_SYNC_PREFERENCES, normalizeVaultPath } from '../../shared/constants';
-import { isPathExcluded, MIN_SYNC_APP_VERSION, parseSyncShareUrl, SYNC_PROTOCOL_VERSION } from '../../shared/sync/syncProtocol';
+import {
+  isPathExcluded,
+  MIN_SYNC_APP_VERSION,
+  parseSyncShareUrl,
+  SYNC_PROTOCOL_VERSION,
+} from '../../shared/sync/syncProtocol';
 import type {
   GraphSettings,
   NoteRevisionDetail,
@@ -28,8 +33,37 @@ import type {
   SyncManifestFile,
   SyncWireMessage,
 } from './syncMessages';
+import {
+  cleanSyncPath,
+  isReservedSyncPath,
+  isSameOrInside,
+  replacePathPrefix,
+} from '../../shared/sync/syncPaths';
 import type { VaultService } from './vaultService';
 import type { SyncLogService } from './syncLogService';
+
+/** A path the host sent us, made safe: well-formed and outside hidden folders, or null. */
+function safeIncomingPath(input: unknown): string | null {
+  const clean = cleanSyncPath(input);
+  if (!clean || isReservedSyncPath(clean)) return null;
+  return clean;
+}
+
+/** Resolve `rel` inside `root`, refusing anything that would land outside it. */
+function resolveInside(root: string, rel: string): string {
+  const base = path.resolve(root);
+  const target = path.resolve(base, ...rel.split('/'));
+  const relative = path.relative(base, target);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+    throw new Error(`Refusing unsafe path from Sync host: ${rel}`);
+  }
+  return target;
+}
+
+/** How often open notes ask the host for anything they missed (cheap Yjs state-vector check). */
+const RESYNC_INTERVAL_MS = 10_000;
+/** Notes untouched for this long stop being checked. */
+const RESYNC_ACTIVE_WINDOW_MS = 2 * 60_000;
 
 interface PendingRpc {
   resolve: (val: any) => void;
@@ -75,6 +109,11 @@ export class SyncClientService {
   private remoteManifest: SyncManifestFile[] = [];
 
   private yDocs = new Map<string, Y.Doc>();
+  /** Docs that hold the host's full state (received a y-state). Deltas only apply to these. */
+  private loadedDocs = new Set<string>();
+  private refreshTimers = new Map<string, NodeJS.Timeout>();
+  private docActivity = new Map<string, number>();
+  private resyncTimer: NodeJS.Timeout | null = null;
   private lastDiskContents = new Map<string, string>();
   private diskFlushTimers = new Map<string, NodeJS.Timeout>();
   private pendingRpcs = new Map<string, PendingRpc>();
@@ -232,7 +271,10 @@ export class SyncClientService {
           } catch {
             // ignore
           }
-          resolve({ ok: false, error: 'Could not reach the Vault Master server (connection timed out).' });
+          resolve({
+            ok: false,
+            error: 'Could not reach the Vault Master server (connection timed out).',
+          });
         }
       }, 12_000);
 
@@ -312,6 +354,7 @@ export class SyncClientService {
           resolve({ ok: false, error: 'Connection closed by Master.' });
         } else if (this.ws === ws) {
           this.ws = null;
+          this.stopResyncLoop();
           this.mode = 'offline';
           this.errorMessage = 'Connection to Vault Master dropped';
           this.callbacks.syncLog?.log('WS_CLOSE', {
@@ -351,7 +394,22 @@ export class SyncClientService {
     this.ownership = w.ownership;
     this.peers = w.peers;
     this.syncPrefs = w.syncPrefs;
-    this.remoteManifest = w.manifest;
+    // Never trust the host's paths: drop anything malformed or inside hidden folders.
+    const safeManifest: SyncManifestFile[] = [];
+    let dropped = 0;
+    for (const entry of Array.isArray(w.manifest) ? w.manifest : []) {
+      const clean = safeIncomingPath(entry?.path);
+      if (clean) safeManifest.push({ ...entry, path: clean });
+      else dropped++;
+    }
+    if (dropped > 0) {
+      this.callbacks.syncLog?.log('FILE_OP', {
+        role: 'collaborator',
+        detail: `Ignored ${dropped} unsafe path(s) sent by the host`,
+      });
+      this.callbacks.onToast?.(`Ignored ${dropped} unsafe file path(s) sent by the Sync host`);
+    }
+    this.remoteManifest = safeManifest;
     this.locksByNote.clear();
     for (const [k, v] of Object.entries(w.locksByNote)) {
       this.locksByNote.set(k, v);
@@ -378,7 +436,11 @@ export class SyncClientService {
       };
     }
 
-    const divergedFiles = await this.computeLocalDivergence(knownLocalVaultPath, w.manifest, w.syncPrefs);
+    const divergedFiles = await this.computeLocalDivergence(
+      knownLocalVaultPath,
+      w.manifest,
+      w.syncPrefs
+    );
     if (divergedFiles.length > 0) {
       return {
         linkUrl: rawLink,
@@ -446,7 +508,9 @@ export class SyncClientService {
     await walk(folderPath, '');
     if (localHashes.size === 0) return []; // Empty folder needs no divergence warning
 
-    const remoteMap = new Map(remoteManifest.filter((f) => f.kind !== 'folder').map((f) => [f.path, f.sha256]));
+    const remoteMap = new Map(
+      remoteManifest.filter((f) => f.kind !== 'folder').map((f) => [f.path, f.sha256])
+    );
     for (const [p, remoteSha] of remoteMap.entries()) {
       const localSha = localHashes.get(p);
       if (!localSha) {
@@ -463,7 +527,9 @@ export class SyncClientService {
     return diverged;
   }
 
-  private async requestAssets(paths: string[]): Promise<Array<{ path: string; kind: string; content: Buffer }>> {
+  private async requestAssets(
+    paths: string[]
+  ): Promise<Array<{ path: string; kind: string; content: Buffer }>> {
     if (paths.length === 0) return [];
     const requestId = crypto.randomUUID();
     return new Promise((resolve, reject) => {
@@ -490,13 +556,17 @@ export class SyncClientService {
 
     // If overriding non-empty folder, back up locally changed/extra files first
     if (strategy === 'override') {
-      const diverged = await this.computeLocalDivergence(destPath, this.remoteManifest, this.syncPrefs);
+      const diverged = await this.computeLocalDivergence(
+        destPath,
+        this.remoteManifest,
+        this.syncPrefs
+      );
       if (diverged.length > 0) {
         const backupDir = path.join(destPath, '.osmium', `sync-backup-${Date.now()}`);
         for (const item of diverged) {
           if (item.status === 'modified-locally' || item.status === 'only-local') {
-            const srcAbs = path.join(destPath, ...item.path.split('/'));
-            const bkpAbs = path.join(backupDir, ...item.path.split('/'));
+            const srcAbs = resolveInside(destPath, item.path);
+            const bkpAbs = resolveInside(backupDir, item.path);
             await fs.mkdir(path.dirname(bkpAbs), { recursive: true });
             await fs.copyFile(srcAbs, bkpAbs).catch(() => {});
             if (item.status === 'only-local') {
@@ -511,10 +581,10 @@ export class SyncClientService {
     const neededPaths: string[] = [];
     for (const entry of this.remoteManifest) {
       if (entry.kind === 'folder') {
-        await fs.mkdir(path.join(destPath, ...entry.path.split('/')), { recursive: true });
+        await fs.mkdir(resolveInside(destPath, entry.path), { recursive: true });
         continue;
       }
-      const absFile = path.join(destPath, ...entry.path.split('/'));
+      const absFile = resolveInside(destPath, entry.path);
       try {
         const buf = await fs.readFile(absFile);
         if (sha256Buffer(buf) !== entry.sha256) {
@@ -526,8 +596,11 @@ export class SyncClientService {
     }
 
     const fetched = await this.requestAssets(neededPaths);
+    const requested = new Set(neededPaths);
     for (const file of fetched) {
-      const absFile = path.join(destPath, ...file.path.split('/'));
+      // Only accept files we asked for, at the paths we asked for.
+      if (!requested.has(file.path)) continue;
+      const absFile = resolveInside(destPath, file.path);
       await fs.mkdir(path.dirname(absFile), { recursive: true });
       await fs.writeFile(absFile, file.content);
     }
@@ -553,6 +626,7 @@ export class SyncClientService {
 
     this.callbacks.syncLog?.attachVaultRoot(destPath);
     this.mode = 'connected';
+    this.startResyncLoop();
     this.emitState();
     this.callbacks.onToast?.(`Synced & connected to ${this.ownership.ownerDisplayName}'s vault`);
     return destPath;
@@ -560,6 +634,7 @@ export class SyncClientService {
 
   async disconnect(): Promise<void> {
     const wasLive = this.mode === 'connected' || this.mode === 'connecting';
+    this.stopResyncLoop();
     for (const [notePath, timer] of this.diskFlushTimers.entries()) {
       clearTimeout(timer);
       this.diskFlushTimers.delete(notePath);
@@ -597,6 +672,8 @@ export class SyncClientService {
     this.peers = [];
     this.locksByNote.clear();
     this.yDocs.clear();
+    this.loadedDocs.clear();
+    this.docActivity.clear();
     this.lastDiskContents.clear();
     this.errorMessage = null;
     this.emitState();
@@ -653,6 +730,7 @@ export class SyncClientService {
     if (msg.type === 'session-ended') {
       const sock = this.ws;
       this.ws = null;
+      this.stopResyncLoop();
       this.mode = 'offline';
       this.errorMessage = `Session ended by ${msg.endedBy}`;
       this.callbacks.syncLog?.log('SESSION_ENDED', {
@@ -672,10 +750,15 @@ export class SyncClientService {
     }
 
     if (msg.type === 'y-state') {
-      const norm = normalizeVaultPath(msg.notePath);
+      const norm = safeIncomingPath(msg.notePath);
+      if (!norm) return;
       const doc = this.getOrCreateDoc(norm);
       Y.applyUpdate(doc, Buffer.from(msg.updateBase64, 'base64'), 'remote');
-      const liveText = msg.text ?? doc.getText('content').toString();
+      this.loadedDocs.add(norm);
+      this.docActivity.set(norm, Date.now());
+      const liveText = doc.getText('content').toString();
+      // Keep the local copy on disk in step with the host's version.
+      this.scheduleDiskFlush(norm);
       this.locksByNote.set(norm, msg.locks);
       this.callbacks.onDocUpdateForRenderer({ notePath: norm, updateBase64: msg.updateBase64 });
       this.callbacks.onNoteTextUpdated?.({
@@ -709,12 +792,20 @@ export class SyncClientService {
     }
 
     if (msg.type === 'y-update') {
-      const norm = normalizeVaultPath(msg.notePath);
+      const norm = safeIncomingPath(msg.notePath);
+      if (!norm) return;
+      if (!this.loadedDocs.has(norm)) {
+        // We don't hold this note's history yet, so a delta alone can't be applied (doing so used
+        // to blank the local copy). Fetch the full state once instead.
+        this.scheduleBackgroundRefresh(norm);
+        return;
+      }
       const doc = this.getOrCreateDoc(norm);
       const beforeLen = doc.getText('content').length;
       const bytes = Buffer.from(msg.updateBase64, 'base64');
       Y.applyUpdate(doc, bytes, 'remote');
-      const liveText = msg.fullText ?? doc.getText('content').toString();
+      this.docActivity.set(norm, Date.now());
+      const liveText = doc.getText('content').toString();
       const afterLen = liveText.length;
       this.scheduleDiskFlush(norm);
       this.callbacks.onDocUpdateForRenderer({ notePath: norm, updateBase64: msg.updateBase64 });
@@ -739,6 +830,13 @@ export class SyncClientService {
     }
 
     if (msg.type === 'y-awareness') {
+      if (
+        !safeIncomingPath(msg.notePath) ||
+        typeof msg.awarenessBase64 !== 'string' ||
+        msg.awarenessBase64.length > 64 * 1024
+      ) {
+        return;
+      }
       this.callbacks.onAwarenessForRenderer({
         notePath: msg.notePath,
         awarenessBase64: msg.awarenessBase64,
@@ -765,6 +863,95 @@ export class SyncClientService {
 
     if (msg.type === 'error' || msg.type === 'toast') {
       this.callbacks.onToast?.(msg.message);
+    }
+  }
+
+  private migrateDocs(from: string, to: string): void {
+    const move = <V>(map: Map<string, V>) => {
+      for (const [k, v] of Array.from(map.entries())) {
+        if (!isSameOrInside(k, from)) continue;
+        map.delete(k);
+        map.set(replacePathPrefix(k, from, to), v);
+      }
+    };
+    move(this.yDocs);
+    move(this.lastDiskContents);
+    move(this.locksByNote);
+    move(this.docActivity);
+    for (const k of Array.from(this.loadedDocs)) {
+      if (isSameOrInside(k, from)) {
+        this.loadedDocs.delete(k);
+        this.loadedDocs.add(replacePathPrefix(k, from, to));
+      }
+    }
+  }
+
+  private forgetDocs(prefix: string): void {
+    for (const map of [
+      this.yDocs,
+      this.lastDiskContents,
+      this.locksByNote,
+      this.docActivity,
+    ] as Array<Map<string, unknown>>) {
+      for (const k of Array.from(map.keys())) if (isSameOrInside(k, prefix)) map.delete(k);
+    }
+    for (const k of Array.from(this.loadedDocs))
+      if (isSameOrInside(k, prefix)) this.loadedDocs.delete(k);
+    for (const [k, t] of Array.from(this.diskFlushTimers.entries())) {
+      if (isSameOrInside(k, prefix)) {
+        clearTimeout(t);
+        this.diskFlushTimers.delete(k);
+      }
+    }
+  }
+
+  /** Fetch a note's full state without opening it (coalesces bursts of edits into one request). */
+  private scheduleBackgroundRefresh(notePath: string): void {
+    if (this.refreshTimers.has(notePath)) return;
+    this.refreshTimers.set(
+      notePath,
+      setTimeout(() => {
+        this.refreshTimers.delete(notePath);
+        if (!this.isConnected()) return;
+        try {
+          this.sendEncrypted({ type: 'y-join-note', notePath, background: true });
+        } catch {
+          // disconnected meanwhile
+        }
+      }, 400)
+    );
+  }
+
+  private startResyncLoop(): void {
+    this.stopResyncLoop();
+    this.resyncTimer = setInterval(() => this.resyncActiveDocs(), RESYNC_INTERVAL_MS);
+    this.resyncTimer.unref?.();
+  }
+
+  private stopResyncLoop(): void {
+    if (this.resyncTimer) clearInterval(this.resyncTimer);
+    this.resyncTimer = null;
+    for (const t of this.refreshTimers.values()) clearTimeout(t);
+    this.refreshTimers.clear();
+  }
+
+  /** Ask the host for anything recently active notes are missing. Replies are deltas only. */
+  resyncActiveDocs(): void {
+    if (!this.isConnected()) return;
+    const now = Date.now();
+    for (const notePath of this.loadedDocs) {
+      if (now - (this.docActivity.get(notePath) ?? 0) > RESYNC_ACTIVE_WINDOW_MS) continue;
+      const doc = this.yDocs.get(notePath);
+      if (!doc) continue;
+      try {
+        this.sendEncrypted({
+          type: 'y-sync',
+          notePath,
+          stateVectorBase64: Buffer.from(Y.encodeStateVector(doc)).toString('base64'),
+        });
+      } catch {
+        return;
+      }
     }
   }
 
@@ -805,8 +992,25 @@ export class SyncClientService {
     }
   }
 
-  private async applyRemoteFileOp(msg: Extract<SyncWireMessage, { type: 'file-op' }>): Promise<void> {
+  private async applyRemoteFileOp(
+    raw: Extract<SyncWireMessage, { type: 'file-op' }>
+  ): Promise<void> {
     if (!this.vaultService.getVaultPath()) return;
+    // The host decides what we see, but never where on this computer it lands: refuse unsafe paths.
+    const safePath = safeIncomingPath(raw.path);
+    const safeNew = raw.newPath === undefined ? undefined : safeIncomingPath(raw.newPath);
+    const safeFolder =
+      raw.targetFolder === undefined || raw.targetFolder === ''
+        ? raw.targetFolder
+        : safeIncomingPath(raw.targetFolder);
+    if (!safePath || safeNew === null || safeFolder === null) {
+      this.callbacks.syncLog?.log('FILE_OP', {
+        role: 'collaborator',
+        detail: `Refused unsafe ${raw.op} from host`,
+      });
+      return;
+    }
+    const msg = { ...raw, path: safePath, newPath: safeNew, targetFolder: safeFolder };
     if (
       msg.op === 'createNote' ||
       msg.op === 'createCanvas' ||
@@ -822,15 +1026,27 @@ export class SyncClientService {
       await this.vaultService.ensureFolderDirect(msg.path);
     } else if (msg.op === 'renameEntry' && msg.newPath) {
       await this.vaultService.renameEntry(msg.path, msg.newPath, msg.updateLinks ?? true);
+      this.migrateDocs(msg.path, msg.newPath);
     } else if (msg.op === 'moveEntry' && msg.targetFolder !== undefined) {
       await this.vaultService.moveEntry(msg.path, msg.targetFolder, msg.updateLinks ?? true);
+      const base = msg.path.split('/').pop() ?? msg.path;
+      this.migrateDocs(msg.path, msg.targetFolder ? `${msg.targetFolder}/${base}` : base);
     } else if (msg.op === 'deleteEntry') {
       await this.vaultService.removeEntryForSync(msg.path);
-      this.yDocs.delete(normalizeVaultPath(msg.path));
-      this.locksByNote.delete(normalizeVaultPath(msg.path));
+      this.forgetDocs(msg.path);
+    }
+    if ((msg.op === 'writeFile' || msg.op === 'createNote') && this.loadedDocs.has(msg.path)) {
+      // A whole-file write replaced the text: our CRDT copy is stale, so reload it.
+      this.loadedDocs.delete(msg.path);
+      this.yDocs.delete(msg.path);
+      this.scheduleBackgroundRefresh(msg.path);
     }
     this.vaultService.emitSnapshotRefresh([
-      { eventType: msg.op === 'deleteEntry' ? 'unlink' : 'change', path: msg.path, external: false },
+      {
+        eventType: msg.op === 'deleteEntry' ? 'unlink' : 'change',
+        path: msg.path,
+        external: false,
+      },
     ]);
   }
 
@@ -859,6 +1075,7 @@ export class SyncClientService {
     const beforeLen = doc.getText('content').length;
     const bytes = Buffer.from(updateBase64, 'base64');
     Y.applyUpdate(doc, bytes, 'local');
+    this.docActivity.set(norm, Date.now());
     const afterText = doc.getText('content').toString();
     const afterLen = afterText.length;
     this.scheduleDiskFlush(norm);
@@ -883,7 +1100,11 @@ export class SyncClientService {
 
   sendLocalAwareness(notePath: string, awarenessBase64: string): void {
     if (!this.isConnected()) return;
-    this.sendEncrypted({ type: 'y-awareness', notePath: normalizeVaultPath(notePath), awarenessBase64 });
+    this.sendEncrypted({
+      type: 'y-awareness',
+      notePath: normalizeVaultPath(notePath),
+      awarenessBase64,
+    });
   }
 
   async lockSelection(notePath: string, from: number, to: number): Promise<TextSelectionLock> {
@@ -935,7 +1156,12 @@ export class SyncClientService {
   async sendFileOp(
     op: Extract<SyncWireMessage, { type: 'file-op' }>['op'],
     relPath: string,
-    extra?: { newPath?: string; targetFolder?: string; updateLinks?: boolean; contentBase64?: string }
+    extra?: {
+      newPath?: string;
+      targetFolder?: string;
+      updateLinks?: boolean;
+      contentBase64?: string;
+    }
   ): Promise<void> {
     await this.rpcCall<null>((requestId) => ({
       type: 'file-op',

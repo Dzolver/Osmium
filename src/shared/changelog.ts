@@ -10,6 +10,33 @@ export interface ReleaseNoteEntry {
 
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.11.1',
+    title: 'Safer Live Collaboration (SSS) & Changes You Approve',
+    date: '2026-12-18',
+    highlights: [
+      {
+        category: 'You Approve What Changes',
+        description:
+          'Collaborators now work in a shared session copy of your vault. Their typing in notes you already have is saved live, as before, but new notes, images, renames, moves and deletes wait for you under Sync Session → Changes to review. Approve or reject each one (or all at once) during the session or after it, even after a restart. Rejecting a change undoes it for everyone in the session.',
+      },
+      {
+        category: 'Security Fixes for Sync Sessions',
+        description:
+          'Collaborators can only reach the notes and files you share: hidden folders and excluded notes stay private, and joining someone else’s session can only ever write inside the folder you chose. Everyone who hosts or joins sessions should update; collaborators need Osmium 0.11.1 or newer to join.',
+      },
+      {
+        category: 'Faster Over the Internet',
+        description:
+          'Each keystroke now sends only the change instead of the whole note, so large notes stay responsive over a tunnel. Open notes also check every few seconds that nothing was missed.',
+      },
+      {
+        category: 'Fix',
+        description:
+          'A collaborator’s copy of a note they hadn’t opened could end up empty when someone else edited it. It now stays up to date. Claude can change Osmium’s appearance again (that tool was hidden from Claude).',
+      },
+    ],
+  },
+  {
     version: '0.11.0',
     title: 'A Tidy Gallery Grid, Image Layouts, Fonts for Any Text & Vault Cleanup',
     date: '2026-12-18',

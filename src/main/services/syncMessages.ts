@@ -62,7 +62,9 @@ export type SyncWireMessage =
       contentBase64: string;
     }
   | { type: 'asset-done'; requestId: string }
-  | { type: 'y-join-note'; requestId?: string; notePath: string }
+  | { type: 'y-join-note'; requestId?: string; notePath: string; /** Refresh only; don't mark the note as open. */ background?: boolean }
+  /** Collaborator asks for anything it is missing (Yjs sync step); the host replies with a y-update. */
+  | { type: 'y-sync'; notePath: string; stateVectorBase64: string }
   | { type: 'y-state'; requestId?: string; notePath: string; updateBase64: string; text: string; rev: number; locks: TextSelectionLock[] }
   | { type: 'y-update'; notePath: string; updateBase64: string; fullText?: string; rev?: number; authorProfileId?: string; authorName?: string; authorColor?: string }
   | { type: 'y-awareness'; notePath: string; clientId?: string; awarenessBase64: string }

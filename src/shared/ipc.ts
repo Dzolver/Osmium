@@ -103,6 +103,12 @@ export interface OsmiumAPI {
   forkVaultAsNewOwner: (targetFolderPath: string) => Promise<VaultSnapshot>;
   startSyncSession: (options?: { enableTunnel?: boolean }) => Promise<SyncSessionState>;
   stopSyncSession: () => Promise<SyncSessionState>;
+  /** Vault Master: look at a held collaborator change (text for notes, base64 for files). */
+  previewSyncPendingChange: (id: string) => Promise<{ text?: string; dataBase64?: string; bytes?: number }>;
+  reviewSyncPendingChange: (id: string, decision: 'approve' | 'reject') => Promise<SyncSessionState>;
+  reviewAllSyncPendingChanges: (
+    decision: 'approve' | 'reject'
+  ) => Promise<{ state: SyncSessionState; errors: string[] }>;
   enableSyncTunnel: () => Promise<SyncSessionState>;
   disableSyncTunnel: () => Promise<SyncSessionState>;
   updateSyncPreferences: (prefs: SyncPreferences) => Promise<VaultSnapshot>;

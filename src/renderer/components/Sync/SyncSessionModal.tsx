@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ClipboardCheck,
   Check,
   Copy,
   Crown,
@@ -24,6 +25,7 @@ import type {
   SyncSessionState,
   UserProfile,
 } from '../../../shared/types';
+import { PendingChangesPanel } from './PendingChangesPanel';
 
 interface SyncSessionModalProps {
   syncState: SyncSessionState;
@@ -41,6 +43,8 @@ interface SyncSessionModalProps {
   onUpdateSyncPrefs: (prefs: SyncPreferences) => Promise<void>;
   onUnlockSelection: (notePath: string, lockId: string) => Promise<void>;
   onShowToast: (msg: string) => void;
+  /** Open straight on a tab (e.g. 'review' from the "changes to review" badge). */
+  initialTab?: 'overview' | 'controls' | 'locks' | 'logs' | 'review';
 }
 
 export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
@@ -59,8 +63,12 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
   onUpdateSyncPrefs,
   onUnlockSelection,
   onShowToast,
+  initialTab,
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'controls' | 'locks' | 'logs'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'controls' | 'locks' | 'logs' | 'review'>(
+    initialTab ?? 'overview'
+  );
+  const pendingChanges = syncState.pendingChanges ?? [];
   const [copiedType, setCopiedType] = useState<'lan' | 'tunnel' | 'log' | null>(null);
   const [logSnapshot, setLogSnapshot] = useState<SyncLogSnapshot | null>(null);
   const [excludeInput, setExcludeInput] = useState(
@@ -211,6 +219,24 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
               </div>
             </div>
           </button>
+
+          {syncState.isMasterOfVault && (
+            <button
+              className={`tree-row ${activeTab === 'review' ? 'active' : ''}`}
+              style={{ margin: 0, padding: '9px 10px', alignItems: 'flex-start', gap: 9 }}
+              onClick={() => setActiveTab('review')}
+            >
+              <ClipboardCheck size={16} color="var(--accent-amber)" style={{ marginTop: 2, flexShrink: 0 }} />
+              <div style={{ textAlign: 'left' }}>
+                <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                  Changes to review ({pendingChanges.length})
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                  New files, images, renames &amp; deletes wait for your approval.
+                </div>
+              </div>
+            </button>
+          )}
 
           <button
             className={`tree-row ${activeTab === 'logs' ? 'active' : ''}`}
@@ -743,6 +769,10 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                 </div>
               )}
             </div>
+          )}
+
+          {activeTab === 'review' && (
+            <PendingChangesPanel changes={pendingChanges} live={isHosting} onShowToast={onShowToast} />
           )}
 
           {activeTab === 'logs' && (

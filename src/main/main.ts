@@ -259,7 +259,26 @@ async function getCurrentSyncState(): Promise<SyncSessionState> {
     return syncClientService.getState();
   }
   const cfg = await readAppConfig();
+  if (vaultService.getVaultPath()) {
+    // Held collaborator changes survive restarts; load them so the Master can review them.
+    await syncHostService.loadPendingForCurrentVault().catch(() => undefined);
+  }
   return syncHostService.getState(cfg.userProfile ?? null);
+}
+
+/** Only the Vault Master of the open vault may review collaborator changes. */
+async function assertLocalUserIsVaultMaster(): Promise<void> {
+  const cfg = await readAppConfig();
+  const ownership = vaultService.getConfig()?.ownership;
+  if (!cfg.userProfile || !ownership || ownership.ownerProfileId !== cfg.userProfile.id) {
+    throw new Error('Only the Vault Master can review collaborator changes.');
+  }
+}
+
+async function pushSyncState(): Promise<void> {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('osmium:syncStateChanged', await getCurrentSyncState());
+  }
 }
 
 async function ensureOwnershipOnNewVault(vaultPath: string): Promise<void> {
@@ -936,6 +955,31 @@ function registerIpcHandlers(): void {
   secureHandle('osmium:stopSyncSession', async () => {
     await syncHostService.stop();
     return getCurrentSyncState();
+  });
+
+  secureHandle('osmium:previewSyncPendingChange', async (_e, id: string) => {
+    await assertLocalUserIsVaultMaster();
+    return syncHostService.previewPendingChange(String(id));
+  });
+
+  secureHandle(
+    'osmium:reviewSyncPendingChange',
+    async (_e, id: string, decision: 'approve' | 'reject') => {
+      await assertLocalUserIsVaultMaster();
+      if (decision === 'approve') await syncHostService.approvePendingChange(String(id));
+      else if (decision === 'reject') await syncHostService.rejectPendingChange(String(id));
+      else throw new Error('Unknown decision');
+      await pushSyncState();
+      return getCurrentSyncState();
+    }
+  );
+
+  secureHandle('osmium:reviewAllSyncPendingChanges', async (_e, decision: 'approve' | 'reject') => {
+    await assertLocalUserIsVaultMaster();
+    if (decision !== 'approve' && decision !== 'reject') throw new Error('Unknown decision');
+    const res = await syncHostService.resolveAllPending(decision);
+    await pushSyncState();
+    return { state: await getCurrentSyncState(), errors: res.errors };
   });
 
   secureHandle('osmium:enableSyncTunnel', () => syncHostService.enableTunnel());

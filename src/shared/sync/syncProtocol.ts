@@ -1,4 +1,5 @@
-export const MIN_SYNC_APP_VERSION = '0.2.0';
+/** Collaborators older than this are refused. 0.11.1 fixes a copy-blanking bug and adds the session vault. */
+export const MIN_SYNC_APP_VERSION = '0.11.1';
 export const SYNC_PROTOCOL_VERSION = 1;
 
 export interface ParsedSyncInvite {

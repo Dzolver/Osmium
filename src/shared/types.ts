@@ -354,7 +354,9 @@ export type SyncLogEventType =
   | 'LOCK_ACQUIRE'
   | 'LOCK_RELEASE'
   | 'LOCK_REJECT'
-  | 'FILE_OP';
+  | 'FILE_OP'
+  | 'CHANGE_APPROVED'
+  | 'CHANGE_REJECTED';
 
 export interface SyncLogEntry {
   timestamp: number;
@@ -435,6 +437,29 @@ export interface SyncSessionState {
   needsOwnershipClaim: boolean;
   vaultOwnerName: string | null;
   errorMessage?: string | null;
+  /** Host only: collaborator changes held for the Vault Master's approval. */
+  pendingChanges?: SyncPendingChange[];
+}
+
+/**
+ * A collaborator change that waits for the Vault Master before it touches the real vault.
+ * Text edits to notes that already exist are applied live and never appear here.
+ */
+export interface SyncPendingChange {
+  id: string;
+  kind: 'create' | 'write' | 'rename' | 'move' | 'delete';
+  /** For create: what was created. */
+  entryKind?: 'note' | 'canvas' | 'kanban' | 'folder' | 'file';
+  /** Session path (create/write/delete) or the original real path (rename/move). */
+  path: string;
+  /** Rename/move destination. */
+  newPath?: string;
+  updateLinks?: boolean;
+  authorName: string;
+  authorId: string;
+  at: number;
+  /** Size in bytes for writes and created files, when known. */
+  bytes?: number;
 }
 
 export interface VaultColumnSession {

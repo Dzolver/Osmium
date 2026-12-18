@@ -95,6 +95,11 @@ const api: OsmiumAPI = {
     ipcRenderer.invoke('osmium:forkVaultAsNewOwner', targetFolderPath),
   startSyncSession: (options) => ipcRenderer.invoke('osmium:startSyncSession', options),
   stopSyncSession: () => ipcRenderer.invoke('osmium:stopSyncSession'),
+  previewSyncPendingChange: (id) => ipcRenderer.invoke('osmium:previewSyncPendingChange', id),
+  reviewSyncPendingChange: (id, decision) =>
+    ipcRenderer.invoke('osmium:reviewSyncPendingChange', id, decision),
+  reviewAllSyncPendingChanges: (decision) =>
+    ipcRenderer.invoke('osmium:reviewAllSyncPendingChanges', decision),
   enableSyncTunnel: () => ipcRenderer.invoke('osmium:enableSyncTunnel'),
   disableSyncTunnel: () => ipcRenderer.invoke('osmium:disableSyncTunnel'),
   updateSyncPreferences: (prefs) => ipcRenderer.invoke('osmium:updateSyncPreferences', prefs),

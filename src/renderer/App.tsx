@@ -138,6 +138,9 @@ export const App: React.FC = () => {
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [showSyncModal, setShowSyncModal] = useState(false);
+  const [syncModalTab, setSyncModalTab] = useState<'overview' | 'review' | undefined>(undefined);
+  /** Vaults whose leftover collaborator changes we've already pointed out this run. */
+  const pendingPromptedRef = useRef<Set<string>>(new Set());
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [profilePromptReason, setProfilePromptReason] = useState<string | undefined>(undefined);
   const [showJoinSyncModal, setShowJoinSyncModal] = useState(false);
@@ -879,6 +882,16 @@ export const App: React.FC = () => {
 
   const syncIsLive = syncState.mode === 'hosting' || syncState.mode === 'connected';
 
+  // Collaborator changes held from an earlier session (or a crash): point them out once.
+  useEffect(() => {
+    const count = syncState.pendingChanges?.length ?? 0;
+    const vaultKey = syncState.vaultId ?? '';
+    if (syncState.mode === 'hosting' || count === 0 || !vaultKey) return;
+    if (pendingPromptedRef.current.has(vaultKey)) return;
+    pendingPromptedRef.current.add(vaultKey);
+    showToast(`${count} collaborator change${count === 1 ? '' : 's'} waiting for your review (see "to review" at the top)`);
+  }, [syncState.mode, syncState.vaultId, syncState.pendingChanges?.length, showToast]);
+
   const handleSaveUserProfile = async (input: {
     displayName: string;
     handle: string;
@@ -1433,6 +1446,19 @@ export const App: React.FC = () => {
         </span>
         <AboutMenu version={updaterStatus.currentVersion} onShowWhatsNew={() => setShowWhatsNew(true)} />
 
+        {snapshot && syncState.mode !== 'hosting' && (syncState.pendingChanges?.length ?? 0) > 0 && (
+          <button
+            className="sync-status-pill titlebar-interactive warn"
+            style={{ marginRight: 6 }}
+            onClick={() => {
+              setSyncModalTab('review');
+              setShowSyncModal(true);
+            }}
+            title="Collaborator changes are waiting for your approval"
+          >
+            <span>{syncState.pendingChanges!.length} to review</span>
+          </button>
+        )}
         {snapshot && syncState.mode !== 'idle' && (
           <button
             className={`sync-status-pill titlebar-interactive ${
@@ -1456,7 +1482,9 @@ export const App: React.FC = () => {
             />
             <span>
               {syncState.mode === 'hosting'
-                ? `Hosting • ${syncState.peers.length} peer${syncState.peers.length === 1 ? '' : 's'}`
+                ? `Hosting • ${syncState.peers.length} peer${syncState.peers.length === 1 ? '' : 's'}${
+                    syncState.pendingChanges?.length ? ` • ${syncState.pendingChanges.length} to review` : ''
+                  }`
                 : syncState.mode === 'connected'
                   ? `Synced • Live (${syncState.peers.length})`
                   : syncState.mode === 'connecting'
@@ -2239,7 +2267,11 @@ export const App: React.FC = () => {
         <SyncSessionModal
           syncState={syncState}
           userProfile={appConfig.userProfile ?? null}
-          onClose={() => setShowSyncModal(false)}
+          onClose={() => {
+            setShowSyncModal(false);
+            setSyncModalTab(undefined);
+          }}
+          initialTab={syncModalTab}
           onOpenProfileModal={() => {
             setProfilePromptReason(undefined);
             setShowProfileModal(true);
@@ -2256,8 +2288,13 @@ export const App: React.FC = () => {
             showToast('Sync Session started (SSS)');
           }}
           onStopSession={async () => {
-            await window.osmium.stopSyncSession();
-            showToast('Sync Session stopped');
+            const after = await window.osmium.stopSyncSession();
+            const left = after.pendingChanges?.length ?? 0;
+            showToast(
+              left > 0
+                ? `Sync Session stopped — ${left} collaborator change${left === 1 ? '' : 's'} to review`
+                : 'Sync Session stopped'
+            );
           }}
           onDisconnect={async () => {
             await window.osmium.disconnectSyncSession();

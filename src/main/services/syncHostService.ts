@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import * as Y from 'yjs';
@@ -7,24 +8,38 @@ import { DEFAULT_SYNC_PREFERENCES, normalizeVaultPath } from '../../shared/const
 import {
   buildSyncShareUrl,
   compareSemver,
-  isPathExcluded,
   MIN_SYNC_APP_VERSION,
   SYNC_PROTOCOL_VERSION,
 } from '../../shared/sync/syncProtocol';
+import {
+  isEditableTextPath,
+  isLiveTextPath,
+  isSameOrInside,
+  replacePathPrefix,
+  shareableSyncFolder,
+  shareableSyncPath,
+} from '../../shared/sync/syncPaths';
 import type {
   GraphSettings,
   NoteRevisionDetail,
   NoteRevisionMeta,
   SyncPeerInfo,
+  SyncPendingChange,
   SyncPreferences,
   SyncSessionState,
   TextSelectionLock,
+  FileKind,
   ThemeSettings,
   UserProfile,
   VaultOwnership,
 } from '../../shared/types';
 import { CloudflaredService } from './cloudflaredService';
-import { decryptEnvelope, encryptEnvelope, generateSessionSecrets, verifyVaultOwnership } from './syncCrypto';
+import {
+  decryptEnvelope,
+  encryptEnvelope,
+  generateSessionSecrets,
+  verifyVaultOwnership,
+} from './syncCrypto';
 import {
   getNoteRevisionDetail,
   getRevisionContent,
@@ -37,6 +52,7 @@ import type {
   PlainHelloFrame,
   SyncWireMessage,
 } from './syncMessages';
+import { SyncPendingStore } from './syncPendingStore';
 import type { VaultService } from './vaultService';
 import type { SyncLogService } from './syncLogService';
 
@@ -65,6 +81,43 @@ interface HostCallbacks {
 
 /** Upper bound for a single encrypted sync frame. Attachments travel whole, so keep this generous. */
 export const SYNC_MAX_FRAME_BYTES = 256 * 1024 * 1024;
+/** Anything other than a file write must fit in this (a very large paste still does). */
+export const SYNC_MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
+/** Cursor/presence payloads are tiny; anything bigger is dropped. */
+export const SYNC_MAX_AWARENESS_BYTES = 64 * 1024;
+
+type FileOpMessage = Extract<SyncWireMessage, { type: 'file-op' }>;
+
+function basenameOf(p: string): string {
+  const i = p.lastIndexOf('/');
+  return i === -1 ? p : p.slice(i + 1);
+}
+
+function joinPath(folder: string, name: string): string {
+  return folder ? `${folder}/${name}` : name;
+}
+
+/** Smallest single replacement turning `before` into `after` (keeps CRDT history tidy). */
+function textDiff(
+  before: string,
+  after: string
+): { at: number; remove: number; insert: string } | null {
+  if (before === after) return null;
+  let start = 0;
+  const max = Math.min(before.length, after.length);
+  while (start < max && before.charCodeAt(start) === after.charCodeAt(start)) start++;
+  let endB = before.length;
+  let endA = after.length;
+  while (
+    endB > start &&
+    endA > start &&
+    before.charCodeAt(endB - 1) === after.charCodeAt(endA - 1)
+  ) {
+    endB--;
+    endA--;
+  }
+  return { at: start, remove: endB - start, insert: after.slice(start, endA) };
+}
 
 /** Constant-time comparison so the invite token can't be recovered via response timing. */
 function tokensEqual(a: unknown, b: string): boolean {
@@ -95,8 +148,23 @@ export class SyncHostService {
   private diskFlushTimers = new Map<string, NodeJS.Timeout>();
   private historyBaselineContents = new Map<string, string>();
   private historyTimers = new Map<string, NodeJS.Timeout>();
-  private lastAuthorByNote = new Map<string, Pick<UserProfile, 'id' | 'displayName' | 'avatarColor'>>();
+  private lastAuthorByNote = new Map<
+    string,
+    Pick<UserProfile, 'id' | 'displayName' | 'avatarColor'>
+  >();
   private locksByNote = new Map<string, TextSelectionLock[]>();
+
+  /**
+   * The session vault. Every map above is keyed by *session* path: what collaborators see.
+   * `sessionToReal` maps a session path to its real vault path when a collaborator renamed or moved
+   * it (held for approval), or to null when it only exists in the session (collaborator-created).
+   * Paths with no entry (and no mapped ancestor) are the same in both.
+   */
+  private sessionToReal = new Map<string, string | null>();
+  /** Pending delete id -> the session path collaborators can no longer reach. */
+  private heldDeletes = new Map<string, string>();
+  private pendingStore: SyncPendingStore;
+  private lastPendingToastAt = 0;
 
   private tunnelStatus: SyncSessionState['tunnelStatus'] = 'off';
   private tunnelUrl: string | null = null;
@@ -106,6 +174,7 @@ export class SyncHostService {
     this.vaultService = vaultService;
     this.cloudflared = new CloudflaredService(userDataDir);
     this.callbacks = callbacks;
+    this.pendingStore = new SyncPendingStore(userDataDir);
   }
 
   isHosting(): boolean {
@@ -137,6 +206,16 @@ export class SyncHostService {
     return rec;
   }
 
+  /** Locks keyed by real path, for the host's own window. */
+  private buildLocksRecordForHost(): Record<string, TextSelectionLock[]> {
+    const rec: Record<string, TextSelectionLock[]> = {};
+    for (const [sessionPath, locks] of this.locksByNote.entries()) {
+      const real = this.toReal(sessionPath);
+      if (locks.length > 0 && real) rec[real] = locks.map((l) => ({ ...l, notePath: real }));
+    }
+    return rec;
+  }
+
   getState(localProfile: UserProfile | null): SyncSessionState {
     const config = this.vaultService.getConfig();
     const ownership = config?.ownership;
@@ -144,12 +223,14 @@ export class SyncHostService {
     const hasVault = this.vaultService.getVaultPath() !== null;
     const isMaster = Boolean(
       hasVault &&
-        localProfile &&
-        ownership &&
-        isValidOwnership &&
-        ownership.ownerProfileId === localProfile.id
+      localProfile &&
+      ownership &&
+      isValidOwnership &&
+      ownership.ownerProfileId === localProfile.id
     );
-    const needsOwnershipClaim = Boolean(hasVault && (!ownership || !isValidOwnership) && !config?.syncedOrigin);
+    const needsOwnershipClaim = Boolean(
+      hasVault && (!ownership || !isValidOwnership) && !config?.syncedOrigin
+    );
     const syncPrefs = config?.syncPrefs ?? DEFAULT_SYNC_PREFERENCES;
 
     const lanIps = this.getLanIpv4Addresses();
@@ -157,7 +238,11 @@ export class SyncHostService {
     const primaryLanWs = lanUrls[0] ?? (this.port ? `ws://127.0.0.1:${this.port}` : null);
 
     const lanShareUrl =
-      this.isHosting() && this.ownership && this.sessionToken && this.secretKeyBase64 && primaryLanWs
+      this.isHosting() &&
+      this.ownership &&
+      this.sessionToken &&
+      this.secretKeyBase64 &&
+      primaryLanWs
         ? buildSyncShareUrl({
             wsUrl: primaryLanWs,
             vaultId: this.ownership.vaultId,
@@ -169,7 +254,11 @@ export class SyncHostService {
         : null;
 
     const tunnelShareUrl =
-      this.isHosting() && this.ownership && this.sessionToken && this.secretKeyBase64 && this.tunnelUrl
+      this.isHosting() &&
+      this.ownership &&
+      this.sessionToken &&
+      this.secretKeyBase64 &&
+      this.tunnelUrl
         ? buildSyncShareUrl({
             wsUrl: this.tunnelUrl,
             vaultId: this.ownership.vaultId,
@@ -213,9 +302,13 @@ export class SyncHostService {
       tunnelShareUrl,
       minAppVersion: MIN_SYNC_APP_VERSION,
       peers: peerList,
-      locksByNote: this.buildLocksRecord(),
+      locksByNote: this.buildLocksRecordForHost(),
       syncPrefs,
       isMasterOfVault: isMaster,
+      pendingChanges:
+        isMaster && ownership && this.pendingStore.getVaultId() === ownership.vaultId
+          ? this.pendingStore.list()
+          : undefined,
       needsOwnershipClaim,
       vaultOwnerName: ownership?.ownerDisplayName ?? config?.syncedOrigin?.ownerName ?? null,
       errorMessage: null,
@@ -246,6 +339,10 @@ export class SyncHostService {
         `Only the Vault Master (${config.ownership.ownerDisplayName}) can host a Sync Session for this vault.`
       );
     }
+
+    // Changes held from an earlier session (e.g. after a crash) stay part of the session vault.
+    await this.pendingStore.load(config.ownership.vaultId);
+    this.rebuildSessionFromStore();
 
     const secrets = generateSessionSecrets();
     this.sessionId = secrets.sessionId;
@@ -299,9 +396,10 @@ export class SyncHostService {
     for (const entry of snap.entries) {
       if (
         (entry.kind === 'markdown' || entry.kind === 'canvas') &&
-        !isPathExcluded(entry.path, syncPrefs.excludePatterns)
+        shareableSyncPath(entry.path, syncPrefs.excludePatterns)
       ) {
-        await this.ensureYDoc(entry.path);
+        const sessionPath = this.toSession(normalizeVaultPath(entry.path));
+        if (await this.sessionEntryKind(sessionPath)) await this.ensureYDoc(sessionPath);
       }
     }
 
@@ -369,6 +467,7 @@ export class SyncHostService {
       this.diskFlushTimers.delete(notePath);
       await this.flushDocToDisk(notePath);
     }
+    await this.pendingStore.flush();
 
     if (wasHosting) {
       this.callbacks.syncLog?.log('SESSION_STOP', {
@@ -403,6 +502,8 @@ export class SyncHostService {
     this.lastDiskContents.clear();
     this.historyBaselineContents.clear();
     this.lastAuthorByNote.clear();
+    this.sessionToReal.clear();
+    this.heldDeletes.clear();
 
     if (this.wss) {
       await new Promise<void>((resolve) => this.wss!.close(() => resolve()));
@@ -501,7 +602,7 @@ export class SyncHostService {
 
           const config = this.vaultService.getConfig();
           const syncPrefs = config?.syncPrefs ?? DEFAULT_SYNC_PREFERENCES;
-          const manifest = await this.vaultService.computeSyncManifest(syncPrefs);
+          const manifest = await this.sessionManifest(syncPrefs);
           const sharedTheme = syncPrefs.syncPreferences
             ? await this.callbacks.getThemeSettings?.()
             : undefined;
@@ -520,7 +621,10 @@ export class SyncHostService {
             manifest,
           });
 
-          this.broadcast({ type: 'peers-update', peers: this.getState(this.masterProfile).peers }, peerId);
+          this.broadcast(
+            { type: 'peers-update', peers: this.getState(this.masterProfile).peers },
+            peerId
+          );
           this.callbacks.syncLog?.log('HELLO_AUTH', {
             role: 'editor',
             actorId: parsed.profile.id,
@@ -534,6 +638,14 @@ export class SyncHostService {
 
         if (parsed.kind !== 'enc' || !this.secretKeyBase64) return;
         const msg = decryptEnvelope<SyncWireMessage>(parsed.payload, this.secretKeyBase64);
+        if (!msg || typeof msg !== 'object' || typeof (msg as { type?: unknown }).type !== 'string')
+          return;
+        if (
+          text.length > SYNC_MAX_MESSAGE_BYTES &&
+          !(msg.type === 'file-op' && msg.op === 'writeFile')
+        ) {
+          throw new Error('Message too large.');
+        }
         await this.handlePeerMessage(authedPeer, msg);
       } catch (err) {
         if (authedPeer) {
@@ -572,17 +684,202 @@ export class SyncHostService {
     });
   }
 
-  private async ensureYDoc(relPath: string): Promise<Y.Doc> {
-    const norm = normalizeVaultPath(relPath);
+  // ---------------------------------------------------------------------------------------------
+  // Session vault: path mapping
+  // ---------------------------------------------------------------------------------------------
+
+  private prefs(): SyncPreferences {
+    return this.vaultService.getConfig()?.syncPrefs ?? DEFAULT_SYNC_PREFERENCES;
+  }
+
+  /** Session path -> real vault path, or null when it only exists in the session. */
+  private toReal(sessionPath: string): string | null {
+    let best: string | null = null;
+    for (const s of this.sessionToReal.keys()) {
+      if (isSameOrInside(sessionPath, s) && (best === null || s.length > best.length)) best = s;
+    }
+    if (best === null) return sessionPath;
+    const real = this.sessionToReal.get(best);
+    if (real === null || real === undefined) return null;
+    return replacePathPrefix(sessionPath, best, real);
+  }
+
+  /** Real vault path -> the path collaborators see for it. */
+  private toSession(realPath: string): string {
+    let bestS: string | null = null;
+    let bestR = '';
+    for (const [s, r] of this.sessionToReal) {
+      if (r !== null && isSameOrInside(realPath, r) && r.length > bestR.length) {
+        bestS = s;
+        bestR = r;
+      }
+    }
+    return bestS === null ? realPath : replacePathPrefix(realPath, bestR, bestS);
+  }
+
+  private isHeldDeleted(sessionPath: string): boolean {
+    for (const d of this.heldDeletes.values()) {
+      if (isSameOrInside(sessionPath, d)) return true;
+    }
+    return false;
+  }
+
+  /** What a session path is, as collaborators see it (null = not in the session). */
+  private async sessionEntryKind(sessionPath: string): Promise<'file' | 'folder' | null> {
+    if (this.isHeldDeleted(sessionPath)) return null;
+    const real = this.toReal(sessionPath);
+    if (real === null) {
+      const created = this.pendingStore.findCreate(sessionPath);
+      if (!created) return null;
+      return created.entryKind === 'folder' ? 'folder' : 'file';
+    }
+    // The old name of something a collaborator renamed is no longer part of the session.
+    if (this.toSession(real) !== sessionPath) return null;
+    try {
+      const st = await fs.stat(this.vaultService.resolveSafePath(real));
+      return st.isDirectory() ? 'folder' : 'file';
+    } catch {
+      return null;
+    }
+  }
+
+  /** The gate every collaborator-supplied path passes. Throws for anything not shared. */
+  private gate(input: unknown): string {
+    const clean = shareableSyncPath(input, this.prefs().excludePatterns);
+    if (!clean) throw new Error('That path is not shared in this session.');
+    return clean;
+  }
+
+  private gateFolder(input: unknown): string {
+    const clean = shareableSyncFolder(input, this.prefs().excludePatterns);
+    if (clean === null) throw new Error('That folder is not shared in this session.');
+    return clean;
+  }
+
+  /** Path to report to the host's own window, or null for session-only notes it doesn't show. */
+  private rendererPath(sessionPath: string): string | null {
+    return this.toReal(sessionPath);
+  }
+
+  private rebuildSessionFromStore(): void {
+    this.sessionToReal.clear();
+    this.heldDeletes.clear();
+    for (const item of this.pendingStore.list()) {
+      if (item.kind === 'create') {
+        this.sessionToReal.set(item.path, null);
+      } else if ((item.kind === 'rename' || item.kind === 'move') && item.newPath) {
+        this.sessionToReal.set(item.newPath, item.path);
+      } else if (item.kind === 'delete') {
+        this.heldDeletes.set(item.id, this.toSession(item.path));
+      }
+    }
+  }
+
+  /** The vault as collaborators see it: the real vault plus every held change. */
+  private async sessionManifest(
+    prefs: SyncPreferences
+  ): Promise<
+    Array<{ path: string; kind: FileKind; sha256: string; size: number; modifiedAt: number }>
+  > {
+    const real = await this.vaultService.computeSyncManifest(prefs);
+    const out: Array<{
+      path: string;
+      kind: FileKind;
+      sha256: string;
+      size: number;
+      modifiedAt: number;
+    }> = [];
+    for (const entry of real) {
+      const clean = shareableSyncPath(entry.path, prefs.excludePatterns);
+      if (!clean) continue;
+      const sessionPath = this.toSession(clean);
+      if (this.isHeldDeleted(sessionPath)) continue;
+      out.push({ ...entry, path: sessionPath });
+    }
+    const sha = (buf: Buffer) => crypto.createHash('sha256').update(buf).digest('hex');
+    for (const item of this.pendingStore.list()) {
+      if (item.kind === 'create') {
+        if (item.entryKind === 'folder') {
+          out.push({ path: item.path, kind: 'folder', sha256: '', size: 0, modifiedAt: item.at });
+          continue;
+        }
+        const buf =
+          item.entryKind === 'file'
+            ? await this.pendingStore.readBlob(item.id).catch(() => Buffer.alloc(0))
+            : Buffer.from(this.liveTextOf(item.path), 'utf-8');
+        const kind: FileKind =
+          item.entryKind === 'note'
+            ? 'markdown'
+            : item.entryKind === 'canvas'
+              ? 'canvas'
+              : item.entryKind === 'kanban'
+                ? 'kanban'
+                : 'attachment';
+        out.push({
+          path: item.path,
+          kind,
+          sha256: sha(buf),
+          size: buf.length,
+          modifiedAt: item.at,
+        });
+      } else if (item.kind === 'write') {
+        const buf = await this.pendingStore.readBlob(item.id).catch(() => null);
+        if (!buf) continue;
+        const existing = out.find((e) => e.path === item.path);
+        if (existing) {
+          existing.sha256 = sha(buf);
+          existing.size = buf.length;
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Current text of a session-only text file (live doc if loaded, else the stored copy). */
+  private liveTextOf(sessionPath: string): string {
+    const doc = this.yDocs.get(sessionPath);
+    if (doc) return doc.getText('content').toString();
+    return this.pendingStore.getText(sessionPath) ?? '';
+  }
+
+  /** Bytes a collaborator may download for a session path, or null when it can't be served. */
+  private async readSessionFile(sessionPath: string): Promise<Buffer | null> {
+    if ((await this.sessionEntryKind(sessionPath)) !== 'file') return null;
+    const created = this.pendingStore.findCreate(sessionPath);
+    if (created) {
+      return created.entryKind === 'file'
+        ? this.pendingStore.readBlob(created.id).catch(() => null)
+        : Buffer.from(this.liveTextOf(sessionPath), 'utf-8');
+    }
+    const write = this.pendingStore.findWrite(sessionPath);
+    if (write) return this.pendingStore.readBlob(write.id).catch(() => null);
+    const real = this.toReal(sessionPath);
+    if (!real) return null;
+    const prefs = this.prefs();
+    if (!isEditableTextPath(real)) {
+      if (!prefs.syncAttachments) return null;
+      const st = await fs.stat(this.vaultService.resolveSafePath(real)).catch(() => null);
+      if (!st || st.size > (prefs.maxAttachmentSizeMb || 25) * 1024 * 1024) return null;
+    }
+    return this.vaultService.readBinaryFile(real).catch(() => null);
+  }
+
+  private async ensureYDoc(sessionPath: string): Promise<Y.Doc> {
+    const norm = normalizeVaultPath(sessionPath);
     const existing = this.yDocs.get(norm);
     if (existing) return existing;
 
     const doc = new Y.Doc();
     let content = '';
-    try {
-      content = await this.vaultService.readFile(norm);
-    } catch {
-      content = '';
+    const real = this.toReal(norm);
+    if (real === null) {
+      content = this.pendingStore.getText(norm) ?? '';
+    } else {
+      try {
+        content = await this.vaultService.readFile(real);
+      } catch {
+        content = '';
+      }
     }
     doc.transact(() => {
       doc.getText('content').insert(0, content);
@@ -592,6 +889,146 @@ export class SyncHostService {
     this.lastDiskContents.set(norm, content);
     this.historyBaselineContents.set(norm, content);
     return doc;
+  }
+
+  /** Flush any queued disk/history writes for docs inside `prefix` right now. */
+  private async flushTimersInside(prefix: string): Promise<void> {
+    for (const [p, timer] of Array.from(this.diskFlushTimers.entries())) {
+      if (!isSameOrInside(p, prefix)) continue;
+      clearTimeout(timer);
+      this.diskFlushTimers.delete(p);
+      await this.flushDocToDisk(p);
+    }
+    for (const p of Array.from(this.historyTimers.keys())) {
+      if (isSameOrInside(p, prefix)) await this.flushRevisionForNote(p);
+    }
+  }
+
+  /** Move everything the session keeps for `from` (a file or a folder) to `to`. */
+  private async migratePrefix(from: string, to: string): Promise<void> {
+    if (from === to) return;
+    await this.flushTimersInside(from);
+    const moveKeys = <V>(map: Map<string, V>, fix?: (v: V, next: string) => V) => {
+      for (const [k, v] of Array.from(map.entries())) {
+        if (!isSameOrInside(k, from)) continue;
+        const next = replacePathPrefix(k, from, to);
+        map.delete(k);
+        map.set(next, fix ? fix(v, next) : v);
+      }
+    };
+    moveKeys(this.yDocs);
+    moveKeys(this.noteRevs);
+    moveKeys(this.lastDiskContents);
+    moveKeys(this.historyBaselineContents);
+    moveKeys(this.lastAuthorByNote);
+    moveKeys(this.locksByNote, (locks, next) => locks.map((l) => ({ ...l, notePath: next })));
+    moveKeys(this.sessionToReal);
+  }
+
+  /** Forget everything the session keeps for `prefix` (a file or a folder). */
+  private dropPrefix(prefix: string): void {
+    for (const map of [
+      this.yDocs,
+      this.noteRevs,
+      this.lastDiskContents,
+      this.historyBaselineContents,
+      this.lastAuthorByNote,
+      this.locksByNote,
+      this.sessionToReal,
+    ] as Array<Map<string, unknown>>) {
+      for (const k of Array.from(map.keys())) {
+        if (isSameOrInside(k, prefix)) map.delete(k);
+      }
+    }
+    for (const [k, timer] of Array.from(this.diskFlushTimers.entries())) {
+      if (isSameOrInside(k, prefix)) {
+        clearTimeout(timer);
+        this.diskFlushTimers.delete(k);
+      }
+    }
+    for (const [k, timer] of Array.from(this.historyTimers.entries())) {
+      if (isSameOrInside(k, prefix)) {
+        clearTimeout(timer);
+        this.historyTimers.delete(k);
+      }
+    }
+  }
+
+  /**
+   * Replace a live doc's text as `actor`, then send the change to everyone (the author included,
+   * so their copy converges) and to the host's window.
+   */
+  private async replaceDocText(
+    sessionPath: string,
+    text: string,
+    actor: Pick<UserProfile, 'id' | 'displayName' | 'avatarColor'>
+  ): Promise<void> {
+    const doc = await this.ensureYDoc(sessionPath);
+    const ytext = doc.getText('content');
+    const diff = textDiff(ytext.toString(), text);
+    if (!diff) return;
+    const sv = Y.encodeStateVector(doc);
+    doc.transact(() => {
+      if (diff.remove > 0) ytext.delete(diff.at, diff.remove);
+      if (diff.insert) ytext.insert(diff.at, diff.insert);
+    }, actor.id);
+    const delta = Buffer.from(Y.encodeStateAsUpdate(doc, sv)).toString('base64');
+    const rev = (this.noteRevs.get(sessionPath) ?? 0) + 1;
+    this.noteRevs.set(sessionPath, rev);
+    this.scheduleDiskFlushAndHistory(sessionPath, actor);
+    const rp = this.rendererPath(sessionPath);
+    if (rp) {
+      this.callbacks.onDocUpdateForRenderer({ notePath: rp, updateBase64: delta });
+      this.callbacks.onNoteTextUpdated?.({
+        notePath: rp,
+        text,
+        rev,
+        authorName: actor.displayName,
+      });
+    }
+    this.broadcast({
+      type: 'y-update',
+      notePath: sessionPath,
+      updateBase64: delta,
+      rev,
+      authorProfileId: actor.id,
+      authorName: actor.displayName,
+      authorColor: actor.avatarColor,
+    });
+  }
+
+  /** After the real vault changed under us (e.g. links rewritten by a rename), update live docs. */
+  private async reconcileDocsWithDisk(): Promise<void> {
+    const who = this.masterProfile ?? {
+      id: 'master',
+      displayName: 'Master',
+      avatarColor: '#5E9EA0',
+    };
+    for (const [sessionPath, doc] of Array.from(this.yDocs.entries())) {
+      const real = this.toReal(sessionPath);
+      if (!real) continue;
+      let disk: string;
+      try {
+        disk = await this.vaultService.readFile(real);
+      } catch {
+        continue;
+      }
+      if (disk === this.lastDiskContents.get(sessionPath)) continue;
+      this.lastDiskContents.set(sessionPath, disk);
+      if (disk === doc.getText('content').toString()) continue;
+      await this.replaceDocText(sessionPath, disk, who);
+    }
+  }
+
+  private notePending(peer: ConnectedPeer, what: string): void {
+    const now = Date.now();
+    if (now - this.lastPendingToastAt > 5000) {
+      this.lastPendingToastAt = now;
+      this.callbacks.onToast?.(
+        `${peer.profile.displayName} ${what} — waiting for your approval in Sync Session`
+      );
+    }
+    this.emitState();
   }
 
   private resolveLocksForNote(notePath: string, doc: Y.Doc): TextSelectionLock[] {
@@ -686,80 +1123,129 @@ export class SyncHostService {
     );
   }
 
-  private async flushDocToDisk(notePath: string): Promise<void> {
-    const doc = this.yDocs.get(notePath);
+  private async flushDocToDisk(sessionPath: string): Promise<void> {
+    const doc = this.yDocs.get(sessionPath);
     if (!doc) return;
     const nextText = doc.getText('content').toString();
-    if (this.lastDiskContents.get(notePath) === nextText) return;
-    this.lastDiskContents.set(notePath, nextText);
+    if (this.lastDiskContents.get(sessionPath) === nextText) return;
+    this.lastDiskContents.set(sessionPath, nextText);
+    const real = this.toReal(sessionPath);
+    if (real === null) {
+      // Collaborator-created note: keep it in the held store, never in the real vault.
+      this.pendingStore.setText(sessionPath, nextText);
+      return;
+    }
     try {
-      await this.vaultService.writeFile(notePath, nextText);
-      this.vaultService.emitSnapshotRefresh([
-        { eventType: 'change', path: notePath, external: false },
-      ]);
+      await this.vaultService.writeFile(real, nextText);
+      this.vaultService.emitSnapshotRefresh([{ eventType: 'change', path: real, external: false }]);
     } catch {
       // Ignore if file deleted concurrently
     }
   }
 
-  private async flushRevisionForNote(notePath: string): Promise<void> {
-    const timer = this.historyTimers.get(notePath);
+  private async flushRevisionForNote(sessionPath: string): Promise<void> {
+    const timer = this.historyTimers.get(sessionPath);
     if (timer) {
       clearTimeout(timer);
-      this.historyTimers.delete(notePath);
+      this.historyTimers.delete(sessionPath);
     }
     const vaultRoot = this.vaultService.getVaultPath();
-    const doc = this.yDocs.get(notePath);
+    const doc = this.yDocs.get(sessionPath);
     if (!vaultRoot || !doc) return;
-    const prev = this.historyBaselineContents.get(notePath) ?? '';
+    const real = this.toReal(sessionPath);
+    if (!real) return; // History starts once a held note is approved.
+    const prev = this.historyBaselineContents.get(sessionPath) ?? '';
     const next = doc.getText('content').toString();
     if (prev === next) return;
-    const author = this.lastAuthorByNote.get(notePath) ??
+    const author = this.lastAuthorByNote.get(sessionPath) ??
       this.masterProfile ?? { id: 'system', displayName: 'Master', avatarColor: '#5E9EA0' };
     await recordNoteRevision({
       vaultRoot,
-      notePath,
+      notePath: real,
       author,
       previousContent: prev,
       nextContent: next,
     });
-    this.historyBaselineContents.set(notePath, next);
+    this.historyBaselineContents.set(sessionPath, next);
+  }
+
+  private rpcError(
+    peer: ConnectedPeer,
+    requestId: string | undefined,
+    err: unknown,
+    fallback: string
+  ): void {
+    if (!requestId) {
+      this.sendEncrypted(peer.ws, {
+        type: 'error',
+        message: err instanceof Error ? err.message : fallback,
+      });
+      return;
+    }
+    this.sendEncrypted(peer.ws, {
+      type: 'rpc-result',
+      requestId,
+      ok: false,
+      error: err instanceof Error ? err.message : fallback,
+    });
+  }
+
+  /** A note collaborators may open/edit live: shared, in the session, and a text document. */
+  private async gateLiveNote(input: unknown): Promise<string> {
+    const p = this.gate(input);
+    if (!isLiveTextPath(p) || (await this.sessionEntryKind(p)) !== 'file') {
+      throw new Error('That note is not part of this session.');
+    }
+    return p;
   }
 
   private async handlePeerMessage(peer: ConnectedPeer, msg: SyncWireMessage): Promise<void> {
-    const syncPrefs = this.vaultService.getConfig()?.syncPrefs ?? DEFAULT_SYNC_PREFERENCES;
+    const syncPrefs = this.prefs();
 
     if (msg.type === 'manifest-req') {
-      const manifest = await this.vaultService.computeSyncManifest(syncPrefs);
-      this.sendEncrypted(peer.ws, { type: 'rpc-result', requestId: msg.requestId, ok: true, data: manifest });
+      const manifest = await this.sessionManifest(syncPrefs);
+      this.sendEncrypted(peer.ws, {
+        type: 'rpc-result',
+        requestId: msg.requestId,
+        ok: true,
+        data: manifest,
+      });
       return;
     }
 
     if (msg.type === 'asset-req') {
-      for (const reqPath of msg.paths) {
-        if (isPathExcluded(reqPath, syncPrefs.excludePatterns)) continue;
-        try {
-          const buf = await this.vaultService.readBinaryFile(reqPath);
-          const norm = normalizeVaultPath(reqPath);
-          const kind = norm.endsWith('.md') ? 'markdown' : norm.endsWith('.canvas') ? 'canvas' : 'attachment';
-          this.sendEncrypted(peer.ws, {
-            type: 'asset-data',
-            requestId: msg.requestId,
-            path: norm,
-            kind,
-            contentBase64: buf.toString('base64'),
-          });
-        } catch {
-          // Skip missing file
-        }
+      const paths = Array.isArray(msg.paths) ? msg.paths.slice(0, 20000) : [];
+      for (const reqPath of paths) {
+        const clean = shareableSyncPath(reqPath, syncPrefs.excludePatterns);
+        if (!clean) continue;
+        const buf = await this.readSessionFile(clean);
+        if (!buf) continue;
+        const kind = clean.endsWith('.md')
+          ? 'markdown'
+          : clean.endsWith('.canvas')
+            ? 'canvas'
+            : 'attachment';
+        this.sendEncrypted(peer.ws, {
+          type: 'asset-data',
+          requestId: msg.requestId,
+          path: clean,
+          kind,
+          contentBase64: buf.toString('base64'),
+        });
       }
       this.sendEncrypted(peer.ws, { type: 'asset-done', requestId: msg.requestId });
       return;
     }
 
     if (msg.type === 'y-join-note') {
-      const norm = normalizeVaultPath(msg.notePath);
-      peer.activeNotePath = norm;
+      let norm: string;
+      try {
+        norm = await this.gateLiveNote(msg.notePath);
+      } catch (err) {
+        this.rpcError(peer, msg.requestId, err, 'Cannot open note');
+        return;
+      }
+      if (!msg.background) peer.activeNotePath = norm;
       const doc = await this.ensureYDoc(norm);
       const stateUpdate = Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64');
       const text = doc.getText('content').toString();
@@ -782,16 +1268,50 @@ export class SyncHostService {
         rev,
         locks,
       });
-      this.emitState();
+      if (!msg.background) this.emitState();
+      return;
+    }
+
+    if (msg.type === 'y-sync') {
+      let norm: string;
+      try {
+        norm = await this.gateLiveNote(msg.notePath);
+      } catch {
+        return;
+      }
+      const doc = await this.ensureYDoc(norm);
+      const missing = Y.encodeStateAsUpdate(
+        doc,
+        Buffer.from(String(msg.stateVectorBase64 ?? ''), 'base64')
+      );
+      // An empty Yjs update is two zero bytes: nothing to send.
+      if (missing.length > 2) {
+        this.sendEncrypted(peer.ws, {
+          type: 'y-update',
+          notePath: norm,
+          updateBase64: Buffer.from(missing).toString('base64'),
+          rev: this.noteRevs.get(norm) ?? 0,
+        });
+      }
       return;
     }
 
     if (msg.type === 'y-update') {
-      const norm = normalizeVaultPath(msg.notePath);
-      if (isPathExcluded(norm, syncPrefs.excludePatterns)) return;
+      let norm: string;
+      try {
+        norm = await this.gateLiveNote(msg.notePath);
+      } catch (err) {
+        this.rpcError(peer, undefined, err, 'Edit rejected');
+        return;
+      }
       const doc = await this.ensureYDoc(norm);
       const updateBytes = Buffer.from(msg.updateBase64, 'base64');
-      const check = this.validateIncomingUpdateAgainstLocks(norm, doc, updateBytes, peer.profile.id);
+      const check = this.validateIncomingUpdateAgainstLocks(
+        norm,
+        doc,
+        updateBytes,
+        peer.profile.id
+      );
       if (!check.ok) {
         // Reject mutation touching a foreign lock and resync peer to canonical Master state
         const canonical = Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64');
@@ -851,20 +1371,22 @@ export class SyncHostService {
         afterLen,
       });
 
-      // Broadcast delta + canonical text/rev to all other peers and update Master's renderer
-      this.callbacks.onDocUpdateForRenderer({ notePath: norm, updateBase64: msg.updateBase64 });
-      this.callbacks.onNoteTextUpdated?.({
-        notePath: norm,
-        text: afterText,
-        rev,
-        authorName: peer.profile.displayName,
-      });
+      // Send only the delta: collaborators already hold the rest of the note.
+      const rp = this.rendererPath(norm);
+      if (rp) {
+        this.callbacks.onDocUpdateForRenderer({ notePath: rp, updateBase64: msg.updateBase64 });
+        this.callbacks.onNoteTextUpdated?.({
+          notePath: rp,
+          text: afterText,
+          rev,
+          authorName: peer.profile.displayName,
+        });
+      }
       this.broadcast(
         {
           type: 'y-update',
           notePath: norm,
           updateBase64: msg.updateBase64,
-          fullText: afterText,
           rev,
           authorProfileId: peer.profile.id,
           authorName: peer.profile.displayName,
@@ -880,72 +1402,101 @@ export class SyncHostService {
     }
 
     if (msg.type === 'y-awareness') {
-      this.callbacks.onAwarenessForRenderer({
-        notePath: msg.notePath,
-        awarenessBase64: msg.awarenessBase64,
-      });
-      this.broadcast(msg, peer.id);
+      const clean = shareableSyncPath(msg.notePath, syncPrefs.excludePatterns);
+      if (
+        !clean ||
+        typeof msg.awarenessBase64 !== 'string' ||
+        msg.awarenessBase64.length > SYNC_MAX_AWARENESS_BYTES
+      ) {
+        return;
+      }
+      const rp = this.rendererPath(clean);
+      if (rp)
+        this.callbacks.onAwarenessForRenderer({
+          notePath: rp,
+          awarenessBase64: msg.awarenessBase64,
+        });
+      this.broadcast(
+        { type: 'y-awareness', notePath: clean, awarenessBase64: msg.awarenessBase64 },
+        peer.id
+      );
       return;
     }
 
     if (msg.type === 'lock-req') {
       try {
-        const lock = await this.lockSelection(msg.notePath, msg.from, msg.to, peer.profile);
-        this.sendEncrypted(peer.ws, { type: 'rpc-result', requestId: msg.requestId, ok: true, data: lock });
-      } catch (err) {
+        const notePath = await this.gateLiveNote(msg.notePath);
+        const lock = await this.lockSelection(notePath, msg.from, msg.to, peer.profile);
         this.sendEncrypted(peer.ws, {
           type: 'rpc-result',
           requestId: msg.requestId,
-          ok: false,
-          error: err instanceof Error ? err.message : 'Failed to lock selection',
+          ok: true,
+          data: lock,
         });
+      } catch (err) {
+        this.rpcError(peer, msg.requestId, err, 'Failed to lock selection');
       }
       return;
     }
 
     if (msg.type === 'lock-release') {
       try {
-        await this.unlockSelection(msg.notePath, msg.lockId, peer.profile);
-        this.sendEncrypted(peer.ws, { type: 'rpc-result', requestId: msg.requestId, ok: true, data: null });
-      } catch (err) {
-        this.sendEncrypted(peer.ws, {
-          type: 'rpc-result',
-          requestId: msg.requestId,
-          ok: false,
-          error: err instanceof Error ? err.message : 'Failed to unlock selection',
-        });
-      }
-      return;
-    }
-
-    if (msg.type === 'history-list') {
-      const list = await this.getNoteHistory(msg.notePath);
-      this.sendEncrypted(peer.ws, { type: 'rpc-result', requestId: msg.requestId, ok: true, data: list });
-      return;
-    }
-
-    if (msg.type === 'history-diff') {
-      const detail = await this.getRevisionDiff(msg.notePath, msg.revisionId);
-      this.sendEncrypted(peer.ws, { type: 'rpc-result', requestId: msg.requestId, ok: true, data: detail });
-      return;
-    }
-
-    if (msg.type === 'history-restore') {
-      try {
-        const restoredContent = await this.restoreRevision(msg.notePath, msg.revisionId, peer.profile);
+        const notePath = this.gate(msg.notePath);
+        await this.unlockSelection(notePath, msg.lockId, peer.profile);
         this.sendEncrypted(peer.ws, {
           type: 'rpc-result',
           requestId: msg.requestId,
           ok: true,
-          data: { restoredContent },
+          data: null,
         });
       } catch (err) {
-        this.sendEncrypted(peer.ws, {
-          type: 'rpc-result',
-          requestId: msg.requestId,
-          ok: false,
-          error: err instanceof Error ? err.message : 'Restore failed',
-        });
+        this.rpcError(peer, msg.requestId, err, 'Failed to unlock selection');
+      }
+      return;
+    }
+
+    if (
+      msg.type === 'history-list' ||
+      msg.type === 'history-diff' ||
+      msg.type === 'history-restore'
+    ) {
+      try {
+        const sessionPath = await this.gateLiveNote(msg.notePath);
+        const real = this.toReal(sessionPath);
+        if (msg.type === 'history-list') {
+          const list = real ? await this.historyForReal(real, sessionPath) : [];
+          this.sendEncrypted(peer.ws, {
+            type: 'rpc-result',
+            requestId: msg.requestId,
+            ok: true,
+            data: list,
+          });
+        } else if (!real) {
+          throw new Error('This note has no history until the Vault Master approves it.');
+        } else if (msg.type === 'history-diff') {
+          const detail = await this.revisionDiffForReal(real, sessionPath, msg.revisionId);
+          this.sendEncrypted(peer.ws, {
+            type: 'rpc-result',
+            requestId: msg.requestId,
+            ok: true,
+            data: detail,
+          });
+        } else {
+          const restoredContent = await this.restoreForSession(
+            sessionPath,
+            real,
+            msg.revisionId,
+            peer.profile
+          );
+          this.sendEncrypted(peer.ws, {
+            type: 'rpc-result',
+            requestId: msg.requestId,
+            ok: true,
+            data: { restoredContent },
+          });
+        }
+      } catch (err) {
+        this.rpcError(peer, msg.requestId, err, 'History request failed');
       }
       return;
     }
@@ -954,114 +1505,277 @@ export class SyncHostService {
       try {
         await this.applyPeerFileOp(peer, msg);
         if (msg.requestId) {
-          this.sendEncrypted(peer.ws, { type: 'rpc-result', requestId: msg.requestId, ok: true, data: null });
-        }
-      } catch (err) {
-        if (msg.requestId) {
           this.sendEncrypted(peer.ws, {
             type: 'rpc-result',
             requestId: msg.requestId,
-            ok: false,
-            error: err instanceof Error ? err.message : 'File operation failed',
+            ok: true,
+            data: null,
           });
         }
+      } catch (err) {
+        if (msg.requestId) this.rpcError(peer, msg.requestId, err, 'File operation failed');
       }
     }
   }
 
-  private async applyPeerFileOp(
-    peer: ConnectedPeer,
-    msg: Extract<SyncWireMessage, { type: 'file-op' }>
-  ): Promise<void> {
-    const syncPrefs = this.vaultService.getConfig()?.syncPrefs ?? DEFAULT_SYNC_PREFERENCES;
-    if (isPathExcluded(msg.path, syncPrefs.excludePatterns)) {
-      throw new Error('This path is excluded by Vault Master sync preferences.');
-    }
-
-    if (msg.op === 'deleteEntry') {
-      const locks = this.locksByNote.get(normalizeVaultPath(msg.path)) ?? [];
-      if (locks.some((l) => l.ownerProfileId !== peer.profile.id)) {
-        throw new Error('Cannot delete a note containing active locks owned by another collaborator.');
-      }
-    }
-
-    // Cross-platform SSS guard: prevent Linux/macOS case collisions against Windows NTFS peers
-    const checkCaseCollision = (targetRel: string) => {
-      const normTarget = normalizeVaultPath(targetRel);
-      const lowerTarget = normTarget.toLowerCase();
-      const entries = this.vaultService.getSnapshot().entries;
-      const conflict = entries.find(
-        (e) => e.path.toLowerCase() === lowerTarget && e.path !== normTarget
+  private checkCaseCollision(sessionPath: string): void {
+    const lowerTarget = sessionPath.toLowerCase();
+    const entries = this.vaultService
+      .getSnapshot()
+      .entries.map((e) => this.toSession(normalizeVaultPath(e.path)));
+    const created = this.pendingStore
+      .list()
+      .filter((i) => i.kind === 'create')
+      .map((i) => i.path);
+    const conflict = [...entries, ...created].find(
+      (p) => p.toLowerCase() === lowerTarget && p !== sessionPath
+    );
+    if (conflict) {
+      throw new Error(
+        `Path "${sessionPath}" conflicts case-insensitively with existing "${conflict}" for cross-platform SSS compatibility.`
       );
-      if (conflict) {
-        throw new Error(
-          `Path "${normTarget}" conflicts case-insensitively with existing "${conflict.path}" for cross-platform SSS compatibility.`
-        );
+    }
+  }
+
+  private maxFileBytes(): number {
+    return (this.prefs().maxAttachmentSizeMb || 25) * 1024 * 1024;
+  }
+
+  /**
+   * Collaborator file operations land in the session vault only. Text edits to files that already
+   * exist go live; everything else is held for the Vault Master (see SyncPendingStore).
+   */
+  private async applyPeerFileOp(peer: ConnectedPeer, msg: FileOpMessage): Promise<void> {
+    const p = this.gate(msg.path);
+    const kind = await this.sessionEntryKind(p);
+    const author = {
+      authorName: peer.profile.displayName,
+      authorId: peer.profile.id,
+      at: Date.now(),
+    };
+    const forward = (extra: Partial<FileOpMessage>) =>
+      this.broadcast(
+        { ...msg, requestId: undefined, ...extra, path: p, authorName: peer.profile.displayName },
+        peer.id
+      );
+    const decode = () =>
+      typeof msg.contentBase64 === 'string' ? Buffer.from(msg.contentBase64, 'base64') : null;
+    const refuseHeldDelete = (target: string) => {
+      if (this.isHeldDeleted(target)) {
+        throw new Error(`"${target}" is waiting for the Vault Master to approve its deletion.`);
       }
     };
 
-    if (msg.op === 'createNote' || msg.op === 'createFolder' || msg.op === 'createCanvas' || msg.op === 'createKanban' || msg.op === 'writeFile') {
-      checkCaseCollision(msg.path);
-    } else if (msg.op === 'renameEntry' && msg.newPath) {
-      checkCaseCollision(msg.newPath);
-    } else if (msg.op === 'moveEntry' && msg.targetFolder !== undefined) {
-      const base = normalizeVaultPath(msg.path).split('/').pop() || '';
-      const dest = msg.targetFolder ? `${normalizeVaultPath(msg.targetFolder).replace(/\/$/, '')}/${base}` : base;
-      checkCaseCollision(dest);
+    if (msg.op === 'createNote' || msg.op === 'createCanvas' || msg.op === 'createKanban') {
+      if (kind) throw new Error(`"${p}" already exists.`);
+      refuseHeldDelete(p);
+      this.checkCaseCollision(p);
+      const buf = decode();
+      const text = buf ? buf.toString('utf-8') : msg.op === 'createNote' ? '' : '{}';
+      if (Buffer.byteLength(text) > SYNC_MAX_MESSAGE_BYTES)
+        throw new Error('That file is too large.');
+      this.sessionToReal.set(p, null);
+      this.pendingStore.setText(p, text);
+      this.pendingStore.add({
+        id: this.pendingStore.newId(),
+        kind: 'create',
+        entryKind:
+          msg.op === 'createNote' ? 'note' : msg.op === 'createCanvas' ? 'canvas' : 'kanban',
+        path: p,
+        bytes: Buffer.byteLength(text),
+        ...author,
+      });
+      this.yDocs.delete(p);
+      forward({ contentBase64: Buffer.from(text, 'utf-8').toString('base64') });
+      this.notePending(peer, `created "${basenameOf(p)}"`);
+      return;
     }
 
-    if (msg.op === 'createNote') {
-      const content = msg.contentBase64 ? Buffer.from(msg.contentBase64, 'base64').toString('utf-8') : undefined;
-      await this.vaultService.writeFile(msg.path, content ?? '');
-    } else if (msg.op === 'createFolder') {
-      await this.vaultService.ensureFolderDirect(msg.path);
-    } else if (msg.op === 'createCanvas' || msg.op === 'createKanban') {
-      const content = msg.contentBase64 ? Buffer.from(msg.contentBase64, 'base64').toString('utf-8') : '{}';
-      await this.vaultService.writeFile(msg.path, content);
-    } else if (msg.op === 'writeFile' && msg.contentBase64) {
-      await this.vaultService.writeBinaryFile(msg.path, Buffer.from(msg.contentBase64, 'base64'));
-    } else if (msg.op === 'renameEntry' && msg.newPath) {
-      await this.vaultService.renameEntry(msg.path, msg.newPath, msg.updateLinks ?? true);
-      this.migrateNoteDocPath(msg.path, msg.newPath);
-    } else if (msg.op === 'moveEntry' && msg.targetFolder !== undefined) {
-      await this.vaultService.moveEntry(msg.path, msg.targetFolder, msg.updateLinks ?? true);
-    } else if (msg.op === 'deleteEntry') {
-      await this.vaultService.deleteEntry(msg.path);
-      this.yDocs.delete(normalizeVaultPath(msg.path));
-      this.locksByNote.delete(normalizeVaultPath(msg.path));
+    if (msg.op === 'createFolder') {
+      if (kind === 'folder') return;
+      if (kind) throw new Error(`"${p}" already exists.`);
+      refuseHeldDelete(p);
+      this.checkCaseCollision(p);
+      this.sessionToReal.set(p, null);
+      this.pendingStore.add({
+        id: this.pendingStore.newId(),
+        kind: 'create',
+        entryKind: 'folder',
+        path: p,
+        ...author,
+      });
+      forward({});
+      this.notePending(peer, `created folder "${basenameOf(p)}"`);
+      return;
     }
 
-    this.vaultService.emitSnapshotRefresh([
-      { eventType: msg.op === 'deleteEntry' ? 'unlink' : 'change', path: msg.path, external: false },
-    ]);
-    this.broadcast({ ...msg, authorName: peer.profile.displayName }, peer.id);
-    this.emitState();
-  }
+    if (msg.op === 'writeFile') {
+      const data = decode();
+      if (!data) throw new Error('Nothing to write.');
+      if (kind === 'folder') throw new Error(`"${p}" is a folder.`);
+      const created = this.pendingStore.findCreate(p);
+      const real = this.toReal(p);
 
-  private migrateNoteDocPath(oldPath: string, newPath: string): void {
-    const oldNorm = normalizeVaultPath(oldPath);
-    const newNorm = normalizeVaultPath(newPath);
-    const doc = this.yDocs.get(oldNorm);
-    if (doc) {
-      this.yDocs.delete(oldNorm);
-      this.yDocs.set(newNorm, doc);
+      // 1. Text edit to a file that already exists (or a held note): live.
+      if (kind === 'file' && isEditableTextPath(p) && (!created || created.entryKind !== 'file')) {
+        if (data.length > SYNC_MAX_MESSAGE_BYTES) throw new Error('That file is too large.');
+        const text = data.toString('utf-8');
+        if (isLiveTextPath(p)) {
+          await this.replaceDocText(p, text, peer.profile);
+        } else if (real === null) {
+          this.pendingStore.setText(p, text);
+          forward({});
+        } else {
+          await this.vaultService.writeFile(real, text);
+          this.vaultService.emitSnapshotRefresh([
+            { eventType: 'change', path: real, external: false },
+          ]);
+          forward({});
+        }
+        return;
+      }
+
+      // 2. Everything else (images and other files): held.
+      if (data.length > this.maxFileBytes()) {
+        throw new Error(
+          `That file is larger than the ${this.prefs().maxAttachmentSizeMb || 25} MB sync limit.`
+        );
+      }
+      if (created && created.entryKind === 'file') {
+        await this.pendingStore.writeBlob(created.id, data);
+        this.pendingStore.update(created.id, { bytes: data.length });
+      } else if (!kind) {
+        refuseHeldDelete(p);
+        this.checkCaseCollision(p);
+        const id = this.pendingStore.newId();
+        await this.pendingStore.writeBlob(id, data);
+        this.sessionToReal.set(p, null);
+        this.pendingStore.add({
+          id,
+          kind: 'create',
+          entryKind: 'file',
+          path: p,
+          bytes: data.length,
+          ...author,
+        });
+      } else {
+        const existing = this.pendingStore.findWrite(p);
+        const id = existing?.id ?? this.pendingStore.newId();
+        await this.pendingStore.writeBlob(id, data);
+        if (existing) this.pendingStore.update(id, { bytes: data.length, ...author });
+        else this.pendingStore.add({ id, kind: 'write', path: p, bytes: data.length, ...author });
+      }
+      forward({});
+      this.notePending(peer, `added "${basenameOf(p)}"`);
+      return;
     }
-    const locks = this.locksByNote.get(oldNorm);
-    if (locks) {
-      this.locksByNote.delete(oldNorm);
-      this.locksByNote.set(
-        newNorm,
-        locks.map((l) => ({ ...l, notePath: newNorm }))
+
+    if (msg.op === 'renameEntry' || msg.op === 'moveEntry') {
+      if (!kind) throw new Error(`"${p}" does not exist.`);
+      const dest =
+        msg.op === 'renameEntry'
+          ? this.gate(msg.newPath)
+          : joinPath(this.gateFolder(msg.targetFolder ?? ''), basenameOf(p));
+      if (dest === p) return;
+      if (isSameOrInside(dest, p)) throw new Error('Cannot move a folder into itself.');
+      if (await this.sessionEntryKind(dest)) throw new Error(`"${dest}" already exists.`);
+      refuseHeldDelete(dest);
+      this.checkCaseCollision(dest);
+      const real = this.toReal(p);
+
+      await this.migratePrefix(p, dest);
+      this.pendingStore.movePrefix(p, dest);
+      if (real !== null) {
+        const opKind = msg.op === 'renameEntry' ? 'rename' : 'move';
+        const existing = this.pendingStore
+          .list()
+          .find((i) => (i.kind === 'rename' || i.kind === 'move') && i.newPath === dest);
+        if (existing) {
+          if (existing.path === dest) {
+            // Renamed back to where it started: nothing left to approve.
+            await this.pendingStore.remove(existing.id);
+            this.sessionToReal.delete(dest);
+          } else {
+            this.pendingStore.update(existing.id, { kind: opKind, ...author });
+          }
+        } else {
+          this.sessionToReal.set(dest, real);
+          this.pendingStore.add({
+            id: this.pendingStore.newId(),
+            kind: opKind,
+            path: real,
+            newPath: dest,
+            updateLinks: msg.updateLinks ?? true,
+            ...author,
+          });
+        }
+      }
+      forward(
+        msg.op === 'renameEntry'
+          ? { newPath: dest }
+          : { targetFolder: dest.includes('/') ? dest.slice(0, dest.lastIndexOf('/')) : '' }
       );
+      if (real !== null)
+        this.notePending(
+          peer,
+          `${msg.op === 'renameEntry' ? 'renamed' : 'moved'} "${basenameOf(real)}"`
+        );
+      else this.emitState();
+      return;
+    }
+
+    if (msg.op === 'deleteEntry') {
+      if (!kind) return;
+      for (const [notePath, locks] of this.locksByNote.entries()) {
+        if (
+          isSameOrInside(notePath, p) &&
+          locks.some((l) => l.ownerProfileId !== peer.profile.id)
+        ) {
+          throw new Error(
+            'Cannot delete a note containing active locks owned by another collaborator.'
+          );
+        }
+      }
+      const real = this.toReal(p);
+      const realRootOfDeleted = real;
+      for (const item of this.pendingStore.list()) {
+        if ((item.kind === 'create' || item.kind === 'write') && isSameOrInside(item.path, p)) {
+          await this.pendingStore.remove(item.id);
+        } else if (
+          (item.kind === 'rename' || item.kind === 'move') &&
+          item.newPath &&
+          isSameOrInside(item.newPath, p)
+        ) {
+          await this.pendingStore.remove(item.id);
+          // Something moved in from elsewhere goes with the folder: delete its real original too.
+          if (!realRootOfDeleted || !isSameOrInside(item.path, realRootOfDeleted)) {
+            const id = this.pendingStore.newId();
+            this.pendingStore.add({ id, kind: 'delete', path: item.path, ...author });
+            this.heldDeletes.set(id, item.newPath);
+          }
+        }
+      }
+      this.dropPrefix(p);
+      if (real !== null) {
+        const id = this.pendingStore.newId();
+        this.pendingStore.add({ id, kind: 'delete', path: real, ...author });
+        this.heldDeletes.set(id, p);
+      }
+      forward({});
+      if (real !== null) this.notePending(peer, `deleted "${basenameOf(p)}"`);
+      else this.emitState();
     }
   }
 
-  // ---- Master Zero-Latency Local API ----
+  // ---------------------------------------------------------------------------------------------
+  // Host (Vault Master) API. The host's window works with real vault paths.
+  // ---------------------------------------------------------------------------------------------
 
   async getMasterNoteYState(
     notePath: string
   ): Promise<{ stateUpdateBase64: string; text: string; rev: number; locks: TextSelectionLock[] }> {
-    const norm = normalizeVaultPath(notePath);
+    const real = normalizeVaultPath(notePath);
+    const norm = this.toSession(real);
     const doc = await this.ensureYDoc(norm);
     const text = doc.getText('content').toString();
     const rev = this.noteRevs.get(norm) ?? 0;
@@ -1069,7 +1783,7 @@ export class SyncHostService {
       role: 'master',
       actorId: this.masterProfile?.id,
       actorName: this.masterProfile?.displayName,
-      notePath: norm,
+      notePath: real,
       rev,
       afterLen: text.length,
     });
@@ -1077,15 +1791,15 @@ export class SyncHostService {
       stateUpdateBase64: Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64'),
       text,
       rev,
-      locks: this.resolveLocksForNote(norm, doc),
+      locks: this.resolveLocksForNote(norm, doc).map((l) => ({ ...l, notePath: real })),
     };
   }
 
   async applyMasterYUpdate(notePath: string, updateBase64: string): Promise<void> {
     if (!this.isHosting() || !this.masterProfile) return;
-    const norm = normalizeVaultPath(notePath);
-    const syncPrefs = this.vaultService.getConfig()?.syncPrefs ?? DEFAULT_SYNC_PREFERENCES;
-    if (isPathExcluded(norm, syncPrefs.excludePatterns)) return;
+    const real = normalizeVaultPath(notePath);
+    const norm = this.toSession(real);
+    const shared = shareableSyncPath(real, this.prefs().excludePatterns) !== null;
 
     const doc = await this.ensureYDoc(norm);
     const beforeLen = doc.getText('content').length;
@@ -1103,7 +1817,7 @@ export class SyncHostService {
       role: 'master',
       actorId: this.masterProfile.id,
       actorName: this.masterProfile.displayName,
-      notePath: norm,
+      notePath: real,
       rev,
       beforeLen,
       afterLen,
@@ -1111,17 +1825,18 @@ export class SyncHostService {
       summary: `${afterLen >= beforeLen ? '+' : ''}${afterLen - beforeLen} chars -> broadcast to ${this.peers.size} peer(s)`,
     });
     this.callbacks.onNoteTextUpdated?.({
-      notePath: norm,
+      notePath: real,
       text: afterText,
       rev,
       authorName: this.masterProfile.displayName,
     });
 
+    // Excluded or hidden notes stay private to the host, and so do notes a collaborator deleted.
+    if (!shared || this.isHeldDeleted(norm)) return;
     this.broadcast({
       type: 'y-update',
       notePath: norm,
       updateBase64,
-      fullText: afterText,
       rev,
       authorProfileId: this.masterProfile.id,
       authorName: this.masterProfile.displayName,
@@ -1134,66 +1849,102 @@ export class SyncHostService {
 
   sendMasterAwareness(notePath: string, awarenessBase64: string): void {
     if (!this.isHosting()) return;
-    this.broadcast({ type: 'y-awareness', notePath: normalizeVaultPath(notePath), awarenessBase64 });
+    const real = normalizeVaultPath(notePath);
+    if (!shareableSyncPath(real, this.prefs().excludePatterns)) return;
+    this.broadcast({ type: 'y-awareness', notePath: this.toSession(real), awarenessBase64 });
   }
 
+  /** The host changed its real vault: mirror it into the session for collaborators. */
   async notifyMasterFileOp(
-    op: Extract<SyncWireMessage, { type: 'file-op' }>['op'],
+    op: FileOpMessage['op'],
     relPath: string,
     extra?: { newPath?: string; targetFolder?: string; updateLinks?: boolean }
   ): Promise<void> {
     if (!this.isHosting()) return;
-    const norm = normalizeVaultPath(relPath);
-    const syncPrefs = this.vaultService.getConfig()?.syncPrefs ?? DEFAULT_SYNC_PREFERENCES;
-    if (isPathExcluded(norm, syncPrefs.excludePatterns)) return;
+    const real = normalizeVaultPath(relPath);
+    const prefs = this.prefs();
+    const sharedFrom = shareableSyncPath(real, prefs.excludePatterns);
+    const realTo = extra?.newPath ? normalizeVaultPath(extra.newPath) : null;
+    const sharedTo = realTo ? shareableSyncPath(realTo, prefs.excludePatterns) : null;
+    const norm = this.toSession(real);
 
-    let contentBase64: string | undefined;
-    if (op === 'createNote' || op === 'createCanvas' || op === 'createKanban' || op === 'writeFile') {
-      try {
-        const buf = await this.vaultService.readBinaryFile(norm);
-        contentBase64 = buf.toString('base64');
-      } catch {
-        // ignore
+    if (op === 'renameEntry' && realTo) {
+      const sessionTo = this.toSession(realTo);
+      if (sharedFrom && sharedTo) {
+        await this.migratePrefix(norm, sessionTo);
+        // Link rewrites from the rename changed other notes on disk.
+        await this.reconcileDocsWithDisk();
+        this.broadcast({
+          type: 'file-op',
+          op,
+          path: norm,
+          newPath: sessionTo,
+          updateLinks: extra?.updateLinks,
+          authorName: this.masterProfile?.displayName,
+        });
+      } else if (sharedFrom && !sharedTo) {
+        this.dropPrefix(norm);
+        this.broadcast({
+          type: 'file-op',
+          op: 'deleteEntry',
+          path: norm,
+          authorName: this.masterProfile?.displayName,
+        });
       }
-      if (op === 'writeFile' && (norm.endsWith('.md') || norm.endsWith('.canvas'))) {
-        // Keep Y.Doc aligned if modified externally
-        const doc = this.yDocs.get(norm);
-        if (doc && contentBase64) {
-          const text = Buffer.from(contentBase64, 'base64').toString('utf-8');
-          const ytext = doc.getText('content');
-          if (ytext.toString() !== text) {
-            const sv = Y.encodeStateVector(doc);
-            doc.transact(() => {
-              ytext.delete(0, ytext.length);
-              ytext.insert(0, text);
-            }, this.masterProfile?.id);
-            const delta = Buffer.from(Y.encodeStateAsUpdate(doc, sv)).toString('base64');
-            this.broadcast({
-              type: 'y-update',
-              notePath: norm,
-              updateBase64: delta,
-              authorProfileId: this.masterProfile?.id,
-              authorName: this.masterProfile?.displayName,
-              authorColor: this.masterProfile?.avatarColor,
-            });
-            this.callbacks.onDocUpdateForRenderer({ notePath: norm, updateBase64: delta });
-          }
-        }
-      }
+      // Moved into the shared area from a private one: collaborators get it on next manifest.
+      return;
+    }
+    if (op === 'moveEntry' && extra?.targetFolder !== undefined) {
+      const folder = normalizeVaultPath(extra.targetFolder).replace(/\/$/, '');
+      const realDest = joinPath(folder, basenameOf(real));
+      await this.notifyMasterFileOp('renameEntry', real, {
+        newPath: realDest,
+        updateLinks: extra.updateLinks,
+      });
+      return;
+    }
+    if (!sharedFrom) return;
+
+    if (op === 'deleteEntry') {
+      this.dropPrefix(norm);
+      this.broadcast({
+        type: 'file-op',
+        op,
+        path: norm,
+        authorName: this.masterProfile?.displayName,
+      });
+      return;
     }
 
-    if (op === 'renameEntry' && extra?.newPath) {
-      this.migrateNoteDocPath(norm, extra.newPath);
-    } else if (op === 'deleteEntry') {
-      this.yDocs.delete(norm);
-      this.locksByNote.delete(norm);
+    let contentBase64: string | undefined;
+    if (
+      op === 'createNote' ||
+      op === 'createCanvas' ||
+      op === 'createKanban' ||
+      op === 'writeFile'
+    ) {
+      try {
+        const buf = await this.vaultService.readBinaryFile(real);
+        contentBase64 = buf.toString('base64');
+      } catch {
+        // file vanished
+      }
+      if (op === 'writeFile' && isLiveTextPath(real) && contentBase64 && this.masterProfile) {
+        const doc = this.yDocs.get(norm);
+        if (doc) {
+          // Live notes travel as a Yjs delta, not as a whole file.
+          const text = Buffer.from(contentBase64, 'base64').toString('utf-8');
+          this.lastDiskContents.set(norm, text);
+          await this.replaceDocText(norm, text, this.masterProfile);
+          return;
+        }
+      }
     }
 
     this.broadcast({
       type: 'file-op',
       op,
       path: norm,
-      newPath: extra?.newPath,
       targetFolder: extra?.targetFolder,
       updateLinks: extra?.updateLinks,
       contentBase64,
@@ -1201,7 +1952,21 @@ export class SyncHostService {
     });
   }
 
+  /** Host-facing lock (real path) or a collaborator's (session path, `actor` set). */
   async lockSelection(
+    notePath: string,
+    from: number,
+    to: number,
+    actor?: UserProfile
+  ): Promise<TextSelectionLock> {
+    const sessionPath = actor
+      ? normalizeVaultPath(notePath)
+      : this.toSession(normalizeVaultPath(notePath));
+    const lock = await this.lockSelectionInSession(sessionPath, from, to, actor);
+    return actor ? lock : { ...lock, notePath: normalizeVaultPath(notePath) };
+  }
+
+  private async lockSelectionInSession(
     notePath: string,
     from: number,
     to: number,
@@ -1234,8 +1999,12 @@ export class SyncHostService {
       }
     }
 
-    const startRel = Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(ytext, clampedFrom));
-    const endRel = Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(ytext, clampedTo));
+    const startRel = Y.encodeRelativePosition(
+      Y.createRelativePositionFromTypeIndex(ytext, clampedFrom)
+    );
+    const endRel = Y.encodeRelativePosition(
+      Y.createRelativePositionFromTypeIndex(ytext, clampedTo)
+    );
     const lock: TextSelectionLock = {
       lockId: crypto.randomUUID(),
       notePath: norm,
@@ -1260,7 +2029,9 @@ export class SyncHostService {
   async unlockSelection(notePath: string, lockId: string, actor?: UserProfile): Promise<void> {
     const requester = actor ?? this.masterProfile;
     if (!requester) throw new Error('Profile required');
-    const norm = normalizeVaultPath(notePath);
+    const norm = actor
+      ? normalizeVaultPath(notePath)
+      : this.toSession(normalizeVaultPath(notePath));
     const existing = this.locksByNote.get(norm) ?? [];
     const target = existing.find((l) => l.lockId === lockId);
     if (!target) return;
@@ -1276,64 +2047,87 @@ export class SyncHostService {
     this.emitState();
   }
 
-  async getNoteHistory(notePath: string): Promise<NoteRevisionMeta[]> {
+  private async historyForReal(real: string, sessionPath: string): Promise<NoteRevisionMeta[]> {
     const root = this.vaultService.getVaultPath();
     if (!root) return [];
-    await this.flushRevisionForNote(normalizeVaultPath(notePath));
-    return listNoteRevisions(root, normalizeVaultPath(notePath));
+    await this.flushRevisionForNote(sessionPath);
+    return listNoteRevisions(root, real);
+  }
+
+  private async revisionDiffForReal(
+    real: string,
+    sessionPath: string,
+    revisionId: string
+  ): Promise<NoteRevisionDetail> {
+    const root = this.vaultService.getVaultPath();
+    if (!root) throw new Error('No vault open');
+    const doc = this.yDocs.get(sessionPath);
+    const current = doc
+      ? doc.getText('content').toString()
+      : await this.vaultService.readFile(real).catch(() => '');
+    return getNoteRevisionDetail(root, real, revisionId, current);
+  }
+
+  async getNoteHistory(notePath: string): Promise<NoteRevisionMeta[]> {
+    const real = normalizeVaultPath(notePath);
+    return this.historyForReal(real, this.toSession(real));
   }
 
   async getRevisionDiff(notePath: string, revisionId: string): Promise<NoteRevisionDetail> {
-    const root = this.vaultService.getVaultPath();
-    if (!root) throw new Error('No vault open');
-    const norm = normalizeVaultPath(notePath);
-    const current = await this.vaultService.readFile(norm).catch(() => '');
-    return getNoteRevisionDetail(root, norm, revisionId, current);
+    const real = normalizeVaultPath(notePath);
+    return this.revisionDiffForReal(real, this.toSession(real), revisionId);
   }
 
-  async restoreRevision(notePath: string, revisionId: string, actor?: UserProfile): Promise<string> {
+  async restoreRevision(
+    notePath: string,
+    revisionId: string,
+    actor?: UserProfile
+  ): Promise<string> {
+    const real = normalizeVaultPath(notePath);
+    return this.restoreForSession(this.toSession(real), real, revisionId, actor);
+  }
+
+  private async restoreForSession(
+    sessionPath: string,
+    real: string,
+    revisionId: string,
+    actor?: UserProfile
+  ): Promise<string> {
     const root = this.vaultService.getVaultPath();
     if (!root) throw new Error('No vault open');
-    const norm = normalizeVaultPath(notePath);
-    const targetContent = await getRevisionContent(root, norm, revisionId);
-    const doc = await this.ensureYDoc(norm);
+    const targetContent = await getRevisionContent(root, real, revisionId);
+    const doc = await this.ensureYDoc(sessionPath);
     const beforeContent = doc.getText('content').toString();
-    const sv = Y.encodeStateVector(doc);
-    doc.transact(() => {
-      const ytext = doc.getText('content');
-      ytext.delete(0, ytext.length);
-      ytext.insert(0, targetContent);
-    }, actor?.id ?? this.masterProfile?.id);
+    const who = actor ??
+      this.masterProfile ?? { id: 'master', displayName: 'Master', avatarColor: '#5E9EA0' };
 
-    const delta = Buffer.from(Y.encodeStateAsUpdate(doc, sv)).toString('base64');
-    await this.vaultService.writeFile(norm, targetContent);
-    this.lastDiskContents.set(norm, targetContent);
+    await this.replaceDocText(sessionPath, targetContent, who);
+    const pending = this.diskFlushTimers.get(sessionPath);
+    if (pending) {
+      clearTimeout(pending);
+      this.diskFlushTimers.delete(sessionPath);
+    }
+    await this.vaultService.writeFile(real, targetContent);
+    this.lastDiskContents.set(sessionPath, targetContent);
 
-    const who = actor ?? this.masterProfile ?? { id: 'master', displayName: 'Master', avatarColor: '#5E9EA0' };
     await recordNoteRevision({
       vaultRoot: root,
-      notePath: norm,
+      notePath: real,
       author: who,
       previousContent: beforeContent,
       nextContent: targetContent,
       isRestore: true,
     });
-    this.historyBaselineContents.set(norm, targetContent);
-
-    this.callbacks.onDocUpdateForRenderer({ notePath: norm, updateBase64: delta });
-    this.broadcast({
-      type: 'y-update',
-      notePath: norm,
-      updateBase64: delta,
-      authorProfileId: who.id,
-      authorName: who.displayName,
-      authorColor: who.avatarColor,
-    });
-    this.vaultService.emitSnapshotRefresh([{ eventType: 'change', path: norm, external: false }]);
+    this.historyBaselineContents.set(sessionPath, targetContent);
+    this.vaultService.emitSnapshotRefresh([{ eventType: 'change', path: real, external: false }]);
     return targetContent;
   }
 
-  broadcastPreferencesUpdate(syncPrefs: SyncPreferences, graph?: GraphSettings, theme?: ThemeSettings): void {
+  broadcastPreferencesUpdate(
+    syncPrefs: SyncPreferences,
+    graph?: GraphSettings,
+    theme?: ThemeSettings
+  ): void {
     if (!this.isHosting()) return;
     this.broadcast({
       type: 'prefs-update',
@@ -1342,5 +2136,223 @@ export class SyncHostService {
       sharedTheme: syncPrefs.syncPreferences ? theme : undefined,
     });
     this.emitState();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Review of held changes (works during a session and after it, e.g. after a crash)
+  // ---------------------------------------------------------------------------------------------
+
+  /** Load held changes for the open vault so the host can review them. */
+  async loadPendingForCurrentVault(): Promise<SyncPendingChange[]> {
+    const vaultId = this.vaultService.getConfig()?.ownership?.vaultId;
+    if (!vaultId) return [];
+    await this.pendingStore.load(vaultId);
+    return this.pendingStore.list();
+  }
+
+  private assertCanReview(): void {
+    const config = this.vaultService.getConfig();
+    if (!config?.ownership || !verifyVaultOwnership(config.ownership)) {
+      throw new Error('Only the Vault Master can review collaborator changes.');
+    }
+    if (this.pendingStore.getVaultId() !== config.ownership.vaultId) {
+      throw new Error('Held changes belong to a different vault.');
+    }
+  }
+
+  async previewPendingChange(
+    id: string
+  ): Promise<{ text?: string; dataBase64?: string; bytes?: number }> {
+    this.assertCanReview();
+    const item = this.pendingStore.get(id);
+    if (!item) throw new Error('That change is no longer pending.');
+    if (item.kind === 'create' && item.entryKind !== 'file' && item.entryKind !== 'folder') {
+      const text = this.liveTextOf(item.path);
+      return { text: text.slice(0, 20000), bytes: Buffer.byteLength(text) };
+    }
+    if (item.kind === 'write' || (item.kind === 'create' && item.entryKind === 'file')) {
+      const buf = await this.pendingStore.readBlob(item.id);
+      // Previews are for images; anything big just reports its size.
+      return {
+        dataBase64: buf.length <= 8 * 1024 * 1024 ? buf.toString('base64') : undefined,
+        bytes: buf.length,
+      };
+    }
+    return {};
+  }
+
+  async approvePendingChange(id: string): Promise<SyncPendingChange[]> {
+    this.assertCanReview();
+    const item = this.pendingStore.get(id);
+    if (!item) return this.pendingStore.list();
+    const live = this.isHosting();
+    if (
+      live &&
+      item.kind === 'create' &&
+      item.entryKind !== 'file' &&
+      item.entryKind !== 'folder'
+    ) {
+      await this.flushTimersInside(item.path);
+      this.pendingStore.setText(item.path, this.liveTextOf(item.path));
+    }
+    await this.pendingStore.apply(id, this.vaultService);
+    if (live) await this.afterApprove(item);
+    this.vaultService.emitSnapshotRefresh([
+      {
+        eventType: item.kind === 'delete' ? 'unlink' : 'change',
+        path: item.newPath ?? item.path,
+        external: false,
+      },
+    ]);
+    this.callbacks.syncLog?.log('CHANGE_APPROVED', {
+      role: 'master',
+      actorName: this.masterProfile?.displayName,
+      detail: `${item.kind} ${item.path}${item.newPath ? ` -> ${item.newPath}` : ''} by ${item.authorName}`,
+    });
+    this.emitState();
+    return this.pendingStore.list();
+  }
+
+  private async afterApprove(item: SyncPendingChange): Promise<void> {
+    if (item.kind === 'create') {
+      this.sessionToReal.delete(item.path);
+      const doc = this.yDocs.get(item.path);
+      if (doc) {
+        const text = doc.getText('content').toString();
+        this.lastDiskContents.set(item.path, text);
+        this.historyBaselineContents.set(item.path, text);
+      }
+    } else if ((item.kind === 'rename' || item.kind === 'move') && item.newPath) {
+      this.sessionToReal.delete(item.newPath);
+      for (const [s, r] of Array.from(this.sessionToReal.entries())) {
+        if (r !== null && isSameOrInside(r, item.path)) {
+          this.sessionToReal.set(s, replacePathPrefix(r, item.path, item.newPath));
+        }
+      }
+      await this.reconcileDocsWithDisk();
+    } else if (item.kind === 'delete') {
+      const sessionPath = this.heldDeletes.get(item.id);
+      this.heldDeletes.delete(item.id);
+      if (sessionPath) this.dropPrefix(sessionPath);
+    }
+  }
+
+  async rejectPendingChange(id: string): Promise<SyncPendingChange[]> {
+    this.assertCanReview();
+    const item = this.pendingStore.get(id);
+    if (!item) return this.pendingStore.list();
+    // Anything built on top of this change goes with it, newest first.
+    const dependents = this.pendingStore.dependentsOf(id).reverse();
+    for (const dep of [...dependents, item]) {
+      if (this.isHosting()) await this.revertInSession(dep);
+      else await this.pendingStore.remove(dep.id);
+      this.callbacks.syncLog?.log('CHANGE_REJECTED', {
+        role: 'master',
+        actorName: this.masterProfile?.displayName,
+        detail: `${dep.kind} ${dep.path}${dep.newPath ? ` -> ${dep.newPath}` : ''} by ${dep.authorName}`,
+      });
+    }
+    this.emitState();
+    return this.pendingStore.list();
+  }
+
+  async resolveAllPending(
+    decision: 'approve' | 'reject'
+  ): Promise<{ remaining: SyncPendingChange[]; errors: string[] }> {
+    this.assertCanReview();
+    const errors: string[] = [];
+    if (decision === 'reject') {
+      for (const item of this.pendingStore.list().reverse()) {
+        if (this.pendingStore.get(item.id)) await this.rejectPendingChange(item.id);
+      }
+    } else {
+      for (const item of this.pendingStore.list()) {
+        if (!this.pendingStore.get(item.id)) continue;
+        try {
+          await this.approvePendingChange(item.id);
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : String(err));
+        }
+      }
+    }
+    return { remaining: this.pendingStore.list(), errors };
+  }
+
+  /** Undo a held change in the session and tell every collaborator to undo it too. */
+  private async revertInSession(item: SyncPendingChange): Promise<void> {
+    const by = this.masterProfile?.displayName;
+    if (item.kind === 'create') {
+      this.dropPrefix(item.path);
+      await this.pendingStore.remove(item.id);
+      this.broadcast({ type: 'file-op', op: 'deleteEntry', path: item.path, authorName: by });
+      return;
+    }
+    if (item.kind === 'write') {
+      await this.pendingStore.remove(item.id);
+      const real = this.toReal(item.path);
+      const buf = real ? await this.vaultService.readBinaryFile(real).catch(() => null) : null;
+      if (buf) {
+        this.broadcast({
+          type: 'file-op',
+          op: 'writeFile',
+          path: item.path,
+          contentBase64: buf.toString('base64'),
+          authorName: by,
+        });
+      } else {
+        this.broadcast({ type: 'file-op', op: 'deleteEntry', path: item.path, authorName: by });
+      }
+      return;
+    }
+    if ((item.kind === 'rename' || item.kind === 'move') && item.newPath) {
+      const from = item.newPath;
+      this.sessionToReal.delete(from);
+      const back = this.toSession(item.path);
+      await this.pendingStore.remove(item.id);
+      await this.migratePrefix(from, back);
+      this.pendingStore.movePrefix(from, back);
+      this.broadcast({
+        type: 'file-op',
+        op: 'renameEntry',
+        path: from,
+        newPath: back,
+        updateLinks: item.updateLinks ?? true,
+        authorName: by,
+      });
+      return;
+    }
+    if (item.kind === 'delete') {
+      this.heldDeletes.delete(item.id);
+      await this.pendingStore.remove(item.id);
+      await this.restoreForCollaborators(item.path);
+    }
+  }
+
+  /** Send a real file or folder back to collaborators (used when a delete is rejected). */
+  private async restoreForCollaborators(realRoot: string): Promise<void> {
+    const prefs = this.prefs();
+    const by = this.masterProfile?.displayName;
+    const entries = this.vaultService
+      .getSnapshot()
+      .entries.filter((e) => isSameOrInside(normalizeVaultPath(e.path), realRoot))
+      .sort((a, b) => a.path.length - b.path.length);
+    for (const entry of entries) {
+      const real = normalizeVaultPath(entry.path);
+      if (!shareableSyncPath(real, prefs.excludePatterns)) continue;
+      const sessionPath = this.toSession(real);
+      if (entry.kind === 'folder') {
+        this.broadcast({ type: 'file-op', op: 'createFolder', path: sessionPath, authorName: by });
+        continue;
+      }
+      const buf = await this.readSessionFile(sessionPath);
+      if (!buf) continue;
+      this.broadcast({
+        type: 'file-op',
+        op: 'writeFile',
+        path: sessionPath,
+        contentBase64: buf.toString('base64'),
+        authorName: by,
+      });
+    }
   }
 }

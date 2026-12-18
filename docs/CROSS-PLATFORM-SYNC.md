@@ -33,6 +33,16 @@ Every collaborator must configure a local profile so Osmium can identify who mad
 
 ---
 
+## How collaborator changes reach the Master's vault (0.11.1+)
+
+Collaborators never change the Vault Master's files directly. Everyone, the Master included, works on a **session vault**: the shared notes plus any changes made during the session.
+
+- **Live:** typing in a note that already exists in the Master's vault is saved there right away, and the Master sees it as it happens (the Master's own edits still have zero latency).
+- **Held for approval:** new notes, folders, canvases and boards, images and other files, renames, moves and deletes. Other collaborators see them immediately, but the Master's vault doesn't change until the Master approves them in **SSS → Changes to review** (the title bar shows "N to review").
+- **Approve** saves the change to the Master's vault (deletes go to the system trash). **Reject** discards it and undoes it for everyone in the session; anything that depends on it (for example a note created inside a rejected new folder) is rejected with it.
+- Held changes survive stopping the session, closing Osmium or a crash. They are stored in Osmium's own app data, not in the vault, and can be reviewed later.
+- Hidden folders (`.osmium`, `.git`, …) and notes excluded under **Fine-grained control** are never visible or writable for collaborators.
+
 ## Step 2: Host Starts Sync Session (SSS)
 
 1. Open your original vault on the Master machine (Windows, Linux, or macOS).

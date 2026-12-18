@@ -1320,7 +1320,7 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
         '"font" property with osmium_set_properties. Call with listFonts=true to see the bundled fonts.',
       inputSchema: {
         style: z.enum(['flat', 'glass', 'eink']).optional(),
-        glassColors: z.tuple([hex, hex, hex]).optional(),
+        glassColors: z.array(hex).length(3).describe('Exactly three gradient colours, e.g. ["#1d2b3a", "#3a1d2b", "#2b3a1d"]').optional(),
         glassBlur: z.number().min(0).max(60).optional(),
         glassOpacity: z.number().min(0.2).max(0.95).optional(),
         glassAnimate: z.boolean().optional(),
