@@ -781,3 +781,21 @@ describe('SSS latency and copy integrity', () => {
     );
   });
 });
+
+describe('SSS case-insensitive names', () => {
+  it('reports a case clash (not "already exists") for creates, writes and renames', async () => {
+    const h = await startHost();
+    const s = await hostSession(h);
+    const g = await rawGuest(s.url, s.token, s.key);
+    for (const m of [
+      { type: 'file-op', op: 'createNote', path: 'story/intro.md' },
+      { type: 'file-op', op: 'writeFile', path: 'STORY/Intro.md', contentBase64: 'eA==' },
+      { type: 'file-op', op: 'renameEntry', path: 'Story/Other.md', newPath: 'Story/INTRO.md' },
+    ]) {
+      const r = await g.rpc(m);
+      expect(r.ok).toBe(false);
+      expect(r.error).toMatch(/conflicts case-insensitively/i);
+    }
+    expect(h.host.getState(h.master.profile).pendingChanges).toHaveLength(0);
+  });
+});

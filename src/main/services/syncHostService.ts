@@ -1547,6 +1547,17 @@ export class SyncHostService {
    */
   private async applyPeerFileOp(peer: ConnectedPeer, msg: FileOpMessage): Promise<void> {
     const p = this.gate(msg.path);
+    // Case clashes first: on case-insensitive disks (Windows, macOS) they'd otherwise look like
+    // "already exists", which hides the real problem from the collaborator.
+    if (
+      msg.op === 'createNote' ||
+      msg.op === 'createCanvas' ||
+      msg.op === 'createKanban' ||
+      msg.op === 'createFolder' ||
+      msg.op === 'writeFile'
+    ) {
+      this.checkCaseCollision(p);
+    }
     const kind = await this.sessionEntryKind(p);
     const author = {
       authorName: peer.profile.displayName,
@@ -1678,9 +1689,9 @@ export class SyncHostService {
           : joinPath(this.gateFolder(msg.targetFolder ?? ''), basenameOf(p));
       if (dest === p) return;
       if (isSameOrInside(dest, p)) throw new Error('Cannot move a folder into itself.');
+      this.checkCaseCollision(dest);
       if (await this.sessionEntryKind(dest)) throw new Error(`"${dest}" already exists.`);
       refuseHeldDelete(dest);
-      this.checkCaseCollision(dest);
       const real = this.toReal(p);
 
       await this.migratePrefix(p, dest);
