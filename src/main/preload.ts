@@ -95,6 +95,7 @@ const api: OsmiumAPI = {
     ipcRenderer.invoke('osmium:forkVaultAsNewOwner', targetFolderPath),
   startSyncSession: (options) => ipcRenderer.invoke('osmium:startSyncSession', options),
   stopSyncSession: () => ipcRenderer.invoke('osmium:stopSyncSession'),
+  setChronologyCalendar: (calendar) => ipcRenderer.invoke('osmium:setChronologyCalendar', calendar),
   approveSyncJoin: (requestId, access) => ipcRenderer.invoke('osmium:approveSyncJoin', requestId, access),
   denySyncJoin: (requestId) => ipcRenderer.invoke('osmium:denySyncJoin', requestId),
   kickSyncPeer: (peerId, block) => ipcRenderer.invoke('osmium:kickSyncPeer', peerId, block),

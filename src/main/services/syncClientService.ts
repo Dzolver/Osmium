@@ -23,9 +23,11 @@ import type {
   TextSelectionLock,
   ThemeSettings,
   UserProfile,
+  VaultChronologySettings,
   VaultConfig,
   VaultOwnership,
 } from '../../shared/types';
+import { normalizeCalendar } from '../../shared/chronology/chronology';
 import {
   clientProof,
   connectionKey,
@@ -95,6 +97,8 @@ interface ClientCallbacks {
   onSharedPrefsReceived?: (payload: { graph?: GraphSettings; theme?: ThemeSettings }) => void;
   onVaultOpenedFromSync?: (vaultPath: string) => Promise<void>;
   onToast?: (message: string) => void;
+  /** The session changed this vault's config (e.g. the calendar). */
+  onVaultConfigChanged?: () => void;
   getRunningVersion: () => string;
   /** The local profile's Ed25519 private key, used to prove who we are when joining. */
   getProfilePrivateKey?: () => Promise<string | undefined> | string | undefined;
@@ -126,6 +130,7 @@ export class SyncClientService {
   /** What the Master lets us do. */
   private access: SyncAccess = 'edit';
   private joinStatus: 'waiting-approval' | null = null;
+  private chronology: VaultChronologySettings | null = null;
   /** Docs that hold the host's full state (received a y-state). Deltas only apply to these. */
   private loadedDocs = new Set<string>();
   private refreshTimers = new Map<string, NodeJS.Timeout>();
@@ -483,6 +488,7 @@ export class SyncClientService {
     }
     this.remoteManifest = safeManifest;
     this.access = w.access === 'view' ? 'view' : 'edit';
+    this.chronology = w.chronology ? { calendar: normalizeCalendar(w.chronology.calendar) } : null;
     this.locksByNote.clear();
     for (const [k, v] of Object.entries(w.locksByNote)) {
       this.locksByNote.set(k, v);
@@ -686,6 +692,7 @@ export class SyncClientService {
         ...currentCfg,
         ownership: this.ownership,
         syncPrefs: this.syncPrefs,
+        ...(this.chronology ? { chronology: this.chronology } : {}),
         syncedOrigin: {
           vaultId: this.vaultId,
           ownerProfileId: this.ownership.ownerProfileId,
@@ -800,6 +807,17 @@ export class SyncClientService {
     if (msg.type === 'locks-update') {
       this.locksByNote.set(msg.notePath, msg.locks);
       this.emitState();
+      return;
+    }
+
+    if (msg.type === 'chronology-update') {
+      this.chronology = { calendar: normalizeCalendar(msg.chronology?.calendar) };
+      const cfg = this.vaultService.getVaultPath() ? this.vaultService.getConfig() : null;
+      if (cfg) {
+        await this.vaultService.saveVaultConfig({ ...cfg, chronology: this.chronology });
+        this.callbacks.onVaultConfigChanged?.();
+      }
+      this.callbacks.onToast?.('The Vault Master updated the calendar');
       return;
     }
 
@@ -1254,6 +1272,16 @@ export class SyncClientService {
       revisionId,
     }));
     return res.restoredContent;
+  }
+
+  /** Ask the Vault Master to change the calendar (held for their approval). */
+  async requestCalendarChange(calendar: { monthsPerYear: number; daysPerMonth: number }, conflicts: number): Promise<void> {
+    await this.rpcCall<null>((requestId) => ({
+      type: 'chronology-request',
+      requestId,
+      calendar: normalizeCalendar(calendar),
+      conflicts,
+    }));
   }
 
   async sendFileOp(

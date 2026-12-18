@@ -473,7 +473,7 @@ export interface SyncSessionState {
  */
 export interface SyncPendingChange {
   id: string;
-  kind: 'create' | 'write' | 'rename' | 'move' | 'delete';
+  kind: 'create' | 'write' | 'rename' | 'move' | 'delete' | 'calendar';
   /** For create: what was created. */
   entryKind?: 'note' | 'canvas' | 'kanban' | 'folder' | 'file';
   /** Session path (create/write/delete) or the original real path (rename/move). */
@@ -486,12 +486,19 @@ export interface SyncPendingChange {
   at: number;
   /** Size in bytes for writes and created files, when known. */
   bytes?: number;
+  /** For calendar: the proposed calendar and how many dates would no longer fit. */
+  calendar?: { monthsPerYear: number; daysPerMonth: number };
+  conflicts?: number;
 }
 
 export interface VaultColumnSession {
   id: string;
   tabs: string[];
   activeTabId: string | null;
+}
+
+export interface VaultChronologySettings {
+  calendar: { monthsPerYear: number; daysPerMonth: number };
 }
 
 export interface VaultConfig {
@@ -508,6 +515,8 @@ export interface VaultConfig {
   syncedOrigin?: SyncedOriginMetadata;
   /** Folder (vault-relative) where images added to notes are saved. Default "Attachments". */
   attachmentsFolder?: string;
+  /** Chronology (0.12): the world's calendar. Eras, events and milestones live in notes. */
+  chronology?: VaultChronologySettings;
   /** Gallery grid: order, tile sizes, scroll direction and tile size (see shared/galleryGrid.ts). */
   galleryGrid?: {
     order: string[];

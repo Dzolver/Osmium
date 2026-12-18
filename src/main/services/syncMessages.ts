@@ -2,6 +2,7 @@ import type {
   FileKind,
   GraphSettings,
   SyncAccess,
+  VaultChronologySettings,
   NoteRevisionDetail,
   NoteRevisionMeta,
   SyncPreferences,
@@ -77,6 +78,8 @@ export type SyncWireMessage =
       manifest: SyncManifestFile[];
       /** What this collaborator may do (0.12+). */
       access?: SyncAccess;
+      /** The world's calendar (vault config is never sent as a file). */
+      chronology?: VaultChronologySettings;
     }
   /** The host asks the Vault Master before letting this collaborator in. */
   | { type: 'join-pending'; message: string }
@@ -85,6 +88,10 @@ export type SyncWireMessage =
   | { type: 'kicked'; message: string }
   /** The Vault Master changed what this collaborator may do. */
   | { type: 'access-update'; access: SyncAccess }
+  /** Host -> collaborators: the calendar changed. */
+  | { type: 'chronology-update'; chronology: VaultChronologySettings }
+  /** Collaborator -> host: please change the calendar (held for the Master's approval). */
+  | { type: 'chronology-request'; requestId: string; calendar: { monthsPerYear: number; daysPerMonth: number }; conflicts: number }
   | { type: 'manifest-req'; requestId: string }
   | { type: 'asset-req'; requestId: string; paths: string[] }
   | {

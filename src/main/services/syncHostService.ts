@@ -61,6 +61,7 @@ import type {
   SyncWireMessage,
 } from './syncMessages';
 import { SyncPendingStore } from './syncPendingStore';
+import { normalizeCalendar } from '../../shared/chronology/chronology';
 import type { VaultService } from './vaultService';
 import type { SyncLogService } from './syncLogService';
 
@@ -88,7 +89,14 @@ interface PendingJoin {
 }
 
 /** Messages a view-only collaborator may not send. */
-const WRITE_MESSAGES = new Set(['y-update', 'file-op', 'lock-req', 'lock-release', 'history-restore']);
+const WRITE_MESSAGES = new Set([
+  'y-update',
+  'file-op',
+  'lock-req',
+  'lock-release',
+  'history-restore',
+  'chronology-request',
+]);
 const RATE_PER_SECOND = 300;
 const RATE_BURST = 600;
 const JOIN_WAIT_MS = 3 * 60_000;
@@ -126,6 +134,8 @@ interface HostCallbacks {
   }) => void;
   onAwarenessForRenderer: (payload: { notePath: string; awarenessBase64: string }) => void;
   onToast?: (message: string) => void;
+  /** The vault config changed because of the session (e.g. an approved calendar change). */
+  onVaultConfigChanged?: () => void;
   getThemeSettings?: () => Promise<ThemeSettings | undefined>;
   syncLog?: SyncLogService;
 }
@@ -918,6 +928,7 @@ export class SyncHostService {
       locksByNote: this.buildLocksRecord(),
       manifest,
       access: peer.access,
+      chronology: config?.chronology,
     });
     this.broadcast({ type: 'peers-update', peers: this.getState(this.masterProfile).peers }, peer.id);
     this.callbacks.syncLog?.log('HELLO_AUTH', {
@@ -1881,6 +1892,27 @@ export class SyncHostService {
       return;
     }
 
+    if (msg.type === 'chronology-request') {
+      // Vault settings never travel as files; a calendar change waits for the Master.
+      const calendar = normalizeCalendar(msg.calendar);
+      for (const old of this.pendingStore.list().filter((i) => i.kind === 'calendar')) {
+        await this.pendingStore.remove(old.id);
+      }
+      this.pendingStore.add({
+        id: this.pendingStore.newId(),
+        kind: 'calendar',
+        path: '',
+        calendar,
+        conflicts: Math.max(0, Math.min(1_000_000, Number(msg.conflicts) || 0)),
+        authorName: peer.profile.displayName,
+        authorId: peer.profile.id,
+        at: Date.now(),
+      });
+      this.sendEncrypted(peer, { type: 'rpc-result', requestId: msg.requestId, ok: true, data: null });
+      this.notePending(peer, `proposed a ${calendar.monthsPerYear}-month calendar`);
+      return;
+    }
+
     if (msg.type === 'file-op') {
       try {
         await this.applyPeerFileOp(peer, msg);
@@ -2588,6 +2620,7 @@ export class SyncHostService {
     }
     await this.pendingStore.apply(id, this.vaultService);
     if (live) await this.afterApprove(item);
+    else if (item.kind === 'calendar') this.callbacks.onVaultConfigChanged?.();
     this.vaultService.emitSnapshotRefresh([
       {
         eventType: item.kind === 'delete' ? 'unlink' : 'change',
@@ -2625,7 +2658,17 @@ export class SyncHostService {
       const sessionPath = this.heldDeletes.get(item.id);
       this.heldDeletes.delete(item.id);
       if (sessionPath) this.dropPrefix(sessionPath);
+    } else if (item.kind === 'calendar') {
+      this.broadcastChronology();
+      this.callbacks.onVaultConfigChanged?.();
     }
+  }
+
+  /** Send the current calendar to everyone (after the Master changes or approves it). */
+  broadcastChronology(): void {
+    const chronology = this.vaultService.getConfig()?.chronology;
+    if (!this.isHosting() || !chronology) return;
+    this.broadcast({ type: 'chronology-update', chronology });
   }
 
   async rejectPendingChange(id: string): Promise<SyncPendingChange[]> {
@@ -2672,6 +2715,11 @@ export class SyncHostService {
   /** Undo a held change in the session and tell every collaborator to undo it too. */
   private async revertInSession(item: SyncPendingChange): Promise<void> {
     const by = this.masterProfile?.displayName;
+    if (item.kind === 'calendar') {
+      // Nothing changed for anyone yet; just drop the request.
+      await this.pendingStore.remove(item.id);
+      return;
+    }
     if (item.kind === 'create') {
       this.dropPrefix(item.path);
       await this.pendingStore.remove(item.id);

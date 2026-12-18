@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
+  CalendarClock,
   Check,
   Eye,
   FilePlus2,
@@ -45,6 +46,8 @@ function describe(change: SyncPendingChange): { icon: React.ReactNode; verb: str
       return { icon: <ArrowRight size={15} />, verb: 'Moved' };
     case 'delete':
       return { icon: <Trash2 size={15} />, verb: 'Deleted' };
+    case 'calendar':
+      return { icon: <CalendarClock size={15} />, verb: 'Calendar change' };
     default:
       return { icon: <PenLine size={15} />, verb: 'Changed' };
   }
@@ -203,7 +206,11 @@ export const PendingChangesPanel: React.FC<PendingChangesPanelProps> = ({
                     wordBreak: 'break-all',
                   }}
                 >
-                  {verb}: {change.path}
+                  {verb}: {change.kind === 'calendar' && change.calendar
+                    ? `${change.calendar.monthsPerYear} months × ${change.calendar.daysPerMonth} days${
+                        change.conflicts ? ` (${change.conflicts} dates won't fit)` : ''
+                      }`
+                    : change.path}
                   {change.newPath ? (
                     <>
                       {' '}

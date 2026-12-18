@@ -12,6 +12,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { SyncPendingChange } from '../../shared/types';
 import { isSameOrInside } from '../../shared/sync/syncPaths';
+import { normalizeCalendar } from '../../shared/chronology/chronology';
 import type { VaultService } from './vaultService';
 
 interface PendingFile {
@@ -250,6 +251,10 @@ export class SyncPendingStore {
       }
     } else if (item.kind === 'delete') {
       if (await exists(item.path)) await vault.deleteEntry(item.path);
+    } else if (item.kind === 'calendar' && item.calendar) {
+      const cfg = vault.getConfig();
+      if (!cfg) throw new Error('No vault is open.');
+      await vault.saveVaultConfig({ ...cfg, chronology: { ...cfg.chronology, calendar: normalizeCalendar(item.calendar) } });
     }
     await this.remove(id);
     return item;

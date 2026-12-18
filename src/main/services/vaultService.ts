@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { buildChronology, type ChronologyIndex, type ChronoSourceNote } from '../../shared/chronology/chronology';
 import path from 'node:path';
 import chokidar, { type FSWatcher } from 'chokidar';
 import {
@@ -175,6 +176,21 @@ export class VaultService {
     } catch {
       return defaults;
     }
+  }
+
+  /** Notes in the shape the chronology index reads (see shared/chronology). */
+  getChronologySources(): ChronoSourceNote[] {
+    return this.indexer.getAllNotes().map((n) => ({
+      path: n.path,
+      title: n.title,
+      tags: n.tags,
+      frontmatter: n.frontmatter,
+      body: n.contentWithoutFrontmatter,
+    }));
+  }
+
+  buildChronologyIndex(): ChronologyIndex {
+    return buildChronology(this.getChronologySources(), this.config?.chronology?.calendar);
   }
 
   async saveVaultConfig(config: VaultConfig): Promise<void> {

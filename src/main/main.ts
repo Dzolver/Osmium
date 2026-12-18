@@ -47,6 +47,7 @@ import { TerminalService, type TerminalInfo } from './services/terminalService';
 import { setupMcpIntegration } from './mcp/mcpIntegration';
 import { MCP_CLAUDE_AUTHOR } from '../shared/mcp';
 import { attachmentFileName, attachmentsFolder, isImagePath, MAX_IMAGE_BYTES, sniffImageType } from '../shared/images';
+import { calendarConflicts, normalizeCalendar } from '../shared/chronology/chronology';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -108,8 +109,17 @@ const terminalService = new TerminalService((channel, payload) => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 });
 
+/** Tell the window the vault config changed outside its own edits (session, Claude). */
+function pushVaultConfig(): void {
+  const cfg = vaultService.getVaultPath() ? vaultService.getConfig() : null;
+  if (cfg && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('osmium:vaultConfigChanged', cfg);
+  }
+}
+
 const syncHostService = new SyncHostService(vaultService, app.getPath('userData'), {
   syncLog: syncLogService,
+  onVaultConfigChanged: () => pushVaultConfig(),
   onStateChanged: (state) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('osmium:syncStateChanged', state);
@@ -143,6 +153,7 @@ const syncHostService = new SyncHostService(vaultService, app.getPath('userData'
 
 const syncClientService = new SyncClientService(vaultService, {
   syncLog: syncLogService,
+  onVaultConfigChanged: () => pushVaultConfig(),
   onStateChanged: (state) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('osmium:syncStateChanged', state);
@@ -1019,6 +1030,26 @@ function registerIpcHandlers(): void {
       inviteMinutes === undefined ? undefined : clampInviteMinutes(inviteMinutes)
     );
   });
+
+  // ---- Chronology (0.12) ----
+  secureHandle(
+    'osmium:setChronologyCalendar',
+    async (_e, calendarIn: unknown): Promise<{ status: 'saved' | 'requested'; conflicts: number }> => {
+      const cfg = vaultService.getConfig();
+      if (!cfg) throw new Error('No vault is open.');
+      const calendar = normalizeCalendar(calendarIn);
+      const conflicts = calendarConflicts(vaultService.getChronologySources(), calendar).length;
+      if (syncClientService.isConnected()) {
+        assertSessionWritable();
+        await syncClientService.requestCalendarChange(calendar, conflicts);
+        return { status: 'requested', conflicts };
+      }
+      await vaultService.saveVaultConfig({ ...cfg, chronology: { ...cfg.chronology, calendar } });
+      syncHostService.broadcastChronology();
+      pushVaultConfig();
+      return { status: 'saved', conflicts };
+    }
+  );
 
   secureHandle('osmium:stopSyncSession', async () => {
     await syncHostService.stop();

@@ -336,3 +336,42 @@ describe('key fingerprints', () => {
     expect(hex.match(/.{4}/g)!.join('-')).toBe(keyFingerprint(c.profile.publicKey));
   });
 });
+
+describe('chronology in a session', () => {
+  it('sends the calendar to joiners; a collaborator calendar change waits for the Master', async () => {
+    const h = await hostWith();
+    await h.vault.saveVaultConfig({ ...h.vault.getConfig()!, chronology: { calendar: { monthsPerYear: 13, daysPerMonth: 28 } } });
+    const { link, key, url } = h.info();
+    const guest = creds('Ana');
+    const { client, vault: gv } = realClient(guest);
+    await client.inspectJoinLink(link, guest.profile);
+    await client.finalizeSyncIntoFolder(await tmp('ana-chrono'), 'override');
+    expect(gv.getConfig()!.chronology).toEqual({ calendar: { monthsPerYear: 13, daysPerMonth: 28 } });
+
+    await client.requestCalendarChange({ monthsPerYear: 10, daysPerMonth: 36 }, 2);
+    const [item] = h.host.getState(h.master.profile).pendingChanges!;
+    expect(item).toMatchObject({ kind: 'calendar', calendar: { monthsPerYear: 10, daysPerMonth: 36 }, conflicts: 2, authorName: 'Ana' });
+    expect(h.vault.getConfig()!.chronology!.calendar.monthsPerYear).toBe(13);
+
+    const watcher = await rawGuest(url, key, { cleanups });
+    await h.host.approvePendingChange(item.id);
+    expect(h.vault.getConfig()!.chronology!.calendar).toEqual({ monthsPerYear: 10, daysPerMonth: 36 });
+    expect(await watcher.waitFor((m) => m.type === 'chronology-update')).toBeTruthy();
+    for (let i = 0; i < 40 && gv.getConfig()!.chronology!.calendar.monthsPerYear !== 10; i++) await sleep(25);
+    expect(gv.getConfig()!.chronology!.calendar).toEqual({ monthsPerYear: 10, daysPerMonth: 36 });
+    // The config file itself never travelled
+    expect(watcher.inbox.some((m) => m.type === 'file-op' && /\.osmium/.test(m.path ?? ''))).toBe(false);
+  });
+
+  it('view-only collaborators cannot propose a calendar', async () => {
+    const h = await hostWith({ requireApproval: true });
+    const { key, url } = h.info();
+    const g = await rawGuest(url, key, { waitForWelcome: false, cleanups });
+    await g.waitFor((m) => m.type === 'join-pending');
+    await h.host.approveJoin(h.host.getState(h.master.profile).joinRequests![0].requestId, 'view');
+    await g.waitFor((m) => m.type === 'welcome');
+    const r = await g.rpc({ type: 'chronology-request', calendar: { monthsPerYear: 2, daysPerMonth: 2 }, conflicts: 0 });
+    expect(r.ok).toBe(false);
+    expect(h.host.getState(h.master.profile).pendingChanges ?? []).toHaveLength(0);
+  });
+});

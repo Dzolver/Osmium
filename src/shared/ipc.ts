@@ -109,6 +109,14 @@ export interface OsmiumAPI {
     /** Invite link lifetime in minutes; 0 = until the session stops. */
     inviteMinutes?: number;
   }) => Promise<SyncSessionState>;
+  /**
+   * Save the world's calendar. In someone else's session it becomes a request for the Vault
+   * Master. `conflicts` = dates in the vault that wouldn't fit the new calendar.
+   */
+  setChronologyCalendar: (calendar: {
+    monthsPerYear: number;
+    daysPerMonth: number;
+  }) => Promise<{ status: 'saved' | 'requested'; conflicts: number }>;
   approveSyncJoin: (requestId: string, access: SyncAccess) => Promise<SyncSessionState>;
   denySyncJoin: (requestId: string) => Promise<SyncSessionState>;
   /** Remove a collaborator; `block` keeps their profile key out for the rest of the session. */
