@@ -34,8 +34,40 @@ export class VaultIndexer {
   private titleToPaths = new Map<string, string[]>();
   private attachmentNameToPaths = new Map<string, string[]>();
   private aliasToPaths = new Map<string, string[]>();
+  /**
+   * Lower-cased path -> [first path with that spelling, its position in entriesByPath]. Lets link
+   * resolution look paths up instead of scanning every entry per link (quadratic on big vaults).
+   * Rebuilt lazily whenever the set of paths changes.
+   */
+  private lowerPathIndex: Map<string, [string, number]> | null = null;
+
+  private pathsByLower(): Map<string, [string, number]> {
+    if (!this.lowerPathIndex) {
+      const idx = new Map<string, [string, number]>();
+      let order = 0;
+      for (const p of this.entriesByPath.keys()) {
+        const k = p.toLowerCase();
+        if (!idx.has(k)) idx.set(k, [p, order]);
+        order++;
+      }
+      this.lowerPathIndex = idx;
+    }
+    return this.lowerPathIndex;
+  }
+
+  /** The first entry (in insertion order) whose lower-cased path is one of `candidates`. */
+  private firstPathMatching(...candidates: string[]): string | null {
+    const idx = this.pathsByLower();
+    let best: [string, number] | null = null;
+    for (const c of candidates) {
+      const hit = idx.get(c);
+      if (hit && (!best || hit[1] < best[1])) best = hit;
+    }
+    return best ? best[0] : null;
+  }
 
   clear(): void {
+    this.lowerPathIndex = null;
     this.entriesByPath.clear();
     this.notesByPath.clear();
     this.rawContentByPath.clear();
@@ -49,6 +81,7 @@ export class VaultIndexer {
   upsertEntry(entry: VaultEntry, content?: string): void {
     const norm = normalizeVaultPath(entry.path);
     const normalizedEntry: VaultEntry = { ...entry, path: norm };
+    if (!this.entriesByPath.has(norm)) this.lowerPathIndex = null;
     this.entriesByPath.set(norm, normalizedEntry);
 
     if (entry.kind === 'markdown' && content !== undefined) {
@@ -63,6 +96,7 @@ export class VaultIndexer {
 
   removePath(targetPath: string): void {
     const norm = normalizeVaultPath(targetPath);
+    if (this.entriesByPath.has(norm)) this.lowerPathIndex = null;
     this.entriesByPath.delete(norm);
     this.notesByPath.delete(norm);
     this.rawContentByPath.delete(norm);
@@ -173,12 +207,8 @@ export class VaultIndexer {
     const withMd = cleanLower.endsWith('.md') ? clean : `${clean}.md`;
 
     // 1. Exact path match
-    for (const p of this.entriesByPath.keys()) {
-      const pLower = p.toLowerCase();
-      if (pLower === cleanLower || pLower === withMd.toLowerCase()) {
-        return p;
-      }
-    }
+    const exact = this.firstPathMatching(cleanLower, withMd.toLowerCase());
+    if (exact) return exact;
 
     // 2. Relative to source note directory
     if (sourceNotePath) {
@@ -187,12 +217,8 @@ export class VaultIndexer {
       if (dir) {
         const relCandidate = `${dir}/${clean}`.toLowerCase();
         const relMd = `${dir}/${withMd}`.toLowerCase();
-        for (const p of this.entriesByPath.keys()) {
-          const pLower = p.toLowerCase();
-          if (pLower === relCandidate || pLower === relMd) {
-            return p;
-          }
-        }
+        const rel = this.firstPathMatching(relCandidate, relMd);
+        if (rel) return rel;
       }
     }
 

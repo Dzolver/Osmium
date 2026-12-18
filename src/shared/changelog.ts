@@ -10,6 +10,38 @@ export interface ReleaseNoteEntry {
 
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.13.0',
+    title: 'Strata: Your Vault as a City',
+    date: '2026-12-19',
+    highlights: [
+      {
+        category: 'Strata: Your Vault as a City',
+        description:
+          "Switch the Chronology view to Strata to see every dated note as a building standing where the graph puts it. Height is time and each era is a floor: filled where the note has a milestone, see-through where nothing is written yet. Buildings start and end with their notes, and open-ended ones fade out at the top. Colours follow your graph groups, and each group can have its own shape. See docs/STRATA.md.",
+      },
+      {
+        category: 'Find and Work in the City',
+        description:
+          'Search for a note, a note @ a date or era, an era or an event, and the view flies there and lights up that time. Hover a building to see the date and milestone at that height, and double-click to open the note right there. Right-click to add a milestone at the height you pointed at, set an end date or open the note, or right-click the ground to add a new note in that spot.',
+      },
+      {
+        category: 'Built for Huge Vaults',
+        description:
+          'Buildings near you are drawn in full and the rest of the city becomes point clouds that fade with distance, so even 100,000 notes stay smooth. The city is built in the background, and its layout is saved and only changes when your notes or links do: buildings you know stay put, and new notes stand next to the notes they link to. A Detail setting suits older or stronger graphics.',
+      },
+      {
+        category: 'Strata in Sync Sessions',
+        description:
+          "Everyone in a session sees the host's city, with the host's layout and shapes. Notes, milestones and end dates added from the city go through the session like any other edit.",
+      },
+      {
+        category: 'Faster with Big Vaults',
+        description:
+          "Large vaults open much faster (a 100,000-note vault went from about 38 to 31 seconds, and linking stays quick at any size). The file list and the Chronology list show big folders a page at a time instead of freezing. When a vault has more files than the system allows Osmium to watch, Osmium tells you instead of failing quietly.",
+      },
+    ],
+  },
+  {
     version: '0.12.0',
     title: 'Chronology & Safer Sessions',
     date: '2026-12-19',

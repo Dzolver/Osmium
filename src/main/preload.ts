@@ -95,6 +95,16 @@ const api: OsmiumAPI = {
     ipcRenderer.invoke('osmium:forkVaultAsNewOwner', targetFolderPath),
   startSyncSession: (options) => ipcRenderer.invoke('osmium:startSyncSession', options),
   stopSyncSession: () => ipcRenderer.invoke('osmium:stopSyncSession'),
+  getNodeColors: (settings) => ipcRenderer.invoke('osmium:getNodeColors', settings),
+  getStrataLayout: () => ipcRenderer.invoke('osmium:getStrataLayout'),
+  saveStrataLayout: (layout) => ipcRenderer.invoke('osmium:saveStrataLayout', layout),
+  onStrataLayoutChanged: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: any) => callback(payload);
+    ipcRenderer.on('osmium:strataLayoutChanged', handler);
+    return () => {
+      ipcRenderer.removeListener('osmium:strataLayoutChanged', handler);
+    };
+  },
   setChronologyCalendar: (calendar) => ipcRenderer.invoke('osmium:setChronologyCalendar', calendar),
   approveSyncJoin: (requestId, access) => ipcRenderer.invoke('osmium:approveSyncJoin', requestId, access),
   denySyncJoin: (requestId) => ipcRenderer.invoke('osmium:denySyncJoin', requestId),

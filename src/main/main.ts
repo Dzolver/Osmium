@@ -11,6 +11,7 @@ import {
 } from './security';
 import { pathToFileURL } from 'node:url';
 import {
+  DEFAULT_GRAPH_SETTINGS,
   DEFAULT_SYNC_PREFERENCES,
   normalizeVaultPath,
 } from '../shared/constants';
@@ -48,6 +49,7 @@ import { setupMcpIntegration } from './mcp/mcpIntegration';
 import { MCP_CLAUDE_AUTHOR } from '../shared/mcp';
 import { attachmentFileName, attachmentsFolder, isImagePath, MAX_IMAGE_BYTES, sniffImageType } from '../shared/images';
 import { calendarConflicts, normalizeCalendar } from '../shared/chronology/chronology';
+import { sanitizeStrataLayout } from '../shared/strata/strataLayoutFile';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -95,6 +97,9 @@ const dictationService = new DictationService((ev) => {
 const vaultService = new VaultService({
   trashItem: async (fullPath: string) => {
     await shell.trashItem(fullPath);
+  },
+  onNotice: (message) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('osmium:syncToast', message);
   },
   onVaultUpdated: (payload) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -154,6 +159,9 @@ const syncHostService = new SyncHostService(vaultService, app.getPath('userData'
 const syncClientService = new SyncClientService(vaultService, {
   syncLog: syncLogService,
   onVaultConfigChanged: () => pushVaultConfig(),
+  onStrataLayout: (layout) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('osmium:strataLayoutChanged', layout);
+  },
   onStateChanged: (state) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('osmium:syncStateChanged', state);
@@ -681,6 +689,7 @@ function registerIpcHandlers(): void {
         config.graph,
         cfg.theme
       );
+      syncHostService.broadcastChronology();
     }
   });
 
@@ -1032,6 +1041,30 @@ function registerIpcHandlers(): void {
   });
 
   // ---- Chronology (0.12) ----
+  secureHandle('osmium:getNodeColors', async (_e, settings: GraphSettings) => {
+    const out: Record<string, string> = {};
+    if (!vaultService.getVaultPath()) return out;
+    const graph = vaultService.getGraphData({ ...DEFAULT_GRAPH_SETTINGS, ...(settings ?? {}) }, null);
+    for (const n of graph.nodes) if (n.path && n.color) out[n.path] = n.color;
+    return out;
+  });
+
+  secureHandle('osmium:getStrataLayout', async () => {
+    if (syncClientService.isConnected()) return { layout: syncClientService.getStrataLayout(), source: 'host' as const };
+    if (!vaultService.getVaultPath()) return { layout: null, source: 'local' as const };
+    return { layout: await vaultService.readStrataLayout(), source: 'local' as const };
+  });
+
+  secureHandle('osmium:saveStrataLayout', async (_e, layoutIn: unknown) => {
+    // In someone else's session the host's layout is the one everybody uses.
+    if (syncClientService.isConnected() || !vaultService.getVaultPath()) return { saved: false };
+    const layout = sanitizeStrataLayout(layoutIn);
+    if (!layout) throw new Error('That isn\'t a valid city layout.');
+    await vaultService.writeStrataLayout(layout);
+    void syncHostService.broadcastStrataLayout(layout);
+    return { saved: true };
+  });
+
   secureHandle(
     'osmium:setChronologyCalendar',
     async (_e, calendarIn: unknown): Promise<{ status: 'saved' | 'requested'; conflicts: number }> => {

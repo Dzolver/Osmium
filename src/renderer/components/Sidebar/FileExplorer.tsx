@@ -94,6 +94,17 @@ function filterTree(entries: VaultEntry[], query: string): VaultEntry[] {
   return result;
 }
 
+function countEntries(entries: VaultEntry[]): number {
+  let n = 0;
+  for (const e of entries) n += 1 + (e.children ? countEntries(e.children) : 0);
+  return n;
+}
+
+/** Large vaults: render at most this many rows per folder until asked for more. */
+const FOLDER_PAGE = 400;
+/** Above this many entries the tree starts collapsed (opening every folder of a huge vault is slow). */
+const AUTO_EXPAND_LIMIT = 3000;
+
 function collectFolderPaths(entries: VaultEntry[]): string[] {
   const out: string[] = [];
   for (const e of entries) {
@@ -122,8 +133,9 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 }) => {
   const [filterText, setFilterText] = useState('');
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
-    () => new Set(collectFolderPaths(tree))
+    () => new Set(countEntries(tree) <= AUTO_EXPAND_LIMIT ? collectFolderPaths(tree) : [])
   );
+  const [folderLimits, setFolderLimits] = useState<Record<string, number>>({});
   const [draggedPath, setDraggedPath] = useState<string | null>(null);
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -252,7 +264,25 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
           )}
         </div>
         {isFolder && isExpanded && entry.children && (
-          <div>{entry.children.map((child) => renderNode(child, depth + 1))}</div>
+          <div>
+            {entry.children
+              .slice(0, folderLimits[entry.path] ?? FOLDER_PAGE)
+              .map((child) => renderNode(child, depth + 1))}
+            {entry.children.length > (folderLimits[entry.path] ?? FOLDER_PAGE) && (
+              <button
+                className="tree-row tree-more"
+                style={{ paddingLeft: `${22 + depth * 14}px` }}
+                onClick={() =>
+                  setFolderLimits((prev) => ({
+                    ...prev,
+                    [entry.path]: (prev[entry.path] ?? FOLDER_PAGE) + FOLDER_PAGE * 5,
+                  }))
+                }
+              >
+                Show {(entry.children.length - (folderLimits[entry.path] ?? FOLDER_PAGE)).toLocaleString()} more…
+              </button>
+            )}
+          </div>
         )}
       </div>
     );
@@ -385,7 +415,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             {filterText ? 'No matching files.' : 'Empty vault. Create your first note!'}
           </div>
         ) : (
-          displayTree.map((entry) => renderNode(entry, 0))
+          displayTree.slice(0, folderLimits[''] ?? FOLDER_PAGE * 2).map((entry) => renderNode(entry, 0))
         )}
       </div>
 

@@ -123,3 +123,37 @@ describe('VaultIndexer', () => {
     ]);
   });
 });
+
+describe('VaultIndexer at scale (0.13)', () => {
+  it('resolves paths case-insensitively, relative to the note, first match first, and stays fresh', () => {
+    const ix = new VaultIndexer();
+    ix.upsertEntry(makeNoteEntry('World/Places/Harbor.md'), '# Harbor');
+    ix.upsertEntry(makeNoteEntry('World/places/harbor.md'), '# harbor (dup)');
+    ix.upsertEntry(makeNoteEntry('World/Places/Notes/Tide.md'), 'See [[Notes/Tide]]');
+    ix.upsertEntry(makeNoteEntry('Index.md'), '[[world/PLACES/harbor]] and [[Notes/Tide]]');
+    ix.rebuildIndex();
+    expect(ix.resolveLinkTarget('world/places/HARBOR')).toBe('World/Places/Harbor.md');
+    expect(ix.resolveLinkTarget('Notes/Tide', 'World/Places/Harbor.md')).toBe(
+      'World/Places/Notes/Tide.md'
+    );
+    ix.removePath('World/Places/Harbor.md');
+    expect(ix.resolveLinkTarget('world/places/HARBOR')).toBe('World/places/harbor.md');
+    ix.upsertEntry(makeNoteEntry('New.md'), '');
+    expect(ix.resolveLinkTarget('new')).toBe('New.md');
+  });
+
+  it('indexes 20,000 linked notes in seconds, not minutes', () => {
+    const ix = new VaultIndexer();
+    for (let i = 0; i < 20_000; i++) {
+      ix.upsertEntry(
+        makeNoteEntry(`Notes/n${Math.floor(i / 1000)}/Note ${i}.md`),
+        `# Note ${i}\n\n[[Note ${Math.max(0, i - 3)}]] [[Notes/n0/Note ${i % 1000}]]\n`
+      );
+    }
+    const t0 = performance.now();
+    ix.rebuildIndex();
+    const ms = performance.now() - t0;
+    expect(ix.getBacklinks('Notes/n0/Note 0.md').length).toBeGreaterThan(20);
+    expect(ms).toBeLessThan(5000);
+  }, 60_000);
+});

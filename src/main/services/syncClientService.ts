@@ -28,6 +28,8 @@ import type {
   VaultOwnership,
 } from '../../shared/types';
 import { normalizeCalendar } from '../../shared/chronology/chronology';
+import { sanitizeStrataShapes } from '../../shared/strata/strataModel';
+import { StrataLayoutAssembler, type StrataLayoutFile } from '../../shared/strata/strataLayoutFile';
 import {
   clientProof,
   connectionKey,
@@ -99,10 +101,18 @@ interface ClientCallbacks {
   onToast?: (message: string) => void;
   /** The session changed this vault's config (e.g. the calendar). */
   onVaultConfigChanged?: () => void;
+  /** The host sent a (new) Strata city layout. */
+  onStrataLayout?: (layout: StrataLayoutFile) => void;
   getRunningVersion: () => string;
   /** The local profile's Ed25519 private key, used to prove who we are when joining. */
   getProfilePrivateKey?: () => Promise<string | undefined> | string | undefined;
   syncLog?: SyncLogService;
+}
+
+/** The host's chronology settings, validated (calendar and Strata shapes only). */
+function cleanChronology(raw: VaultChronologySettings | undefined): VaultChronologySettings {
+  const strataShapes = sanitizeStrataShapes(raw?.strataShapes);
+  return { calendar: normalizeCalendar(raw?.calendar), ...(strataShapes ? { strataShapes } : {}) };
 }
 
 export class SyncClientService {
@@ -131,6 +141,9 @@ export class SyncClientService {
   private access: SyncAccess = 'edit';
   private joinStatus: 'waiting-approval' | null = null;
   private chronology: VaultChronologySettings | null = null;
+  /** The host's city layout (guests never compute or save their own). */
+  private strataLayout: StrataLayoutFile | null = null;
+  private strataAssembler = new StrataLayoutAssembler();
   /** Docs that hold the host's full state (received a y-state). Deltas only apply to these. */
   private loadedDocs = new Set<string>();
   private refreshTimers = new Map<string, NodeJS.Timeout>();
@@ -151,6 +164,11 @@ export class SyncClientService {
   constructor(vaultService: VaultService, callbacks: ClientCallbacks) {
     this.vaultService = vaultService;
     this.callbacks = callbacks;
+  }
+
+  /** The host's Strata layout for this session, if it has arrived. */
+  getStrataLayout(): StrataLayoutFile | null {
+    return this.isConnected() ? this.strataLayout : null;
   }
 
   isConnected(): boolean {
@@ -508,7 +526,7 @@ export class SyncClientService {
     }
     this.remoteManifest = safeManifest;
     this.access = w.access === 'view' ? 'view' : 'edit';
-    this.chronology = w.chronology ? { calendar: normalizeCalendar(w.chronology.calendar) } : null;
+    this.chronology = w.chronology ? cleanChronology(w.chronology) : null;
     this.locksByNote.clear();
     for (const [k, v] of Object.entries(w.locksByNote)) {
       this.locksByNote.set(k, v);
@@ -733,6 +751,8 @@ export class SyncClientService {
   }
 
   async disconnect(): Promise<void> {
+    this.strataLayout = null;
+    this.strataAssembler = new StrataLayoutAssembler();
     const wasLive = this.mode === 'connected' || this.mode === 'connecting';
     this.stopResyncLoop();
     for (const [notePath, timer] of this.diskFlushTimers.entries()) {
@@ -830,8 +850,18 @@ export class SyncClientService {
       return;
     }
 
+    if (msg.type === 'strata-layout') {
+      const layout = this.strataAssembler.add(msg);
+      // Kept for the session (it can arrive before the local copy of the vault is open).
+      if (layout) {
+        this.strataLayout = layout;
+        this.callbacks.onStrataLayout?.(layout);
+      }
+      return;
+    }
+
     if (msg.type === 'chronology-update') {
-      this.chronology = { calendar: normalizeCalendar(msg.chronology?.calendar) };
+      this.chronology = cleanChronology(msg.chronology);
       const cfg = this.vaultService.getVaultPath() ? this.vaultService.getConfig() : null;
       if (cfg) {
         await this.vaultService.saveVaultConfig({ ...cfg, chronology: this.chronology });

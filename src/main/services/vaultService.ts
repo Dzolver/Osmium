@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import { buildChronology, type ChronologyIndex, type ChronoSourceNote } from '../../shared/chronology/chronology';
+import { sanitizeStrataLayout, type StrataLayoutFile } from '../../shared/strata/strataLayoutFile';
 import path from 'node:path';
 import chokidar, { type FSWatcher } from 'chokidar';
 import {
@@ -37,6 +38,8 @@ export interface VaultServiceOptions {
   trashItem?: (fullPath: string) => Promise<void>;
   onVaultUpdated?: (payload: { snapshot: VaultSnapshot; events: VaultFsChangeEvent[] }) => void;
   enableWatcher?: boolean;
+  /** Something the user should know (e.g. outside changes can't be watched in a huge vault). */
+  onNotice?: (message: string) => void;
 }
 
 export class VaultService {
@@ -54,6 +57,7 @@ export class VaultService {
     events: VaultFsChangeEvent[];
   }) => void;
   private enableWatcher: boolean;
+  private onNotice?: (message: string) => void;
 
   constructor(options?: VaultServiceOptions) {
     this.trashFn =
@@ -63,6 +67,7 @@ export class VaultService {
       });
     this.onVaultUpdated = options?.onVaultUpdated;
     this.enableWatcher = options?.enableWatcher ?? true;
+    this.onNotice = options?.onNotice;
   }
 
   getVaultPath(): string | null {
@@ -193,6 +198,28 @@ export class VaultService {
     return buildChronology(this.getChronologySources(), this.config?.chronology?.calendar);
   }
 
+  /** The saved Strata city layout (kept apart from config.json: it can be large). */
+  async readStrataLayout(): Promise<StrataLayoutFile | null> {
+    const root = this.assertVaultOpen();
+    try {
+      const raw = await fs.readFile(path.join(root, '.osmium', 'strata-layout.json'), 'utf-8');
+      return sanitizeStrataLayout(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  }
+
+  async writeStrataLayout(layout: StrataLayoutFile): Promise<void> {
+    const root = this.assertVaultOpen();
+    const clean = sanitizeStrataLayout(layout);
+    if (!clean) throw new Error("That isn't a valid city layout.");
+    const dir = path.join(root, '.osmium');
+    await fs.mkdir(dir, { recursive: true });
+    const tmp = path.join(dir, `strata-layout.json.${process.pid}.tmp`);
+    await fs.writeFile(tmp, JSON.stringify(clean), 'utf-8');
+    await fs.rename(tmp, path.join(dir, 'strata-layout.json'));
+  }
+
   async saveVaultConfig(config: VaultConfig): Promise<void> {
     const root = this.assertVaultOpen();
     this.config = config;
@@ -213,73 +240,100 @@ export class VaultService {
     const root = this.assertVaultOpen();
     this.indexer.clear();
 
-    const walk = async (dirAbs: string, relPrefix: string): Promise<void> => {
-      const dirents = await fs.readdir(dirAbs, { withFileTypes: true });
+    // 1. List everything in a fixed order (directory listings are cheap).
+    type Item = { abs: string; rel: string; name: string; dir: boolean };
+    const items: Item[] = [];
+    const list = async (dirAbs: string, relPrefix: string): Promise<void> => {
+      let dirents;
+      try {
+        dirents = await fs.readdir(dirAbs, { withFileTypes: true });
+      } catch {
+        return;
+      }
       for (const dirent of dirents) {
-        if (dirent.name.startsWith('.') && IGNORED_DIRS.has(dirent.name)) continue;
-        if (IGNORED_DIRS.has(dirent.name)) continue;
-        if (dirent.name.startsWith('.')) continue;
-
+        if (IGNORED_DIRS.has(dirent.name) || dirent.name.startsWith('.')) continue;
         const childAbs = path.join(dirAbs, dirent.name);
         const childRel = relPrefix ? `${relPrefix}/${dirent.name}` : dirent.name;
-
-        let stats;
-        try {
-          stats = await fs.stat(childAbs);
-        } catch {
-          continue;
-        }
-
-        const createdAt = stats.birthtimeMs || stats.ctimeMs || stats.mtimeMs;
-        const modifiedAt = stats.mtimeMs;
-
         if (dirent.isDirectory()) {
-          this.indexer.upsertEntry({
-            path: childRel,
-            name: dirent.name,
-            basename: dirent.name,
-            extension: '',
-            kind: 'folder',
-            createdAt,
-            modifiedAt,
-            size: 0,
-          });
-          await walk(childAbs, childRel);
+          items.push({ abs: childAbs, rel: childRel, name: dirent.name, dir: true });
+          await list(childAbs, childRel);
         } else if (dirent.isFile()) {
-          const ext = path.extname(dirent.name).toLowerCase();
-          const kind = this.classifyFileKind(dirent.name);
-          const entry: VaultEntry = {
-            path: childRel,
-            name: dirent.name,
-            basename: ext ? dirent.name.slice(0, -ext.length) : dirent.name,
-            extension: ext,
-            kind,
-            attachmentCategory: kind === 'attachment' ? classifyAttachment(ext) : undefined,
-            createdAt,
-            modifiedAt,
-            size: stats.size,
-          };
-
-          if (kind === 'markdown') {
-            try {
-              const content = await fs.readFile(childAbs, 'utf-8');
-              this.indexer.upsertEntry(entry, content);
-            } catch {
-              this.indexer.upsertEntry(entry, '');
-            }
-          } else {
-            this.indexer.upsertEntry(entry);
-          }
+          items.push({ abs: childAbs, rel: childRel, name: dirent.name, dir: false });
         }
       }
     };
+    await list(root, '');
 
-    await walk(root, '');
+    // 2. Stat and read in parallel (one at a time left the disk idle most of the time on big vaults).
+    const loaded: Array<{ entry: VaultEntry; content?: string } | null> = new Array(
+      items.length
+    ).fill(null);
+    let next = 0;
+    const worker = async () => {
+      while (next < items.length) {
+        const i = next++;
+        const it = items[i];
+        let stats;
+        try {
+          stats = await fs.stat(it.abs);
+        } catch {
+          continue;
+        }
+        const createdAt = stats.birthtimeMs || stats.ctimeMs || stats.mtimeMs;
+        const modifiedAt = stats.mtimeMs;
+        if (it.dir) {
+          loaded[i] = {
+            entry: {
+              path: it.rel,
+              name: it.name,
+              basename: it.name,
+              extension: '',
+              kind: 'folder',
+              createdAt,
+              modifiedAt,
+              size: 0,
+            },
+          };
+          continue;
+        }
+        const ext = path.extname(it.name).toLowerCase();
+        const kind = this.classifyFileKind(it.name);
+        const entry: VaultEntry = {
+          path: it.rel,
+          name: it.name,
+          basename: ext ? it.name.slice(0, -ext.length) : it.name,
+          extension: ext,
+          kind,
+          attachmentCategory: kind === 'attachment' ? classifyAttachment(ext) : undefined,
+          createdAt,
+          modifiedAt,
+          size: stats.size,
+        };
+        if (kind === 'markdown') {
+          let content = '';
+          try {
+            content = await fs.readFile(it.abs, 'utf-8');
+          } catch {
+            /* unreadable: index it empty */
+          }
+          loaded[i] = { entry, content };
+        } else loaded[i] = { entry };
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(32, items.length) }, worker));
+
+    // 3. Index in listing order (link resolution prefers the first match, so order matters).
+    for (const l of loaded) {
+      if (!l) continue;
+      if (l.content !== undefined) this.indexer.upsertEntry(l.entry, l.content);
+      else this.indexer.upsertEntry(l.entry);
+    }
     this.indexer.rebuildIndex();
   }
 
   private startWatcher(): void {
     const root = this.assertVaultOpen();
+    this.watchErrorReported = false;
     this.watcher = chokidar.watch(root, {
       ignored: (p) => {
         const rel = path.relative(root, p);
@@ -316,7 +370,29 @@ export class VaultService {
       .on('change', (p) => queueEvent('change', p))
       .on('unlink', (p) => queueEvent('unlink', p))
       .on('addDir', (p) => queueEvent('addDir', p))
-      .on('unlinkDir', (p) => queueEvent('unlinkDir', p));
+      .on('unlinkDir', (p) => queueEvent('unlinkDir', p))
+      .on('error', (err) => this.handleWatchError(err));
+  }
+
+  /**
+   * The system can run out of file watchers on very large vaults (Linux: fs.inotify.max_user_watches).
+   * Stop watching instead of failing over and over; Osmium still sees its own changes.
+   */
+  private watchErrorReported = false;
+  private handleWatchError(err: unknown): void {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code !== 'ENOSPC' && code !== 'EMFILE') return;
+    const w = this.watcher;
+    this.watcher = null;
+    void w?.close().catch(() => undefined);
+    if (this.watchErrorReported) return;
+    this.watchErrorReported = true;
+    this.onNotice?.(
+      'This vault has more files than the system lets Osmium watch, so changes made outside Osmium will show after you reopen the vault. Your own edits are unaffected.' +
+        (process.platform === 'linux'
+          ? ' (Raising fs.inotify.max_user_watches lifts the limit.)'
+          : '')
+    );
   }
 
   private async flushWatcherEvents(): Promise<void> {

@@ -98,6 +98,11 @@ interface WorkspaceColumn {
   activeTabId: string | null;
 }
 
+// three.js is large; load the 3D city only when someone opens it.
+const StrataView = React.lazy(() =>
+  import('./components/Strata/StrataView').then((m) => ({ default: m.StrataView }))
+);
+
 const GRAPH_TAB_ID = '__osmium_global_graph__';
 const GALLERY_TAB_ID = '__osmium_gallery__';
 const CHRONOLOGY_TAB_ID = '__osmium_chronology__';
@@ -2039,6 +2044,21 @@ export const App: React.FC = () => {
                       onOpenNote={(p, line) => void openFileTab(p, line)}
                       onToast={showToast}
                       onSnapshot={setSnapshot}
+                      renderStrata={() => (
+                        <React.Suspense fallback={<div className="strata-view" />}>
+                          <StrataView
+                            index={chronologyIndex}
+                            snapshot={snapshot}
+                            graphSettings={snapshot.config.graph}
+                            chronology={snapshot.config.chronology}
+                            readOnly={syncState.mode === 'connected' && syncState.myAccess === 'view'}
+                            isGuest={syncState.mode === 'connected'}
+                            onOpenNote={(p, line) => void openFileTab(p, line)}
+                            onToast={showToast}
+                            onSnapshot={setSnapshot}
+                          />
+                        </React.Suspense>
+                      )}
                     />
                   ) : colTab.kind === 'gallery' ? (
                     <GalleryView

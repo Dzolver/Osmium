@@ -499,6 +499,8 @@ export interface VaultColumnSession {
 
 export interface VaultChronologySettings {
   calendar: { monthsPerYear: number; daysPerMonth: number };
+  /** Strata building shape per node-graph group (group id -> shape); others are squares. */
+  strataShapes?: Record<string, 'square' | 'rectangle' | 'circle' | 'rhombus' | 'triangle' | 'hexagon'>;
 }
 
 export interface VaultConfig {

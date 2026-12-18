@@ -3,7 +3,7 @@
 Osmium can keep time inside your notes: when a subject exists (its lifespan) and what happened to it
 when (milestones). Everything is plain Markdown, so it survives export, Git and other editors. The
 **Chronology** view (ribbon calendar icon, or Ctrl+Shift+Y) shows every dated note against your eras
-and highlights the gaps. A 3D city view (Strata) builds on the same data in a later release.
+and highlights the gaps. Switch it to **Strata** for the same data as a 3D city: see [STRATA.md](STRATA.md).
 
 ## 1. Set up the timeline
 

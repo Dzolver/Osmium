@@ -90,6 +90,8 @@ export type SyncWireMessage =
   | { type: 'access-update'; access: SyncAccess }
   /** Host -> collaborators: the calendar changed. */
   | { type: 'chronology-update'; chronology: VaultChronologySettings }
+  /** Host -> collaborators: the Strata city layout, in parts (0.13). Guests use the host's layout. */
+  | { type: 'strata-layout'; signature: string; part: number; parts: number; positions: Record<string, [number, number]> }
   /** Collaborator -> host: please change the calendar (held for the Master's approval). */
   | { type: 'chronology-request'; requestId: string; calendar: { monthsPerYear: number; daysPerMonth: number }; conflicts: number }
   | { type: 'manifest-req'; requestId: string }

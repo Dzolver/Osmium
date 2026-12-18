@@ -40,7 +40,14 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
-## What's new in 0.12.0
+## What's new in 0.13.0
+
+- **Strata, your vault as a city.** In **Chronology**, switch to **Strata**: every dated note is a building where the graph puts it, height is time, eras are floors (filled where something is written, see-through where it's a gap), coloured and shaped by graph group. Search, hover, double-click to open at a milestone, and right-click to add milestones, end dates or new notes. Guide: [docs/STRATA.md](docs/STRATA.md).
+- **Built for huge vaults.** Near buildings are drawn in full, far ones become fading point clouds; the city is built in the background and its layout is saved. Tested with 100,000 notes and 1.5 million floors.
+- **Sync sessions** show everyone the host's city.
+- **Faster big vaults:** quicker opening, paged file list and Chronology list, and a clear notice when there are too many files to watch.
+
+### 0.12.0
 
 - **Chronology.** Give notes a lifespan (`start:` / `end:`) and dated milestones (`@@ 1350-03 | The Blight`), set your world's calendar and (nestable) eras, and see every note against the eras in the **Chronology** view (**Ctrl+Shift+Y**), with gaps highlighted. Milestones show as reorderable cards with a date picker, out-of-order warnings and an **As of** view. Guide: [docs/CHRONOLOGY.md](docs/CHRONOLOGY.md).
 - **Metrics & relationships over time.** `population:: 4000` (declared by a note tagged `metric`) and `allied:: [[Iron Pact]]`, with queries like `population:>3000 @ 1300..1400`.

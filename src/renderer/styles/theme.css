@@ -3504,3 +3504,211 @@ html[data-appearance='eink'] .osm-ms-date {
   align-items: center;
   gap: 4px;
 }
+
+
+/* ---- Strata (0.13): the 3D city ---------------------------------------------------------------- */
+.chronology-modebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.chronology-mode {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  margin-left: 6px;
+}
+.chronology-mode button {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chronology-mode button.active {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+.strata-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.strata-toolbar {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.strata-search {
+  min-width: 220px;
+  flex: 1 1 260px;
+}
+.strata-stats {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.strata-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+.strata-stage:active {
+  cursor: grabbing;
+}
+.strata-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.strata-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.strata-era-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  transform-origin: 0 50%;
+  margin-left: -100%;
+  text-shadow: 0 0 4px var(--bg-editor, var(--bg-primary));
+}
+.strata-hover {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 280px;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.strata-hover strong {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+.strata-hover em {
+  font-size: 11px;
+  opacity: 0.7;
+}
+.strata-hover-ms {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-primary);
+}
+.strata-menu {
+  position: absolute;
+}
+.strata-empty,
+.strata-busy {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+.strata-empty {
+  top: 40%;
+  max-width: 460px;
+}
+.strata-busy {
+  top: 12px;
+}
+.strata-spin {
+  animation: upd-spin 1s linear infinite;
+}
+.strata-dialog {
+  width: 380px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.strata-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.strata-dialog-head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text-primary);
+}
+.strata-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.strata-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.strata-shape-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.strata-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex: none;
+}
+.strata-group-query {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-appearance='eink'] .strata-spin {
+  animation: none;
+}
+
+.chronology-more {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.tree-more {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.tree-more:hover {
+  color: var(--text-primary);
+}

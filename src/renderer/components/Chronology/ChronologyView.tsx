@@ -21,7 +21,21 @@ interface ChronologyViewProps {
   onOpenNote: (path: string, line?: number) => void;
   onToast: (msg: string) => void;
   onSnapshot?: (snapshot: VaultSnapshot) => void;
+  /** The 3D city (0.13); when given, a List | Strata switch appears. */
+  renderStrata?: () => React.ReactNode;
 }
+
+const MODE_KEY = 'osmium.chronology.mode';
+
+const ModeSwitch: React.FC<{ mode: 'list' | 'strata'; onChange: (m: 'list' | 'strata') => void }> = ({ mode, onChange }) => (
+  <div className="segmented chronology-mode" role="tablist" aria-label="Chronology view">
+    {(['list', 'strata'] as const).map((m) => (
+      <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? 'active' : ''} onClick={() => onChange(m)}>
+        {m === 'list' ? 'List' : 'Strata'}
+      </button>
+    ))}
+  </div>
+);
 
 const MARK: Record<EraState, { label: string; text: string }> = {
   filled: { label: 'Has a milestone in this era', text: '■' },
@@ -41,11 +55,31 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
   onOpenNote,
   onToast,
   onSnapshot,
+  renderStrata,
 }) => {
+  const [mode, setModeState] = useState<'list' | 'strata'>(() => {
+    try {
+      return localStorage.getItem(MODE_KEY) === 'strata' ? 'strata' : 'list';
+    } catch {
+      return 'list';
+    }
+  });
+  const setMode = (m: 'list' | 'strata') => {
+    setModeState(m);
+    try {
+      localStorage.setItem(MODE_KEY, m);
+    } catch {
+      /* storage unavailable */
+    }
+  };
   const maxDepth = index.eras.reduce((m, e) => Math.max(m, e.depth), 0);
   const [depth, setDepth] = useState(0);
   const [query, setQuery] = useState('');
   const [gapsOnly, setGapsOnly] = useState(false);
+  // Large vaults: render the table a page at a time (20k rows x 30 eras would be ~1M cells).
+  const PAGE = 300;
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => setLimit(PAGE), [query, depth, gapsOnly]);
   const needsSetup = !chronology?.calendar || index.eras.length === 0;
   // Once setup is showing it stays open (adding the first era shouldn't hide the form).
   const [showSetup, setShowSetup] = useState(needsSetup);
@@ -87,11 +121,25 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
     onOpenNote(n.path, m ? m.line : undefined);
   };
 
+  if (renderStrata && mode === 'strata') {
+    return (
+      <div className="chronology-view chronology-strata">
+        <div className="chronology-modebar">
+          <CalendarClock size={15} />
+          <span className="gallery-title">Chronology</span>
+          <ModeSwitch mode={mode} onChange={setMode} />
+        </div>
+        {renderStrata()}
+      </div>
+    );
+  }
+
   return (
     <div className="chronology-view">
       <div className="gallery-toolbar">
         <CalendarClock size={15} />
         <span className="gallery-title">Chronology</span>
+        {renderStrata && <ModeSwitch mode={mode} onChange={setMode} />}
         <span className="gallery-count">
           {rows.length} dated note{rows.length === 1 ? '' : 's'} · {index.eras.length} era
           {index.eras.length === 1 ? '' : 's'} · {index.calendar.monthsPerYear} ×{' '}
@@ -223,7 +271,7 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {rows.map((n) => {
+                {rows.slice(0, limit).map((n) => {
                   const problems =
                     n.warnings.length + n.milestones.filter((m) => m.error || m.outOfOrder).length;
                   return (
@@ -267,6 +315,15 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
                 })}
               </tbody>
             </table>
+            {rows.length > limit && (
+              <div className="chronology-more">
+                Showing {limit.toLocaleString()} of {rows.length.toLocaleString()} notes.
+                <button className="low-btn" onClick={() => setLimit((l) => l + PAGE * 3)}>
+                  Show more
+                </button>
+                <span className="timeline-hint">Or narrow it with the filter above.</span>
+              </div>
+            )}
           </div>
         )}
         {totals.hollow > 0 && (

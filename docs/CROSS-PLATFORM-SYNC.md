@@ -91,6 +91,11 @@ Inside the **SSS** modal → **Fine-grained control**, Master can configure:
    - Collaborators **can still type above or below** the lock—anchor positions use `Y.RelativePosition` so the lock shifts safely with surrounding edits.
    - Right-click inside the lock (or open **SSS → Selection Locks**) → **Unlock** to release it. The **Vault Master** can force-unlock any selection at any time.
 
+### Strata, the 3D city (0.13)
+- Everyone in a session sees the **host's** city: the host's layout and building shapes are sent when you join and whenever they change (in parts for very large vaults).
+- Collaborators never lay out or save their own copy, and can't change the host's. Notes that the host's layout doesn't have yet are placed for now until the next layout arrives.
+- Notes, milestones and end dates added from the city go through the session like any other edit (new notes wait for the Master's approval).
+
 ### Edit / Version History & Restore
 - Click the **History** (clock) icon in the top-right toolbar of any note.
 - Inspect every recorded checkpoint with author color badge, timestamp, and `+added / -removed` line diff.

@@ -62,6 +62,7 @@ import type {
 } from './syncMessages';
 import { SyncPendingStore } from './syncPendingStore';
 import { normalizeCalendar } from '../../shared/chronology/chronology';
+import { splitStrataLayout, type StrataLayoutFile } from '../../shared/strata/strataLayoutFile';
 import type { VaultService } from './vaultService';
 import type { SyncLogService } from './syncLogService';
 
@@ -990,6 +991,7 @@ export class SyncHostService {
       { type: 'peers-update', peers: this.getState(this.masterProfile).peers },
       peer.id
     );
+    void this.broadcastStrataLayout(null, peer.id);
     this.callbacks.syncLog?.log('HELLO_AUTH', {
       role: peer.access === 'view' ? 'viewer' : 'editor',
       actorId: peer.profile.id,
@@ -2731,6 +2733,21 @@ export class SyncHostService {
       this.broadcastChronology();
       this.callbacks.onVaultConfigChanged?.();
     }
+  }
+
+  /** Send the city layout to everyone, or to one newly admitted collaborator. */
+  async broadcastStrataLayout(layoutIn?: StrataLayoutFile | null, onlyPeerId?: string): Promise<void> {
+    if (!this.isHosting()) return;
+    const layout = layoutIn ?? (await this.vaultService.readStrataLayout().catch(() => null));
+    if (!layout) return;
+    const parts = splitStrataLayout(layout);
+    parts.forEach((positions, part) => {
+      const msg: SyncWireMessage = { type: 'strata-layout', signature: layout.signature, part, parts: parts.length, positions };
+      if (onlyPeerId) {
+        const peer = this.peers.get(onlyPeerId);
+        if (peer) this.sendEncrypted(peer, msg);
+      } else this.broadcast(msg);
+    });
   }
 
   /** Send the current calendar to everyone (after the Master changes or approves it). */
