@@ -44,17 +44,25 @@ interface ContextMenuState {
   entry: VaultEntry | null;
 }
 
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+/**
+ * Sorted folders, cached by the folder's children array: after a save only the folders on the
+ * changed file's path are new arrays, so only they are sorted again (a 100k-note tree took ~1.5 s).
+ */
+const sortCache = new Map<SortMode, WeakMap<VaultEntry[], VaultEntry[]>>();
+
 function sortEntries(entries: VaultEntry[], sortMode: SortMode): VaultEntry[] {
+  let cache = sortCache.get(sortMode);
+  if (!cache) sortCache.set(sortMode, (cache = new WeakMap()));
+  const hit = cache.get(entries);
+  if (hit) return hit;
   const sorted = [...entries].sort((a, b) => {
     if (a.kind === 'folder' && b.kind !== 'folder') return -1;
     if (a.kind !== 'folder' && b.kind === 'folder') return 1;
 
     switch (sortMode) {
       case 'name-desc':
-        return b.name.localeCompare(a.name, undefined, {
-          numeric: true,
-          sensitivity: 'base',
-        });
+        return collator.compare(b.name, a.name);
       case 'modified-desc':
         return b.modifiedAt - a.modifiedAt;
       case 'modified-asc':
@@ -65,16 +73,14 @@ function sortEntries(entries: VaultEntry[], sortMode: SortMode): VaultEntry[] {
         return a.createdAt - b.createdAt;
       case 'name-asc':
       default:
-        return a.name.localeCompare(b.name, undefined, {
-          numeric: true,
-          sensitivity: 'base',
-        });
+        return collator.compare(a.name, b.name);
     }
   });
-
-  return sorted.map((entry) =>
+  const out = sorted.map((entry) =>
     entry.children ? { ...entry, children: sortEntries(entry.children, sortMode) } : entry
   );
+  cache.set(entries, out);
+  return out;
 }
 
 function filterTree(entries: VaultEntry[], query: string): VaultEntry[] {

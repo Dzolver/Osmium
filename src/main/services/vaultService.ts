@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import { buildChronology, type ChronologyIndex, type ChronoSourceNote } from '../../shared/chronology/chronology';
+import { buildVaultTree } from '../../shared/snapshotDelta';
 import { sanitizeStrataLayout, type StrataLayoutFile } from '../../shared/strata/strataLayoutFile';
 import path from 'node:path';
 import chokidar, { type FSWatcher } from 'chokidar';
@@ -457,54 +458,23 @@ export class VaultService {
   }
 
   private buildTree(): VaultEntry[] {
-    const entries = this.indexer.getAllEntries();
-    const map = new Map<string, VaultEntry>();
-    const roots: VaultEntry[] = [];
-
-    for (const entry of entries) {
-      map.set(entry.path, {
-        ...entry,
-        children: entry.kind === 'folder' ? [] : undefined,
-      });
-    }
-
-    for (const node of map.values()) {
-      const parentPath = getPosixDirname(node.path);
-      if (!parentPath) {
-        roots.push(node);
-      } else {
-        const parent = map.get(parentPath);
-        if (parent && parent.children) {
-          parent.children.push(node);
-        } else {
-          roots.push(node);
-        }
-      }
-    }
-
-    const sortNodes = (list: VaultEntry[]) => {
-      list.sort((a, b) => {
-        if (a.kind === 'folder' && b.kind !== 'folder') return -1;
-        if (a.kind !== 'folder' && b.kind === 'folder') return 1;
-        return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-      });
-      for (const item of list) {
-        if (item.children) sortNodes(item.children);
-      }
-    };
-
-    sortNodes(roots);
-    return roots;
+    return buildVaultTree(this.indexer.getAllEntries());
   }
 
   getSnapshot(): VaultSnapshot {
     const root = this.assertVaultOpen();
     const summary = this.indexer.getSnapshotSummary();
+    // The tree is built only if someone reads it: the window builds its own from the entries, and
+    // sorting 100k names on every save would be wasted.
+    let tree: VaultEntry[] | null = null;
+    const buildTree = () => (tree ??= this.buildTree());
     return {
       vaultPath: root,
       vaultName: this.config?.name ?? path.basename(root),
       config: this.config ?? createDefaultVaultConfig(path.basename(root)),
-      tree: this.buildTree(),
+      get tree() {
+        return buildTree();
+      },
       entries: summary.entries,
       notes: summary.notes,
       resolvedLinksBySource: summary.resolvedLinksBySource,

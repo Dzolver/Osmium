@@ -68,3 +68,14 @@ See [CODE-SIGNING.md](CODE-SIGNING.md) — adding the `WINDOWS_SIGN_COMMAND` sec
 ## Local builds
 
 `npm run package:win|linux|mac` builds installers into `release/` and signs the live patch with `.secrets/osmium-patch-signing.key` if present (unsigned patches are rejected by clients). Uploading is up to you — CI is the normal path.
+
+## Tour screenshots
+
+The welcome tour (`src/renderer/tour/`) shows real screenshots of the app, taken from a small invented sample world. When a release changes what those screens look like, refresh them before tagging:
+
+```bash
+npm run build
+PLAYWRIGHT=<path to playwright-core/index.mjs> xvfb-run -a node scripts/tour-shots/capture.mjs   # drop xvfb-run on Windows/macOS
+```
+
+This writes `src/renderer/tour/shots/*.webp` (needs `ffmpeg`). Check them by eye, then commit them with the release. The sample world is in `scripts/tour-shots/sample-vault.mjs`; keep it free of real names and personal data.

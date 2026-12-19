@@ -542,6 +542,8 @@ export interface AppConfig {
   editorFont?: string;
   updateFeedUrl?: string;
   lastSeenVersion?: string;
+  /** The welcome tour was finished or skipped (0.13.2); About ▸ Take the tour replays it. */
+  tourSeen?: boolean;
   userProfile?: UserProfile;
   userProfilePrivateKey?: string;
   syncedVaultFolders?: Record<string, string>;

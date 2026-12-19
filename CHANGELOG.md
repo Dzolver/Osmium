@@ -2,6 +2,15 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.13.2 — A Welcome Tour, a Command Palette and Faster Big Vaults (2026-12-20)
+
+- **Welcome Tour:** New to Osmium? A short tour with a screenshot of each step walks through notes and links, tags, the command palette, setting up a timeline, lifespans, @@ milestones, finding gaps, Strata and live sessions. Replay it any time from About ▸ Take the tour.
+- **Command Palette:** Press Ctrl+P (⌘P on a Mac) and type what you want to do: every command is there, with its shortcut on the right, and the ones you use most come first. The quick switcher for notes is still on Ctrl+O.
+- **Tag Suggestions:** Typing # lists the tags you already use, most used first, and #start/ or #end/ lists your eras (spaces become dashes). Suggestions also work in the tags: property.
+- **Strata Controls in a Side Panel:** Strata's settings now sit in a panel at the side, like the graph's: labels, buildings, eras and shapes in one place. Note names are bigger, with a Name size setting from 10 to 24 px.
+- **Faster in Very Large Vaults:** After each edit Osmium now sends only what changed to the window instead of the whole vault, and only re-checks the links of the notes you changed. In a 100,000-note vault a save used to move about 180 MB and could freeze the window for 2 seconds; now it moves about 2 KB and the longest pause is about a third of a second.
+- **Quick Switcher:** The exact note you type is now listed first, even in very large vaults.
+
 ## 0.13.1 — A Readable City, Clickable Tags and Tidier Tabs (2026-12-19)
 
 - **A Readable City:** Strata now names every building at its foot (busiest and nearest first, never overlapping) and labels the eras down the side. Hovering or selecting a note fades everything except that note and its links, as in the graph. Busier notes are wider, with a Size by links setting. The era filter shows only the notes alive in the eras you tick.

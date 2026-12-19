@@ -64,6 +64,15 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
       return 'list';
     }
   });
+  // The command palette can switch the view ("Open Strata").
+  useEffect(() => {
+    const onMode = (e: Event) => {
+      const m = (e as CustomEvent<'list' | 'strata'>).detail;
+      if (m === 'list' || m === 'strata') setMode(m);
+    };
+    window.addEventListener('osmium:chronology-mode', onMode);
+    return () => window.removeEventListener('osmium:chronology-mode', onMode);
+  });
   const setMode = (m: 'list' | 'strata') => {
     setModeState(m);
     try {

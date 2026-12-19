@@ -311,3 +311,39 @@ describe('out-of-order suggestions', () => {
     expect(s).toBe('1350-03');
   });
 });
+
+describe('chronology cache (0.13.2)', () => {
+  it('reuses unchanged notes and matches an uncached build after edits and era changes', async () => {
+    const { createChronologyCache } = await import('../src/shared/chronology/chronology');
+    const mk = (path: string, fm: Record<string, unknown>, body = '', tags: string[] = []) => ({
+      path,
+      title: path.replace(/\.md$/, ''),
+      tags,
+      frontmatter: fm,
+      body,
+    });
+    const cache = createChronologyCache();
+    let sources = [
+      mk('Dawn.md', { start: 0, end: 99 }, '', ['era']),
+      mk('Dusk.md', { start: 100, end: 199 }, '', ['era']),
+      mk('A.md', { start: 10 }, '@@ 50 | x\n\n@@ 20 | early'),
+      mk('B.md', {}, '#start/Dusk'),
+      mk('E.md', { start: 30 }, '', ['event']),
+    ];
+    const strip = (i: ReturnType<typeof buildChronology>) => JSON.stringify({ ...i, notes: [...i.notes.entries()], metrics: [...i.metrics.entries()] });
+    const first = buildChronology(sources, undefined, cache);
+    expect(strip(first)).toBe(strip(buildChronology(sources)));
+    // Edit one note: the others are reused as they were.
+    sources = sources.map((s) => (s.path === 'A.md' ? mk('A.md', { start: 10 }, '@@ 60 | y') : s));
+    const second = buildChronology(sources, undefined, cache);
+    expect(second.notes.get('B.md')).toBe(first.notes.get('B.md'));
+    expect(second.notes.get('A.md')).not.toBe(first.notes.get('A.md'));
+    expect(strip(second)).toBe(strip(buildChronology(sources)));
+    expect(second.events.map((e) => e.path)).toEqual(['E.md']);
+    // Change an era: everything is worked out again.
+    sources = sources.map((s) => (s.path === 'Dusk.md' ? mk('Dusk.md', { start: 120, end: 199 }, '', ['era']) : s));
+    const third = buildChronology(sources, undefined, cache);
+    expect(third.notes.get('B.md')!.from).not.toBe(first.notes.get('B.md')!.from);
+    expect(strip(third)).toBe(strip(buildChronology(sources)));
+  });
+});

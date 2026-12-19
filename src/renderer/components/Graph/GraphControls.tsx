@@ -35,7 +35,7 @@ interface Props {
   onUnpinAll: () => void;
 }
 
-const Section: React.FC<{
+export const Section: React.FC<{
   title: string;
   open?: boolean;
   children: React.ReactNode;
@@ -54,7 +54,7 @@ const Section: React.FC<{
   </details>
 );
 
-const Slider: React.FC<{
+export const Slider: React.FC<{
   label: string;
   value: number;
   min: number;
@@ -71,6 +71,7 @@ const Slider: React.FC<{
     </span>
     <input
       type="range"
+      aria-label={label}
       min={min}
       max={max}
       step={step}
@@ -80,7 +81,7 @@ const Slider: React.FC<{
   </label>
 );
 
-function Segmented<T extends string>({
+export function Segmented<T extends string>({
   label,
   value,
   options,
@@ -113,7 +114,7 @@ function Segmented<T extends string>({
   );
 }
 
-const Check: React.FC<{
+export const Check: React.FC<{
   label: string;
   checked: boolean;
   onChange: (v: boolean) => void;

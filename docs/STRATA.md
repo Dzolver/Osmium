@@ -6,9 +6,9 @@ Strata is the 3D view of [Chronology](CHRONOLOGY.md). Open **Chronology** (ribbo
 - **Height is time.** The ground is the first year of your first era and the top is the end of the last era. Each era is a floor, as tall as the era is long. Gaps between eras take no room.
 - **A building lives as long as its note.** It starts at the note's `start:` (floating, if that's mid-era) and stops at its `end:` with a solid roof. With no `end:` it rises to the top and fades out.
 - **Filled or hollow floors.** A floor is filled when the note has a milestone in that era. It's hollow (a see-through outline) when the note existed then but nothing is written: a gap to fill.
-- **Colours and shapes come from the graph.** Colours follow your node-graph colour groups. Use the **shapes** button to give each group its own building (square, rectangle, circle, rhombus, triangle or hexagon). Other notes are squares.
+- **Colours and shapes come from the graph.** Colours follow your node-graph colour groups. Under **Shapes** in the controls panel, give each group its own building (square, rectangle, circle, rhombus, triangle or hexagon). Other notes are squares.
 - **Busier notes are wider**, like bigger nodes in the graph: the more links, the wider the building. **Size by links** sets how much (all the way left: every building the same size).
-- **Names** stand at the foot of each building, so you can read the city without hovering. The best-linked and nearest come first; names that would overlap are left out until you move closer. Era names and years run down the left edge of the city.
+- **Names** stand at the foot of each building, so you can read the city without hovering. The best-linked and nearest come first; names that would overlap are left out until you move closer. Era names and years run down the left edge of the city. **Name size** (10–24 px, default 13) makes names and era labels bigger or smaller; bigger names leave out more of the crowded ones.
 
 ## Moving around
 
@@ -48,13 +48,14 @@ Right-click the ground and choose **New note here…**. Enter a name, a start, a
 
 In a session where you're view-only, these options aren't shown.
 
-## Options
+## Controls panel
 
-- **Era filter** (**All eras ▾**): tick one or more eras to see only the notes alive in them; the picked eras are lit across the city. Undated notes are hidden while filtering.
-- **Eras**: which level of nested eras the floors follow and are labelled by.
-- **Gaps to**: only show hollow floors up to the chosen era. Later gaps are left out, so you can work through history in order.
-- **Undated**: show notes without dates as low slabs on the ground.
-- **Detail**: how much of the city near the view is drawn as full buildings. **Low** suits older or integrated graphics, **High** suits a strong graphics card.
+The **controls** button (sliders icon, right of the search box) shows or hides a panel at the side, like the graph's. It remembers whether it was open.
+
+- **Labels:** **Show note names**, and **Name size**.
+- **Buildings:** **Size by links**; **Show undated notes** (as low slabs on the ground); **Detail**, how much of the city near the view is drawn as full buildings (**Low** suits older or integrated graphics, **High** a strong graphics card).
+- **Eras:** **Floors follow** (which level of nested eras the floors follow and are labelled by); **Show notes alive in**, tick one or more eras to see only the notes alive in them, with the picked eras lit across the city (undated notes are hidden while filtering); **Show gaps up to**, which only shows hollow floors up to the chosen era, so you can work through history in order.
+- **Shapes:** a building shape for each graph group. View-only collaborators can't change these.
 
 Strata follows your theme: **Flat**, **Glass**, and **E-ink**, which draws ink outlines on paper.
 

@@ -40,7 +40,15 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
-## What's new in 0.13.1
+## What's new in 0.13.2
+
+- **Welcome tour** for first-time users, with screenshots of each step: notes and links, tags, the command palette, setting up a timeline, lifespans, `@@` milestones, gaps, Strata and live sessions. Replay it any time from **About ▸ Take the tour**.
+- **Command palette (Ctrl+P, ⌘P on a Mac):** search every command, with its shortcut on the right. The quick switcher stays on **Ctrl+O**.
+- **Tag suggestions:** typing `#` lists the tags you already use, most used first, and `#start/` or `#end/` lists your eras. They work in the `tags:` property too.
+- **Strata:** controls moved to a side panel like the graph's, and note names are bigger, with a **Name size** setting.
+- **Faster saves in very large vaults:** after each edit Osmium sends only what changed to the window instead of the whole vault (at 100,000 notes, about 2 KB instead of about 180 MB).
+
+### 0.13.1
 
 - **Strata is easier to read:** names on every building, era labels, graph-style fading on hover, wider buildings for busier notes, a multi-era filter, and precise milestone dates (and edits) straight from the city.
 - **Clickable `#tags`** list every note that shares them; `#start/1350` and `#end/Second-Age` set a note's lifespan.
@@ -98,6 +106,7 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 - **Typography** — 22 bundled fonts per note, and any selected text can have its own font.
 - **Vault cleanup** — find and trash accidental empty notes.
 - **Kanban boards** (`.kanban`) — multiple boards, custom columns, simple/detailed cards, comments, linked notes and an archive.
+- **Command palette** (**Ctrl+P**) — every command, searchable, with its shortcut; a welcome tour you can replay from **About**.
 - **Chronology** — lifespans, nestable eras, events, dated milestone cards, metrics and relationships over time, gap finding and a timeline query language.
 - **Real-time collaboration (SSS)** — host an end-to-end encrypted (AES-256-GCM) Yjs session over LAN/VPN or a Cloudflare tunnel; join approval, view-only access and removal; collaborator file changes held for your approval; selection locking, per-note version history with diff & restore, divergence handling.
 - **Offline voice dictation** — bundled Moonshine-tiny ONNX model, runs entirely on-device.

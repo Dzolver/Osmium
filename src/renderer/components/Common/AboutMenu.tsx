@@ -1,10 +1,14 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, Bot, Bug, ExternalLink, Github, Globe, Info, Sparkles } from 'lucide-react';
+import { BookOpen, Bot, Bug, Command as CommandIcon, ExternalLink, Github, Globe, GraduationCap, Info, Sparkles } from 'lucide-react';
+import { isMac } from '../../commands/commands';
 
 interface Props {
   version: string;
   onShowWhatsNew: () => void;
+  /** Replay the welcome tour. */
+  onShowTour?: () => void;
+  onShowPalette?: () => void;
 }
 
 const LINKS = {
@@ -16,7 +20,7 @@ const LINKS = {
 };
 
 /** Header "About" menu: version, documentation and Soul Render Studios links. */
-export const AboutMenu: React.FC<Props> = ({ version, onShowWhatsNew }) => {
+export const AboutMenu: React.FC<Props> = ({ version, onShowWhatsNew, onShowTour, onShowPalette }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -104,6 +108,31 @@ export const AboutMenu: React.FC<Props> = ({ version, onShowWhatsNew }) => {
               <Sparkles size={14} />
               <span>What's new in {version}</span>
             </button>
+            {onShowTour && (
+              <button
+                className="about-item"
+                onClick={() => {
+                  setOpen(false);
+                  onShowTour();
+                }}
+              >
+                <GraduationCap size={14} />
+                <span>Take the tour</span>
+              </button>
+            )}
+            {onShowPalette && (
+              <button
+                className="about-item"
+                onClick={() => {
+                  setOpen(false);
+                  onShowPalette();
+                }}
+              >
+                <CommandIcon size={14} />
+                <span>All commands</span>
+                <kbd className="about-kbd">{isMac() ? '⌘P' : 'Ctrl+P'}</kbd>
+              </button>
+            )}
             {link(LINKS.docs, <BookOpen size={14} />, 'Documentation')}
             {link(LINKS.mcp, <Bot size={14} />, 'Claude plugin guide')}
             <div className="about-sep" />

@@ -7,6 +7,7 @@ import {
   installWebContentsGuards,
   protectSecret,
   secureHandle,
+  setIpcResultTransform,
   unprotectSecret,
 } from './security';
 import { pathToFileURL } from 'node:url';
@@ -50,6 +51,8 @@ import { MCP_CLAUDE_AUTHOR } from '../shared/mcp';
 import { attachmentFileName, attachmentsFolder, isImagePath, MAX_IMAGE_BYTES, sniffImageType } from '../shared/images';
 import { calendarConflicts, normalizeCalendar } from '../shared/chronology/chronology';
 import { sanitizeStrataLayout } from '../shared/strata/strataLayoutFile';
+import { isVaultSnapshot, SnapshotEncoder } from '../shared/snapshotDelta';
+import type { VaultSnapshot } from '../shared/types';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -94,6 +97,21 @@ const dictationService = new DictationService((ev) => {
   }
 });
 
+/**
+ * Vault snapshots go to the window as deltas: only what changed since the last one it got
+ * (see shared/snapshotDelta.ts). Internal callers (MCP, sync) still get plain snapshots.
+ */
+const snapshotEncoder = new SnapshotEncoder();
+function encodeForWindow(value: unknown): unknown {
+  if (isVaultSnapshot(value)) return snapshotEncoder.encode(value);
+  if (value && typeof value === 'object' && isVaultSnapshot((value as { snapshot?: unknown }).snapshot)) {
+    const v = value as { snapshot: VaultSnapshot };
+    return { ...v, snapshot: snapshotEncoder.encode(v.snapshot) };
+  }
+  return value;
+}
+setIpcResultTransform(encodeForWindow);
+
 const vaultService = new VaultService({
   trashItem: async (fullPath: string) => {
     await shell.trashItem(fullPath);
@@ -103,7 +121,7 @@ const vaultService = new VaultService({
   },
   onVaultUpdated: (payload) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('osmium:vaultUpdated', payload);
+      mainWindow.webContents.send('osmium:vaultUpdated', { ...payload, snapshot: snapshotEncoder.encode(payload.snapshot) });
     }
   },
 });
@@ -230,6 +248,7 @@ async function readAppConfig(): Promise<AppConfig> {
       updateFeedUrl: typeof parsed.updateFeedUrl === 'string' ? parsed.updateFeedUrl : '',
       lastSeenVersion:
         typeof parsed.lastSeenVersion === 'string' ? parsed.lastSeenVersion : undefined,
+      tourSeen: parsed.tourSeen === true,
       userProfile: parsed.userProfile,
       userProfilePrivateKey: unprotectSecret(parsed.userProfilePrivateKey),
       syncedVaultFolders: parsed.syncedVaultFolders ?? {},
@@ -545,6 +564,7 @@ function registerIpcHandlers(): void {
         editorFont?: string;
         updateFeedUrl?: string;
         lastSeenVersion?: string;
+        tourSeen?: boolean;
       }
     ) => {
       const cfg = await readAppConfig();
@@ -569,6 +589,7 @@ function registerIpcHandlers(): void {
         ...(partial.lastSeenVersion !== undefined
           ? { lastSeenVersion: partial.lastSeenVersion }
           : {}),
+        ...(typeof partial.tourSeen === 'boolean' ? { tourSeen: partial.tourSeen } : {}),
       };
       if (partial.updateFeedUrl !== undefined) {
         updaterService.setConfiguredFeed(partial.updateFeedUrl);
@@ -1041,6 +1062,12 @@ function registerIpcHandlers(): void {
   });
 
   // ---- Chronology (0.12) ----
+  // The window lost track of the snapshots (a gap, or it reloaded): start it over with a full one.
+  secureHandle('osmium:resyncSnapshot', async () => {
+    snapshotEncoder.reset();
+    return vaultService.getVaultPath() ? vaultService.getSnapshot() : null;
+  });
+
   secureHandle('osmium:getNodeColors', async (_e, settings: GraphSettings) => {
     const out: Record<string, string> = {};
     if (!vaultService.getVaultPath()) return out;

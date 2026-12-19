@@ -95,6 +95,7 @@ const api: OsmiumAPI = {
     ipcRenderer.invoke('osmium:forkVaultAsNewOwner', targetFolderPath),
   startSyncSession: (options) => ipcRenderer.invoke('osmium:startSyncSession', options),
   stopSyncSession: () => ipcRenderer.invoke('osmium:stopSyncSession'),
+  resyncSnapshot: () => ipcRenderer.invoke('osmium:resyncSnapshot'),
   getNodeColors: (settings) => ipcRenderer.invoke('osmium:getNodeColors', settings),
   getStrataLayout: () => ipcRenderer.invoke('osmium:getStrataLayout'),
   saveStrataLayout: (layout) => ipcRenderer.invoke('osmium:saveStrataLayout', layout),
@@ -225,4 +226,6 @@ function subscribe<T>(channel: string, callback: (payload: T) => void): () => vo
   };
 }
 
-contextBridge.exposeInMainWorld('osmium', api);
+// The window wraps this as window.osmium (renderer/osmiumApi.ts), rebuilding vault snapshots from
+// the deltas the main process sends.
+contextBridge.exposeInMainWorld('osmiumBridge', api);

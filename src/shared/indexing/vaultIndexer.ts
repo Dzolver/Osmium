@@ -40,6 +40,13 @@ export class VaultIndexer {
    * Rebuilt lazily whenever the set of paths changes.
    */
   private lowerPathIndex: Map<string, [string, number]> | null = null;
+  /**
+   * What changed since the last rebuildIndex(). When only the text of existing notes changed (same
+   * paths, kinds and aliases), rebuildIndex() re-resolves just those notes' links instead of the
+   * whole vault: on a 100k-note vault that's the difference between ~1 s and ~1 ms per save.
+   */
+  private structureDirty = true;
+  private contentDirty = new Set<string>();
 
   private pathsByLower(): Map<string, [string, number]> {
     if (!this.lowerPathIndex) {
@@ -68,6 +75,8 @@ export class VaultIndexer {
 
   clear(): void {
     this.lowerPathIndex = null;
+    this.structureDirty = true;
+    this.contentDirty.clear();
     this.entriesByPath.clear();
     this.notesByPath.clear();
     this.rawContentByPath.clear();
@@ -81,7 +90,9 @@ export class VaultIndexer {
   upsertEntry(entry: VaultEntry, content?: string): void {
     const norm = normalizeVaultPath(entry.path);
     const normalizedEntry: VaultEntry = { ...entry, path: norm };
-    if (!this.entriesByPath.has(norm)) this.lowerPathIndex = null;
+    const before = this.entriesByPath.get(norm);
+    if (!before) this.lowerPathIndex = null;
+    if (!before || before.kind !== entry.kind) this.structureDirty = true;
     this.entriesByPath.set(norm, normalizedEntry);
 
     if (entry.kind === 'markdown' && content !== undefined) {
@@ -90,13 +101,21 @@ export class VaultIndexer {
         modifiedAt: entry.modifiedAt,
         createdAt: entry.createdAt,
       });
+      const old = this.notesByPath.get(norm);
+      if (!old || old.aliases.join('\u0000').toLowerCase() !== parsed.aliases.join('\u0000').toLowerCase()) {
+        this.structureDirty = true;
+      }
       this.notesByPath.set(norm, parsed);
+      this.contentDirty.add(norm);
     }
   }
 
   removePath(targetPath: string): void {
     const norm = normalizeVaultPath(targetPath);
-    if (this.entriesByPath.has(norm)) this.lowerPathIndex = null;
+    if (this.entriesByPath.has(norm)) {
+      this.lowerPathIndex = null;
+      this.structureDirty = true;
+    }
     this.entriesByPath.delete(norm);
     this.notesByPath.delete(norm);
     this.rawContentByPath.delete(norm);
@@ -133,6 +152,102 @@ export class VaultIndexer {
   }
 
   rebuildIndex(): void {
+    if (!this.structureDirty && this.contentDirty.size > 0 && this.resolvedLinksBySource.size > 0) {
+      this.relinkNotes(this.contentDirty);
+      this.contentDirty.clear();
+      return;
+    }
+    this.fullRebuild();
+    this.structureDirty = false;
+    this.contentDirty.clear();
+  }
+
+  /** Resolve one note's links (the same objects a full rebuild makes). */
+  private resolveNoteLinks(note: ParsedNote): ResolvedLink[] {
+    const content = this.rawContentByPath.get(note.path) ?? '';
+    const out: ResolvedLink[] = [];
+    for (const link of note.links) {
+      const resolvedPath = this.resolveLinkTarget(link.target, note.path);
+      out.push({
+        sourcePath: note.path,
+        targetPath: resolvedPath ?? `unresolved:${link.target.trim()}`,
+        targetName: link.target,
+        heading: link.heading,
+        alias: link.alias,
+        isEmbed: link.isEmbed,
+        isResolved: resolvedPath !== null,
+        line: link.line,
+        snippet: buildSnippetAroundLine(content, link.line),
+        raw: link.raw,
+        startOffset: link.startOffset,
+        endOffset: link.endOffset,
+      });
+    }
+    return out;
+  }
+
+  /** Same links as before? Then the old array (and its objects) is kept, so unchanged stays identical. */
+  private static sameLinks(a: ResolvedLink[] | undefined, b: ResolvedLink[]): boolean {
+    if (!a || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      const x = a[i];
+      const y = b[i];
+      if (
+        x.targetPath !== y.targetPath ||
+        x.targetName !== y.targetName ||
+        x.heading !== y.heading ||
+        x.alias !== y.alias ||
+        x.isEmbed !== y.isEmbed ||
+        x.isResolved !== y.isResolved ||
+        x.line !== y.line ||
+        x.snippet !== y.snippet ||
+        x.raw !== y.raw ||
+        x.startOffset !== y.startOffset ||
+        x.endOffset !== y.endOffset
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Only these notes' text changed: re-resolve their links and patch the backlinks of the targets
+   * they gained or lost, keeping each backlink list in note order (as a full rebuild would).
+   */
+  private relinkNotes(paths: Set<string>): void {
+    const order = new Map<string, number>();
+    let i = 0;
+    for (const p of this.notesByPath.keys()) order.set(p, i++);
+    const touchedTargets = new Set<string>();
+    const changedSources = new Set<string>();
+    for (const p of paths) {
+      const note = this.notesByPath.get(p);
+      if (!note) continue;
+      const old = this.resolvedLinksBySource.get(p);
+      const fresh = this.resolveNoteLinks(note);
+      if (VaultIndexer.sameLinks(old, fresh)) continue;
+      for (const l of old ?? []) touchedTargets.add(l.targetPath);
+      for (const l of fresh) touchedTargets.add(l.targetPath);
+      this.resolvedLinksBySource.set(p, fresh);
+      changedSources.add(p);
+    }
+    for (const t of touchedTargets) {
+      const kept = (this.backlinksByTarget.get(t) ?? []).filter((l) => !changedSources.has(l.sourcePath));
+      const added: ResolvedLink[] = [];
+      for (const src of changedSources) for (const l of this.resolvedLinksBySource.get(src) ?? []) if (l.targetPath === t) added.push(l);
+      if (!added.length && kept.length === (this.backlinksByTarget.get(t)?.length ?? 0)) continue;
+      const merged = [...kept, ...added].sort(
+        (a, b) => (order.get(a.sourcePath) ?? 0) - (order.get(b.sourcePath) ?? 0) || (a.startOffset ?? 0) - (b.startOffset ?? 0)
+      );
+      if (merged.length) this.backlinksByTarget.set(t, merged);
+      else this.backlinksByTarget.delete(t);
+    }
+  }
+
+  private fullRebuild(): void {
+    const prevResolved = new Map(this.resolvedLinksBySource);
+    const prevBacklinks = new Map(this.backlinksByTarget);
     this.titleToPaths.clear();
     this.attachmentNameToPaths.clear();
     this.aliasToPaths.clear();
@@ -167,35 +282,20 @@ export class VaultIndexer {
     }
 
     for (const note of this.notesByPath.values()) {
-      const content = this.rawContentByPath.get(note.path) ?? '';
-      const resolvedList: ResolvedLink[] = [];
-
-      for (const link of note.links) {
-        const resolvedPath = this.resolveLinkTarget(link.target, note.path);
-        const isResolved = resolvedPath !== null;
-        const targetPath = resolvedPath ?? `unresolved:${link.target.trim()}`;
-        const occ: ResolvedLink = {
-          sourcePath: note.path,
-          targetPath,
-          targetName: link.target,
-          heading: link.heading,
-          alias: link.alias,
-          isEmbed: link.isEmbed,
-          isResolved,
-          line: link.line,
-          snippet: buildSnippetAroundLine(content, link.line),
-          raw: link.raw,
-          startOffset: link.startOffset,
-          endOffset: link.endOffset,
-        };
-        resolvedList.push(occ);
-
-        const backlinks = this.backlinksByTarget.get(targetPath) ?? [];
+      const fresh = this.resolveNoteLinks(note);
+      const old = prevResolved.get(note.path);
+      const list = VaultIndexer.sameLinks(old, fresh) ? old! : fresh;
+      for (const occ of list) {
+        const backlinks = this.backlinksByTarget.get(occ.targetPath) ?? [];
         backlinks.push(occ);
-        this.backlinksByTarget.set(targetPath, backlinks);
+        this.backlinksByTarget.set(occ.targetPath, backlinks);
       }
-
-      this.resolvedLinksBySource.set(note.path, resolvedList);
+      this.resolvedLinksBySource.set(note.path, list);
+    }
+    // Backlink lists made of the same links in the same order keep their old array.
+    for (const [t, list] of this.backlinksByTarget) {
+      const old = prevBacklinks.get(t);
+      if (old && old.length === list.length && old.every((l, k) => l === list[k])) this.backlinksByTarget.set(t, old);
     }
   }
 

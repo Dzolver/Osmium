@@ -380,9 +380,25 @@ export function resolveWhen(
   return { ok: false, error: `"${text}" is neither a date nor an era name` };
 }
 
+/**
+ * Reuse between builds (0.13.2). A note's entry depends only on the note and on the calendar, eras
+ * and metric names; when those are unchanged, notes whose source object is unchanged keep their
+ * previous entry. On a 100k-note vault that turns a ~1.5 s rebuild per save into a few ms.
+ * Pass the same cache to each build; sources must keep their identity while unchanged.
+ */
+export interface ChronologyCache {
+  context: string;
+  notes: WeakMap<ChronoSourceNote, ChronoNote>;
+}
+
+export function createChronologyCache(): ChronologyCache {
+  return { context: '', notes: new WeakMap() };
+}
+
 export function buildChronology(
   notesIn: Iterable<ChronoSourceNote>,
-  calendarIn?: unknown
+  calendarIn?: unknown,
+  cache?: ChronologyCache
 ): ChronologyIndex {
   const cal = normalizeCalendar(calendarIn);
   const notes = Array.from(notesIn);
@@ -490,7 +506,26 @@ export function buildChronology(
   // 3. Every note: lifespan, milestones, metrics
   const out = new Map<string, ChronoNote>();
   const events: ChronoEvent[] = [];
+  const context = cache
+    ? JSON.stringify([
+        cal,
+        eras.map((e) => [e.path, e.name, e.from, e.to, e.startYear, e.endYear, e.parent, e.warnings]),
+        Array.from(metrics.keys()).sort(),
+      ])
+    : '';
+  if (cache && cache.context !== context) {
+    cache.context = context;
+    cache.notes = new WeakMap();
+  }
   for (const n of notes) {
+    const reused = cache?.notes.get(n);
+    if (reused) {
+      out.set(n.path, reused);
+      if (reused.kind === 'event' && reused.from !== null) {
+        events.push({ path: n.path, name: reused.name, from: reused.from, to: reused.to, warnings: reused.warnings });
+      }
+      continue;
+    }
     const name = noteName(n.path, n.title);
     const kind: ChronoNote['kind'] = hasTag(n.tags, 'era')
       ? 'era'
@@ -554,7 +589,7 @@ export function buildChronology(
 
     if (kind === 'event' && from !== null) events.push({ path: n.path, name, from, to, warnings });
     const loc = n.frontmatter.location;
-    out.set(n.path, {
+    const entry: ChronoNote = {
       path: n.path,
       name,
       kind,
@@ -569,7 +604,9 @@ export function buildChronology(
         typeof loc === 'string' && loc.trim()
           ? loc.trim().replace(/^\[\[(.+?)(?:\|.*)?\]\]$/, '$1')
           : null,
-    });
+    };
+    out.set(n.path, entry);
+    cache?.notes.set(n, entry);
   }
   events.sort((a, b) => a.from - b.from);
 

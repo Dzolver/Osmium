@@ -10,6 +10,42 @@ export interface ReleaseNoteEntry {
 
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.13.2',
+    title: 'A Welcome Tour, a Command Palette and Faster Big Vaults',
+    date: '2026-12-20',
+    highlights: [
+      {
+        category: 'Welcome Tour',
+        description:
+          'New to Osmium? A short tour with a screenshot of each step walks through notes and links, tags, the command palette, setting up a timeline, lifespans, @@ milestones, finding gaps, Strata and live sessions. Replay it any time from About ▸ Take the tour.',
+      },
+      {
+        category: 'Command Palette',
+        description:
+          'Press Ctrl+P (⌘P on a Mac) and type what you want to do: every command is there, with its shortcut on the right, and the ones you use most come first. The quick switcher for notes is still on Ctrl+O.',
+      },
+      {
+        category: 'Tag Suggestions',
+        description:
+          'Typing # lists the tags you already use, most used first, and #start/ or #end/ lists your eras (spaces become dashes). Suggestions also work in the tags: property.',
+      },
+      {
+        category: 'Strata Controls in a Side Panel',
+        description:
+          'Strata\'s settings now sit in a panel at the side, like the graph\'s: labels, buildings, eras and shapes in one place. Note names are bigger, with a Name size setting from 10 to 24 px.',
+      },
+      {
+        category: 'Faster in Very Large Vaults',
+        description:
+          'After each edit Osmium now sends only what changed to the window instead of the whole vault, and only re-checks the links of the notes you changed. In a 100,000-note vault a save used to move about 180 MB and could freeze the window for 2 seconds; now it moves about 2 KB and the longest pause is about a third of a second.',
+      },
+      {
+        category: 'Quick Switcher',
+        description: 'The exact note you type is now listed first, even in very large vaults.',
+      },
+    ],
+  },
+  {
     version: '0.13.1',
     title: 'A Readable City, Clickable Tags and Tidier Tabs',
     date: '2026-12-19',

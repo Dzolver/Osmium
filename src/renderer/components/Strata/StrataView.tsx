@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Compass, Crosshair, Flag, Loader2, Maximize, Search, Shapes, X } from 'lucide-react';
+import { Box, Compass, Crosshair, Flag, Loader2, Maximize, Search, SlidersHorizontal, X } from 'lucide-react';
 import {
   formatOrdinal,
   isDated,
@@ -10,7 +10,6 @@ import {
   hydrateModel,
   milestoneAtHeight,
   sanitizeStrataShapes,
-  STRATA_SHAPES,
   type StrataModel,
   type StrataShape,
 } from '../../../shared/strata/strataModel';
@@ -37,7 +36,8 @@ import {
   type StrataComputeResult,
 } from './strataCompute';
 import { StrataLabels } from './strataLabels';
-import { DETAIL_BUDGET, StrataScene, type StrataDetail, type StrataHit } from './strataScene';
+import { LABEL_SIZE_MAX, LABEL_SIZE_MIN, StrataControls, type StrataPrefs } from './StrataControls';
+import { DETAIL_BUDGET, StrataScene, type StrataHit } from './strataScene';
 import StrataWorker from './strataWorker?worker&inline';
 
 interface StrataViewProps {
@@ -53,16 +53,7 @@ interface StrataViewProps {
   onSnapshot?: (snapshot: VaultSnapshot) => void;
 }
 
-interface Prefs {
-  detail: StrataDetail;
-  showStragglers: boolean;
-  depth: number;
-  hollowUpTo: number | null;
-  /** 0..1: how much more links widen a building. */
-  sizeByLinks: number;
-  /** Note names at the foot of each stack. */
-  showNames: boolean;
-}
+type Prefs = StrataPrefs;
 
 /** Load-phase timestamps (read by the stress test; cheap). */
 const strataMarks: Record<string, number> = {};
@@ -75,7 +66,9 @@ const mark = (name: string) => {
 
 const PREFS_KEY = 'osmium.strata.prefs';
 const loadPrefs = (): Prefs => {
-  const d: Prefs = { detail: 'medium', showStragglers: false, depth: 0, hollowUpTo: null, sizeByLinks: 0.6, showNames: true };
+  const d: Prefs = {
+    labelSize: 13,
+    panelOpen: true, detail: 'medium', showStragglers: false, depth: 0, hollowUpTo: null, sizeByLinks: 0.6, showNames: true };
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>;
     return {
@@ -86,6 +79,11 @@ const loadPrefs = (): Prefs => {
       sizeByLinks:
         typeof raw.sizeByLinks === 'number' && raw.sizeByLinks >= 0 && raw.sizeByLinks <= 1 ? raw.sizeByLinks : d.sizeByLinks,
       showNames: raw.showNames !== false,
+      labelSize:
+        typeof raw.labelSize === 'number' && raw.labelSize >= LABEL_SIZE_MIN && raw.labelSize <= LABEL_SIZE_MAX
+          ? Math.round(raw.labelSize)
+          : d.labelSize,
+      panelOpen: raw.panelOpen !== false,
     };
   } catch {
     return d;
@@ -114,8 +112,8 @@ type Dialog =
       edit?: { rawDate: string; title: string };
     }
   | { kind: 'end'; path: string; date: string }
-  | { kind: 'note'; at: { x: number; z: number } | null }
-  | { kind: 'shapes' };
+  | { kind: 'note'; at: { x: number; z: number } | null };
+
 
 /**
  * Strata: the vault as a city. Each dated note is a building standing where the graph puts it; height
@@ -159,7 +157,6 @@ export const StrataView: React.FC<StrataViewProps> = ({
   const [search, setSearch] = useState('');
   /** Era paths picked in the filter (empty: every era). */
   const [eraFilter, setEraFilter] = useState<string[]>([]);
-  const [eraMenu, setEraMenu] = useState(false);
   const labelsLayer = useRef<StrataLabels | null>(null);
   const [timings, setTimings] = useState<StrataComputeResult['timings'] | null>(null);
   const [stats, setStats] = useState({ instances: 0, points: 0 });
@@ -504,8 +501,9 @@ export const StrataView: React.FC<StrataViewProps> = ({
   }, [eraFilter, model, sceneGen]);
 
   // ----- labels (moved with the camera, outside React) --------------------------------------------
-  const labelState = useRef({ showNames: prefs.showNames, focus, selected: null as number | null, depth: prefs.depth });
+  const labelState = useRef({ labelSize: prefs.labelSize, showNames: prefs.showNames, focus, selected: null as number | null, depth: prefs.depth });
   labelState.current = {
+    labelSize: prefs.labelSize,
     showNames: prefs.showNames,
     focus,
     selected: selected ? (buildingIndex.get(selected) ?? null) : null,
@@ -524,6 +522,7 @@ export const StrataView: React.FC<StrataViewProps> = ({
       const st = labelState.current;
       layer.update(scene, model, {
         showNames: st.showNames,
+        labelSize: st.labelSize,
         focus: st.focus,
         selected: st.selected,
         eras: model.eraPlanes.filter((e) => e.depth === st.depth),
@@ -535,7 +534,7 @@ export const StrataView: React.FC<StrataViewProps> = ({
   // Label settings changed without the camera moving: draw a frame so the labels follow.
   useEffect(() => {
     sceneRef.current?.changed();
-  }, [prefs.showNames, prefs.depth, focus]);
+  }, [prefs.showNames, prefs.depth, prefs.labelSize, focus, prefs.panelOpen]);
 
   // ----- pointer ---------------------------------------------------------------------------------
   const pending = useRef<{ x: number; y: number } | null>(null);
@@ -754,10 +753,6 @@ export const StrataView: React.FC<StrataViewProps> = ({
   };
 
   // ----- render -----------------------------------------------------------------------------------
-  const maxDepth = index.eras.reduce((m, e) => Math.max(m, e.depth), 0);
-  const levelEras = index.eras
-    .filter((e) => e.depth === prefs.depth)
-    .sort((a, b) => a.from - b.from);
   const hoverNote = hover ? index.notes.get(hover.hit.building.path) : null;
   const hoverMilestone =
     hover && hoverNote && model ? milestoneAtHeight(model, hoverNote, hover.hit.y) : null;
@@ -774,6 +769,21 @@ export const StrataView: React.FC<StrataViewProps> = ({
     for (const x of index.notes.values()) if (isDated(x)) n++;
     return n;
   }, [index]);
+
+  const saveShapes = async (next: Record<string, StrataShape>) => {
+    const cfg = snapshot.config;
+    const chronologyNext: VaultChronologySettings = {
+      ...(cfg.chronology ?? { calendar: index.calendar }),
+      strataShapes: next,
+    };
+    const updated: VaultConfig = { ...cfg, chronology: chronologyNext };
+    try {
+      await window.osmium.saveVaultConfig(updated);
+      onSnapshot?.({ ...snapshot, config: updated });
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   return (
     <div className="strata-view">
@@ -797,142 +807,6 @@ export const StrataView: React.FC<StrataViewProps> = ({
             }}
           />
         </div>
-        {maxDepth > 0 && (
-          <label className="gallery-check">
-            Eras
-            <select
-              className="low-input"
-              value={prefs.depth}
-              onChange={(e) =>
-                setPrefs({ ...prefs, depth: Number(e.target.value), hollowUpTo: null })
-              }
-            >
-              {Array.from({ length: maxDepth + 1 }, (_, d) => (
-                <option key={d} value={d}>
-                  {d === 0 ? 'Top level' : `Level ${d + 1}`}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <div className="strata-era-filter">
-          <button
-            className={`low-btn${eraFilter.length ? ' primary' : ''}`}
-            aria-haspopup="listbox"
-            aria-expanded={eraMenu}
-            title="Show only notes alive in the eras you pick"
-            onClick={() => setEraMenu((v) => !v)}
-          >
-            {eraFilter.length === 0
-              ? 'All eras'
-              : eraFilter.length === 1
-                ? (index.eras.find((e) => e.path === eraFilter[0])?.name ?? '1 era')
-                : `${eraFilter.length} eras`}{' '}
-            ▾
-          </button>
-          {eraMenu && (
-            <>
-              <div className="tab-menu-backdrop" onMouseDown={() => setEraMenu(false)} />
-              <div className="strata-era-menu" role="listbox" aria-multiselectable="true" aria-label="Eras to show">
-                <button className="context-menu-item" onClick={() => setEraFilter([])}>
-                  {eraFilter.length === 0 ? '✓ ' : ''}All eras
-                </button>
-                {index.eras
-                  .filter((e) => Number.isFinite(e.from))
-                  .sort((a, b) => a.from - b.from || a.depth - b.depth)
-                  .map((e) => (
-                    <label key={e.path} className="strata-era-option" style={{ paddingLeft: 10 + e.depth * 14 }}>
-                      <input
-                        type="checkbox"
-                        checked={eraFilter.includes(e.path)}
-                        onChange={(ev) =>
-                          setEraFilter((cur) => (ev.target.checked ? [...cur, e.path] : cur.filter((p) => p !== e.path)))
-                        }
-                      />
-                      <span>{e.name}</span>
-                      <em>
-                        {e.startYear}–{e.endYear}
-                      </em>
-                    </label>
-                  ))}
-                {index.eras.length === 0 && <span className="context-menu-note">No eras yet</span>}
-              </div>
-            </>
-          )}
-        </div>
-        <label className="gallery-check" title="Make well-linked notes wider (like bigger nodes in the graph)">
-          Size by links
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            aria-label="Size by links"
-            value={prefs.sizeByLinks}
-            onChange={(e) => setPrefs({ ...prefs, sizeByLinks: Number(e.target.value) })}
-          />
-        </label>
-        <label className="gallery-check" title="Note names at the foot of each building">
-          <input
-            type="checkbox"
-            checked={prefs.showNames}
-            onChange={(e) => setPrefs({ ...prefs, showNames: e.target.checked })}
-          />
-          Names
-        </label>
-        <label className="gallery-check" title="Show gaps (hollow floors) only up to this era">
-          Gaps to
-          <select
-            className="low-input"
-            value={prefs.hollowUpTo ?? ''}
-            onChange={(e) =>
-              setPrefs({
-                ...prefs,
-                hollowUpTo: e.target.value === '' ? null : Number(e.target.value),
-              })
-            }
-          >
-            <option value="">All eras</option>
-            {levelEras.map((e, i) => (
-              <option key={e.path} value={i}>
-                {e.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="gallery-check" title="Notes without dates, as low slabs">
-          <input
-            type="checkbox"
-            checked={prefs.showStragglers}
-            onChange={(e) => setPrefs({ ...prefs, showStragglers: e.target.checked })}
-          />
-          Undated
-        </label>
-        <label
-          className="gallery-check"
-          title="How many buildings near the view are drawn in full; the rest become points"
-        >
-          Detail
-          <select
-            className="low-input"
-            value={prefs.detail}
-            onChange={(e) => setPrefs({ ...prefs, detail: e.target.value as StrataDetail })}
-          >
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-          </select>
-        </label>
-        {!isGuest && editable && (
-          <button
-            className="icon-btn"
-            title="Building shapes by graph group"
-            aria-label="Building shapes"
-            onClick={() => setDialog({ kind: 'shapes' })}
-          >
-            <Shapes size={15} />
-          </button>
-        )}
         <button
           className="icon-btn"
           title="Show the whole city"
@@ -962,6 +836,15 @@ export const StrataView: React.FC<StrataViewProps> = ({
             <Crosshair size={15} />
           </button>
         )}
+        <button
+          className={`icon-btn${prefs.panelOpen ? ' active' : ''}`}
+          title="Strata controls"
+          aria-label="Strata controls"
+          aria-pressed={prefs.panelOpen}
+          onClick={() => setPrefs({ ...prefs, panelOpen: !prefs.panelOpen })}
+        >
+          <SlidersHorizontal size={15} />
+        </button>
         <span
           className="gallery-count strata-stats"
           data-instances={stats.instances}
@@ -976,6 +859,7 @@ export const StrataView: React.FC<StrataViewProps> = ({
         </span>
       </div>
 
+      <div className="strata-body">
       <div
         className="strata-stage"
         ref={hostRef}
@@ -1140,6 +1024,20 @@ export const StrataView: React.FC<StrataViewProps> = ({
           </div>
         )}
       </div>
+      {prefs.panelOpen && (
+        <StrataControls
+          prefs={prefs}
+          onPrefs={setPrefs}
+          index={index}
+          eraFilter={eraFilter}
+          onEraFilter={setEraFilter}
+          groups={(graphSettings.groups ?? []).filter((g) => g.enabled)}
+          shapes={shapes}
+          onShapes={!isGuest && editable ? (next) => void saveShapes(next) : null}
+          onClose={() => setPrefs({ ...prefs, panelOpen: false })}
+        />
+      )}
+      </div>
 
       {dialog?.kind === 'milestone' && (
         <MilestoneDialog
@@ -1211,28 +1109,6 @@ export const StrataView: React.FC<StrataViewProps> = ({
           }}
         />
       )}
-      {dialog?.kind === 'shapes' && (
-        <ShapesDialog
-          groups={(graphSettings.groups ?? []).filter((g) => g.enabled)}
-          shapes={shapes}
-          onClose={() => setDialog(null)}
-          onSave={async (next) => {
-            setDialog(null);
-            const cfg = snapshot.config;
-            const chronologyNext: VaultChronologySettings = {
-              ...(cfg.chronology ?? { calendar: index.calendar }),
-              strataShapes: next,
-            };
-            const updated: VaultConfig = { ...cfg, chronology: chronologyNext };
-            try {
-              await window.osmium.saveVaultConfig(updated);
-              onSnapshot?.({ ...snapshot, config: updated });
-            } catch (err) {
-              onToast(err instanceof Error ? err.message : String(err));
-            }
-          }}
-        />
-      )}
     </div>
   );
 };
@@ -1284,66 +1160,6 @@ const SmallDialog: React.FC<{
           </button>
         </div>
       </form>
-    </div>
-  );
-};
-
-const ShapesDialog: React.FC<{
-  groups: Array<{ id: string; query: string; color: string }>;
-  shapes: Record<string, StrataShape>;
-  onSave: (next: Record<string, StrataShape>) => void;
-  onClose: () => void;
-}> = ({ groups, shapes, onSave, onClose }) => {
-  const [next, setNext] = useState<Record<string, StrataShape>>({ ...shapes });
-  return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
-      <div
-        className="modal-card strata-dialog"
-        role="dialog"
-        aria-label="Building shapes"
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <div className="strata-dialog-head">
-          <h3>Building shapes</h3>
-          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
-            <X size={15} />
-          </button>
-        </div>
-        {groups.length === 0 ? (
-          <p className="timeline-hint">
-            Add colour groups in the Graph settings first; each group can then have its own shape.
-          </p>
-        ) : (
-          groups.map((g) => (
-            <label key={g.id} className="strata-field strata-shape-row">
-              <span className="strata-swatch" style={{ background: g.color }} />
-              <span className="strata-group-query">{g.query}</span>
-              <select
-                className="low-input"
-                value={next[g.id] ?? 'square'}
-                onChange={(e) => setNext({ ...next, [g.id]: e.target.value as StrataShape })}
-              >
-                {STRATA_SHAPES.map((s) => (
-                  <option key={s} value={s}>
-                    {s[0].toUpperCase() + s.slice(1)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))
-        )}
-        <p className="timeline-hint">
-          Other notes are squares. Colours come from the graph groups.
-        </p>
-        <div className="strata-dialog-actions">
-          <button type="button" className="low-btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="low-btn primary" onClick={() => onSave(next)}>
-            Save
-          </button>
-        </div>
-      </div>
     </div>
   );
 };

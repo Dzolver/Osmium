@@ -10,11 +10,11 @@ import type { StrataEraPlane, StrataModel } from '../../../shared/strata/strataM
 import type { StrataScene } from './strataScene';
 
 const MAX_LABELS = 140;
-const CHAR_W = 6.4;
-const LABEL_H = 17;
 
 export interface LabelOptions {
   showNames: boolean;
+  /** Name size in px (era labels follow). */
+  labelSize: number;
   /** Building indices in focus (hovered/selected and their links), or null. */
   focus: Set<number> | null;
   selected: number | null;
@@ -42,7 +42,14 @@ export class StrataLabels {
     }
   }
 
+  private appliedSize = 0;
+
   update(scene: StrataScene, model: StrataModel, opts: LabelOptions): void {
+    if (opts.labelSize !== this.appliedSize) {
+      this.appliedSize = opts.labelSize;
+      this.nameLayer.style.setProperty('--strata-name-size', `${opts.labelSize}px`);
+      this.eraLayer.style.setProperty('--strata-era-size', `${Math.max(11, Math.round(opts.labelSize * 0.95))}px`);
+    }
     this.updateNames(scene, model, opts);
     this.updateEras(scene, model, opts.eras);
   }
@@ -73,6 +80,9 @@ export class StrataLabels {
       if (opts.focus) for (const bi of opts.focus) consider(bi);
       else for (const bi of scene.nearBuildings()) consider(bi);
       cands.sort((a, b) => b.score - a.score);
+      // Box size for overlap checks follows the label size.
+      const CHAR_W = opts.labelSize * 0.58;
+      const LABEL_H = Math.round(opts.labelSize * 1.5);
       // Greedy placement on a coarse grid of taken boxes.
       const taken: Array<[number, number, number, number]> = [];
       const cell = 64;

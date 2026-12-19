@@ -152,6 +152,15 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
     return dated.length ? ordinalToDate(dated.at(-1)!.at!, chronologyIndex.calendar).year : null;
   }, [content, chronologyIndex]);
   useEffect(() => setAsOfYear(''), [notePath]);
+
+  // The command palette's "Add milestone" opens the dialog in this note.
+  useEffect(() => {
+    const onAdd = (e: Event) => {
+      if ((e as CustomEvent<{ path: string }>).detail?.path === notePath) setMilestoneRequest({});
+    };
+    window.addEventListener('osmium:add-milestone', onAdd);
+    return () => window.removeEventListener('osmium:add-milestone', onAdd);
+  }, [notePath]);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const dictatingRef = useRef(false);
   dictatingRef.current = dictating;

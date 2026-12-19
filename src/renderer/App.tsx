@@ -25,6 +25,9 @@ import {
 } from 'lucide-react';
 import { TAG_CLICK_EVENT, type TagClickDetail } from './tags/tagEvents';
 import { TagNotesPopover } from './tags/TagNotesPopover';
+import { CommandPalette } from './commands/CommandPalette';
+import type { Command } from './commands/commands';
+import { WelcomeTour } from './tour/WelcomeTour';
 import { closeTabsInColumn, moveTab, type CloseMode } from './tabOps';
 import { getReleaseNoteForVersion } from '../shared/changelog';
 import {
@@ -151,6 +154,8 @@ export const App: React.FC = () => {
   snapshotRef.current = snapshot;
   const [showVaultPicker, setShowVaultPicker] = useState(false);
   const [showQuickSwitcher, setShowQuickSwitcher] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
+  const [showTour, setShowTour] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
@@ -579,7 +584,10 @@ export const App: React.FC = () => {
         setAppConfig(cfg);
         const status = await window.osmium.getUpdaterStatus();
         setUpdaterStatus(status);
-        const shouldShowUpdateWindow = cfg.lastSeenVersion !== status.currentVersion;
+        // First run ever: the welcome tour instead of "What's new".
+        const firstRun = !cfg.lastSeenVersion && !cfg.tourSeen;
+        if (firstRun) setShowTour(true);
+        const shouldShowUpdateWindow = !firstRun && cfg.lastSeenVersion !== status.currentVersion;
         // The update check runs in the background and never delays opening the vault.
         void window.osmium.checkForUpdates().catch(() => {});
 
@@ -753,7 +761,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && (e.key.toLowerCase() === 'o' || e.key.toLowerCase() === 'p')) {
+      if (mod && !e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setShowPalette((v) => !v);
+      } else if (mod && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         if (snapshot) setShowQuickSwitcher(true);
       } else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
@@ -1425,6 +1436,73 @@ export const App: React.FC = () => {
   }, []);
 
 
+  // ----- command palette (Ctrl+P) ----------------------------------------------------------------
+  const openStrata = () => {
+    try {
+      localStorage.setItem('osmium.chronology.mode', 'strata');
+    } catch {
+      /* storage unavailable */
+    }
+    openChronologyTab();
+    window.setTimeout(() => window.dispatchEvent(new CustomEvent('osmium:chronology-mode', { detail: 'strata' })), 0);
+  };
+  const openChronologyList = () => {
+    try {
+      localStorage.setItem('osmium.chronology.mode', 'list');
+    } catch {
+      /* storage unavailable */
+    }
+    openChronologyTab();
+    window.setTimeout(() => window.dispatchEvent(new CustomEvent('osmium:chronology-mode', { detail: 'list' })), 0);
+  };
+  const closeTabs = (mode: CloseMode) => {
+    if (!activeColumn?.activeTabId) return;
+    const tabId = activeColumn.activeTabId;
+    setColumns((prev) => prev.map((c) => (c.id === activeColumn.id ? closeTabsInColumn(c, tabId, mode) : c)));
+  };
+  const buildCommands = (): Command[] => {
+    const list: Command[] = [];
+    const add = (c: Command) => list.push(c);
+    const vault = Boolean(snapshot);
+    if (vault) {
+      add({ id: 'note.open', section: 'Notes', title: 'Open a note…', shortcut: 'Mod+O', keywords: 'quick switcher find go to file', run: () => setShowQuickSwitcher(true) });
+      add({ id: 'note.new', section: 'Notes', title: 'New note', keywords: 'create add page', run: () => void handleCreateNote() });
+      add({ id: 'note.voice', section: 'Notes', title: 'New voice note', keywords: 'dictation record speech', run: () => void handleCreateVoiceNote() });
+      add({ id: 'folder.new', section: 'Notes', title: 'New folder', run: () => void handleCreateFolder() });
+      add({ id: 'canvas.new', section: 'Notes', title: 'New moodboard (canvas)', keywords: 'canvas board images', run: () => void handleCreateCanvas() });
+      add({ id: 'kanban.new', section: 'Notes', title: 'New kanban board', keywords: 'tasks todo columns', run: () => void handleCreateKanban() });
+      add({ id: 'search', section: 'Notes', title: 'Search the vault', shortcut: 'Mod+Shift+F', keywords: 'find text tag', run: () => { setLeftOpen(true); setLeftTab('search'); } });
+      if (activeFilePath?.toLowerCase().endsWith('.md')) {
+        const p = activeFilePath;
+        add({ id: 'note.milestone', section: 'Time', title: 'Add a milestone to this note', keywords: '@@ date event chronology', run: () => window.dispatchEvent(new CustomEvent('osmium:add-milestone', { detail: { path: p } })) });
+      }
+      add({ id: 'view.graph', section: 'Views', title: 'Open the graph', shortcut: 'Mod+G', keywords: 'node graph links', run: () => openGlobalGraphTab() });
+      add({ id: 'view.gallery', section: 'Views', title: 'Open the gallery', shortcut: 'Mod+Shift+G', keywords: 'images pictures', run: () => openGalleryTab() });
+      add({ id: 'view.chronology', section: 'Time', title: 'Open Chronology (list)', shortcut: 'Mod+Shift+Y', keywords: 'timeline eras gaps', run: openChronologyList });
+      add({ id: 'view.strata', section: 'Time', title: 'Open Strata (3D city)', keywords: 'city 3d chronology buildings', run: openStrata });
+      add({ id: 'tab.close', section: 'Tabs', title: 'Close this tab', run: () => activeColumn?.activeTabId && closeTab(activeColumn.id, activeColumn.activeTabId) });
+      add({ id: 'tab.closeOthers', section: 'Tabs', title: 'Close other tabs', run: () => closeTabs('others') });
+      add({ id: 'tab.closeAll', section: 'Tabs', title: 'Close all tabs', run: () => closeTabs('all') });
+      add({ id: 'sync.host', section: 'Live collaboration', title: 'Start or manage a live session', keywords: 'sss sync share host collaborate', run: () => void handleClickSSS() });
+    }
+    add({ id: 'sync.join', section: 'Live collaboration', title: 'Join a live session…', keywords: 'sss sync invite link', run: () => setShowJoinSyncModal(true) });
+    add({ id: 'profile', section: 'Live collaboration', title: 'Your profile', keywords: 'name avatar identity', run: () => setShowProfileModal(true) });
+    add({ id: 'view.reading', section: 'Views', title: 'Switch between reading and editing', shortcut: 'Mod+E', keywords: 'preview read live', run: () => setViewMode((m) => (m === 'reading' ? 'live' : 'reading')) });
+    add({ id: 'view.left', section: 'Views', title: 'Show or hide the left sidebar', keywords: 'files explorer panel', run: () => setLeftOpen((v) => !v) });
+    add({ id: 'view.right', section: 'Views', title: 'Show or hide the right sidebar', keywords: 'backlinks outline panel', run: () => setRightOpen((v) => !v) });
+    add({ id: 'view.terminal', section: 'Views', title: 'Show or hide the terminal', shortcut: 'Ctrl+Backquote', keywords: 'console shell', run: () => setTerminalOpen((v) => !v) });
+    add({ id: 'zoom.in', section: 'Views', title: 'Zoom in', shortcut: 'Mod+Plus', run: () => void handleUpdateZoom(editorZoom + 0.1) });
+    add({ id: 'zoom.out', section: 'Views', title: 'Zoom out', shortcut: 'Mod+-', run: () => void handleUpdateZoom(editorZoom - 0.1) });
+    add({ id: 'zoom.reset', section: 'Views', title: 'Reset zoom', shortcut: 'Mod+0', run: () => void handleUpdateZoom(1) });
+    add({ id: 'settings', section: 'App', title: 'Settings', shortcut: 'Mod+,', keywords: 'preferences options theme', run: () => setShowSettings(true) });
+    add({ id: 'vault.switch', section: 'App', title: 'Open another vault…', keywords: 'switch folder', run: () => setShowVaultPicker(true) });
+    add({ id: 'help.tour', section: 'Help', title: 'Take the tour', keywords: 'tutorial guide help onboarding learn', run: () => setShowTour(true) });
+    add({ id: 'help.whatsnew', section: 'Help', title: "What's new", keywords: 'changelog release notes', run: () => setShowWhatsNew(true) });
+    add({ id: 'help.updates', section: 'Help', title: 'Check for updates', run: () => void window.osmium.checkForUpdates() });
+    add({ id: 'palette', section: 'Help', title: 'Command palette', shortcut: 'Mod+P', keywords: 'commands', run: () => setShowPalette(true) });
+    return list;
+  };
+
   return (
     <div className="app-shell">
       {booting && <StartupSplash status={updaterStatus} phaseText={bootPhase} />}
@@ -1539,7 +1617,12 @@ export const App: React.FC = () => {
         <span className="titlebar-brand" aria-label="Made by Soul Render Studios">
           Soul Render Studios
         </span>
-        <AboutMenu version={updaterStatus.currentVersion} onShowWhatsNew={() => setShowWhatsNew(true)} />
+        <AboutMenu
+          version={updaterStatus.currentVersion}
+          onShowWhatsNew={() => setShowWhatsNew(true)}
+          onShowTour={() => setShowTour(true)}
+          onShowPalette={() => setShowPalette(true)}
+        />
 
         {snapshot && syncState.mode !== 'hosting' && (syncState.pendingChanges?.length ?? 0) > 0 && (
           <button
@@ -2366,6 +2449,24 @@ export const App: React.FC = () => {
       </div>
 
       {/* Modals */}
+      {showPalette && <CommandPalette commands={buildCommands()} onClose={() => setShowPalette(false)} />}
+      {showTour && (
+        <WelcomeTour
+          onClose={() => {
+            setShowTour(false);
+            void window.osmium
+              .saveAppConfig({ tourSeen: true, lastSeenVersion: appConfig.lastSeenVersion ?? updaterStatus.currentVersion })
+              .then(setAppConfig)
+              .catch(() => undefined);
+          }}
+          onAction={(action) => {
+            if (action === 'palette') setShowPalette(true);
+            else if (action === 'strata' && snapshot) openStrata();
+            else if (action === 'chronology' && snapshot) openChronologyList();
+            else if (action === 'graph' && snapshot) openGlobalGraphTab();
+          }}
+        />
+      )}
       {showQuickSwitcher && snapshot && (
         <QuickSwitcherModal
           entries={snapshot.entries}

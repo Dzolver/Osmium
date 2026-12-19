@@ -39,6 +39,7 @@ export interface OsmiumAPI {
     editorFont?: string;
     updateFeedUrl?: string;
     lastSeenVersion?: string;
+    tourSeen?: boolean;
   }) => Promise<AppConfig>;
   saveUserProfile: (input: {
     displayName: string;
@@ -114,6 +115,8 @@ export interface OsmiumAPI {
    * Save the world's calendar. In someone else's session it becomes a request for the Vault
    * Master. `conflicts` = dates in the vault that wouldn't fit the new calendar.
    */
+  /** Start the window's vault snapshots over with a full one (after a gap or a reload). */
+  resyncSnapshot: () => Promise<VaultSnapshot | null>;
   /** Node-graph colour per note path (what Strata needs from the graph, without the rest). */
   getNodeColors: (settings: GraphSettings) => Promise<Record<string, string>>;
   /** The Strata city layout: the host's while in someone else's session, else this vault's. */

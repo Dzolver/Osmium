@@ -65,6 +65,14 @@ export async function invokeInternal<T = unknown>(channel: string, ...args: unkn
   return (await fn({ senderFrame: null } as unknown as IpcMainInvokeEvent, ...args)) as T;
 }
 
+/** Applied to every result sent back to the window (not to internal calls). */
+let ipcResultTransform: ((value: unknown) => unknown) | null = null;
+
+/** Turn results into what the window should receive (e.g. vault snapshots as deltas). */
+export function setIpcResultTransform(fn: (value: unknown) => unknown): void {
+  ipcResultTransform = fn;
+}
+
 export function secureHandle(
   channel: string,
   listener: (event: IpcMainInvokeEvent, ...args: any[]) => any
@@ -74,7 +82,13 @@ export function secureHandle(
     if (!isTrustedSender(event)) {
       throw new Error(`Blocked IPC "${channel}" from untrusted frame`);
     }
-    return listener(event, ...args);
+    const result = listener(event, ...args);
+    const t = ipcResultTransform;
+    if (!t) return result;
+    // Transform as the reply is sent, so replies reach the window in the order they're made.
+    return result && typeof (result as Promise<unknown>).then === 'function'
+      ? (result as Promise<unknown>).then((v) => t(v))
+      : t(result);
   });
 }
 

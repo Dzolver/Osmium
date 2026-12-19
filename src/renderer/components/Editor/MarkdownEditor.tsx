@@ -1,8 +1,10 @@
 import type { ChronologyIndex } from '../../../shared/chronology/chronology';
+import { propertyTagCompletions, tagCompletions } from './tagCompletion';
 import { milestoneCards, milestoneInsertPos, refreshMilestonesEffect, type MilestoneContext } from './milestoneCards';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   autocompletion,
+  startCompletion,
   type Completion,
   type CompletionContext,
 } from '@codemirror/autocomplete';
@@ -1297,16 +1299,58 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         };
       }
 
-      const tagMatch = /(?:^|\s)#([A-Za-z_][\w\-/]*)$/.exec(before);
-      if (tagMatch) {
-        const options: Completion[] = ctxRef.current.allTags.map((t) => ({
-          label: t.tag,
-          detail: `${t.count} notes`,
+      // Inside the properties block at the top of the note: `tags:` suggestions.
+      const doc = context.state.doc;
+      if (doc.line(1).text.trim() === '---' && line.number > 1) {
+        let end = 0;
+        for (let n = 2; n <= Math.min(doc.lines, 400); n++) {
+          if (doc.line(n).text.trim() === '---') {
+            end = n;
+            break;
+          }
+        }
+        if (end && line.number < end) {
+          const above: string[] = [];
+          for (let n = Math.max(2, line.number - 60); n < line.number; n++) above.push(doc.line(n).text);
+          const r = propertyTagCompletions(before, above, ctxRef.current.allTags);
+          if (!r) return null;
+          return {
+            from: context.pos - r.replace,
+            options: r.options.map((o) => ({ label: o.label, detail: o.detail, boost: o.boost, type: 'type' })),
+            validFor: /^[\p{L}\p{N}_\-/]*$/u,
+          };
+        }
+      }
+
+      const tagResult = tagCompletions(
+        before,
+        ctxRef.current.allTags,
+        (milestoneCtxRef.current.index?.eras ?? []).map((e) => e.name),
+        context.explicit
+      );
+      if (tagResult) {
+        const options: Completion[] = tagResult.options.map((o) => ({
+          label: o.label,
+          detail: o.detail,
+          boost: o.boost,
           type: 'type',
+          // Choosing "start/" keeps the list open for the era.
+          ...(o.label.endsWith('/')
+            ? {
+                apply: (view: EditorView, _c: Completion, from: number, to: number) => {
+                  view.dispatch({ changes: { from, to, insert: o.label }, selection: { anchor: from + o.label.length } });
+                  window.setTimeout(() => startCompletion(view), 0);
+                },
+              }
+            : {}),
         }));
         return {
-          from: context.pos - tagMatch[1].length,
+          from: context.pos - tagResult.replace,
           options,
+          // Ask again once "start/" or "end/" is typed, so the eras are listed.
+          validFor: tagResult.lifespan
+            ? /^(start|end)\/[\p{L}\p{N}_\-]*$/iu
+            : (text: string) => !/^(start|end)\//i.test(text) && /^[\p{L}\p{N}_\-/]*$/u.test(text),
         };
       }
 

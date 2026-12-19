@@ -22,13 +22,24 @@ export const QuickSwitcherModal: React.FC<QuickSwitcherModalProps> = ({
     const files = entries.filter((e) => e.kind !== 'folder');
     const q = query.trim().toLowerCase();
     if (!q) return files.slice(0, 25);
-    return files
-      .filter(
-        (e) =>
-          e.basename.toLowerCase().includes(q) ||
-          e.path.toLowerCase().includes(q)
-      )
-      .slice(0, 25);
+    // Best matches first: the exact name, then names starting with it, then names and paths
+    // containing it. (Before 0.13.2 the first 25 hits in vault order were shown, which could hide
+    // the exact note in a large vault.)
+    const rank = (e: VaultEntry) => {
+      const name = e.basename.toLowerCase();
+      if (name === q) return 0;
+      if (name.startsWith(q)) return 1;
+      const i = name.indexOf(q);
+      if (i >= 0) return 2 + Math.min(i, 50) / 100;
+      return e.path.toLowerCase().includes(q) ? 3 : -1;
+    };
+    const hits: Array<{ e: VaultEntry; r: number }> = [];
+    for (const e of files) {
+      const r = rank(e);
+      if (r >= 0) hits.push({ e, r });
+    }
+    hits.sort((a, b) => a.r - b.r || a.e.basename.length - b.e.basename.length);
+    return hits.slice(0, 25).map((h) => h.e);
   }, [entries, query]);
 
   useEffect(() => {
