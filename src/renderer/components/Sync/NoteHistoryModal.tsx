@@ -215,9 +215,9 @@ export const NoteHistoryModal: React.FC<NoteHistoryModalProps> = ({
                         borderRadius: 3,
                         background:
                           line.type === 'add'
-                            ? 'rgba(122, 158, 126, 0.16)'
+                            ? 'color-mix(in srgb, var(--accent-sage) 16%, transparent)'
                             : line.type === 'remove'
-                              ? 'rgba(176, 110, 120, 0.16)'
+                              ? 'color-mix(in srgb, var(--accent-rose) 16%, transparent)'
                               : 'transparent',
                         color:
                           line.type === 'add'

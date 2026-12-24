@@ -197,7 +197,7 @@ export function formatOrdinal(
   return formatDate(d);
 }
 
-const DATE_RE = /^(\d{1,7})(?:-(\d{1,4})(?:-(\d{1,4}))?)?$/;
+export const DATE_RE = /^(\d{1,7})(?:-(\d{1,4})(?:-(\d{1,4}))?)?$/;
 
 /** Parse `1200`, `1200-03` or `1200-03-14`, checked against the calendar. */
 export function parseDate(

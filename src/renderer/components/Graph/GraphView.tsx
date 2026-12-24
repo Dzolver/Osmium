@@ -30,6 +30,7 @@ import {
 import { GraphControls } from './GraphControls';
 import { Maximize2, Play, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { GRAPH_MUTED_SWATCHES } from '../../../shared/constants';
+import { shownColor } from '../../../shared/colorVision';
 import type {
   GraphEdge,
   GraphNode,
@@ -94,11 +95,11 @@ function nodeColorFor(
 ): string {
   if (eink) return node.kind === 'unresolved' ? tc.textSecondary : tc.textPrimary;
   if (node.kind === 'unresolved') return s.unresolvedColor;
-  if (node.kind === 'tag') return node.color || s.tagColor;
-  if (node.kind === 'attachment') return node.color || s.attachmentColor;
-  if (s.colorBy === 'none') return s.nodeColor;
-  if (s.colorBy === 'folder') return folderColor(node.path, GRAPH_MUTED_SWATCHES) ?? s.nodeColor;
-  return node.color || s.nodeColor;
+  if (node.kind === 'tag') return shownColor(node.color || s.tagColor);
+  if (node.kind === 'attachment') return shownColor(node.color || s.attachmentColor);
+  if (s.colorBy === 'none') return shownColor(s.nodeColor);
+  if (s.colorBy === 'folder') return shownColor(folderColor(node.path, GRAPH_MUTED_SWATCHES) ?? s.nodeColor);
+  return shownColor(node.color || s.nodeColor);
 }
 
 /** Which cluster a node belongs to for "pull groups together" (null = not clustered). */

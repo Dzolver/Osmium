@@ -1,4 +1,3 @@
-import { emitTagClick } from '../../tags/tagEvents';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FontPicker } from '../Common/FontPicker';
 import { NOTE_FONT_PROPERTY, resolveFont, type FontOption } from '../../../shared/fonts';
@@ -22,7 +21,6 @@ import {
   SeparatorHorizontal,
   Star,
   Table,
-  Tag,
   Underline,
   ZoomIn,
   ZoomOut,
@@ -49,6 +47,7 @@ import {
   type ChronologyIndex,
 } from '../../../shared/chronology/chronology';
 import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor';
+import { NoteDetailsForm } from './NoteDetailsForm';
 import { ReadingView } from './ReadingView';
 
 interface NoteWorkspaceProps {
@@ -129,7 +128,6 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   const titleFromPath =
     parsedNote?.title ?? notePath.split('/').pop()?.replace(/\.md$/i, '') ?? '';
   const [titleDraft, setTitleDraft] = useState(titleFromPath);
-  const [showProperties, setShowProperties] = useState(true);
   const [showColorMenu, setShowColorMenu] = useState(false);
   const [showTableMenu, setShowTableMenu] = useState(false);
 
@@ -389,10 +387,6 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   };
 
   const folder = getPosixDirname(notePath);
-  const fmEntries = Object.entries(parsedNote?.frontmatter ?? {}).filter(
-    ([k]) => k.toLowerCase() !== 'tags' && k.toLowerCase() !== 'tag'
-  );
-
   // Per-note font: the note's `font` property (falls back to the default editor font).
   const noteFont = useMemo(() => {
     try {
@@ -407,7 +401,9 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
       const next = font
         ? setFrontmatter(content, { [NOTE_FONT_PROPERTY]: font.family })
         : setFrontmatter(content, {}, [NOTE_FONT_PROPERTY]);
-      if (next !== content) onChangeContent(next);
+      if (next === content) return;
+      if (editorHandleRef.current) editorHandleRef.current.editText(() => next);
+      else onChangeContent(next);
     } catch {
       // Invalid YAML frontmatter: leave the note untouched.
     }
@@ -760,14 +756,14 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           >
             <button
               className="icon-btn"
-              title="Zoom Out (Ctrl+-)"
+              title="Smaller note text (Ctrl+Alt+-, or Ctrl + wheel over the note)"
               onClick={() => adjustZoom(-0.1)}
             >
               <ZoomOut size={13} />
             </button>
             <button
               onClick={() => onZoomChange(1)}
-              title="Reset Zoom (Ctrl+0)"
+              title="Reset note text size"
               style={{
                 fontSize: 11,
                 color: 'var(--text-secondary)',
@@ -779,7 +775,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
             </button>
             <button
               className="icon-btn"
-              title="Zoom In (Ctrl+=)"
+              title="Bigger note text (Ctrl+Alt+=, or Ctrl + wheel over the note)"
               onClick={() => adjustZoom(0.1)}
             >
               <ZoomIn size={13} />
@@ -933,59 +929,18 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Properties & Tags Strip */}
-      {showProperties && ((parsedNote?.tags.length ?? 0) > 0 || fmEntries.length > 0) && (
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: 6,
-            padding: '7px 18px',
-            borderBottom: '1px solid var(--border-subtle)',
-            background: 'color-mix(in srgb, var(--bg-elevated) 55%, transparent)',
-            fontSize: 12,
-          }}
-        >
-          {fmEntries.map(([key, val]) => (
-            <span
-              key={key}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                padding: '2px 8px',
-                borderRadius: 4,
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <span style={{ color: 'var(--accent-blue)', fontWeight: 500 }}>{key}:</span>
-              <span style={{ color: 'var(--text-primary)' }}>
-                {Array.isArray(val) ? val.join(', ') : String(val)}
-              </span>
-            </span>
-          ))}
-
-          {(parsedNote?.tags ?? []).map((t) => (
-            <span
-              key={t}
-              className="tag-pill"
-              title={`#${t}: click to see notes with this tag`}
-              onClick={(e) => emitTagClick(t, e.clientX, e.clientY)}
-            >
-              <Tag size={10} />#{t}
-            </span>
-          ))}
-
-          <button
-            style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-muted)' }}
-            onClick={() => setShowProperties(false)}
-          >
-            Hide properties
-          </button>
-        </div>
+      {/* Tags, places, dates and other properties as a form (0.14); source mode shows them as text */}
+      {viewMode !== 'source' && (
+        <NoteDetailsForm
+          key={notePath}
+          notePath={notePath}
+          content={content}
+          allTags={allTags}
+          chronologyIndex={chronologyIndex}
+          readOnly={readOnly || viewMode !== 'live'}
+          onEdit={(change) => editorHandleRef.current?.editText(change)}
+          onEditAsText={() => onViewModeChange('source')}
+        />
       )}
 
       {/* Main Editor, Reading View, or Dual Page Book Mode */}
@@ -1066,13 +1021,16 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           justifyContent: 'space-between',
           fontSize: 11.5,
           color: 'var(--text-muted)',
+          gap: 14,
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
         }}
       >
         <span>
           {parsedNote?.wordCount ?? 0} words · {parsedNote?.charCount ?? content.length} chars
         </span>
-        <span>
-          Right-click selected text for Fix Grammar / Summarize · Zoom: {Math.round(editorZoom * 100)}%
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          Right-click selected text for Fix Grammar / Summarize · Text: {Math.round(editorZoom * 100)}%
         </span>
       </div>
     </div>

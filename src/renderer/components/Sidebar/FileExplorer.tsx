@@ -172,27 +172,27 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   const renderIcon = (entry: VaultEntry, isOpen: boolean) => {
     if (entry.kind === 'folder') {
       return isOpen ? (
-        <FolderOpen size={14} color="#8B92A0" />
+        <FolderOpen size={14} color="var(--text-secondary)" />
       ) : (
-        <Folder size={14} color="#8B92A0" />
+        <Folder size={14} color="var(--text-secondary)" />
       );
     }
     if (entry.kind === 'canvas') {
-      return <LayoutGrid size={14} color="#C49A6C" />;
+      return <LayoutGrid size={14} color="var(--accent-amber)" />;
     }
     if (entry.kind === 'kanban') {
-      return <KanbanSquare size={14} color="#967BB6" />;
+      return <KanbanSquare size={14} color="var(--accent-plum)" />;
     }
     if (entry.kind === 'attachment') {
       if (entry.attachmentCategory === 'image') {
-        return <FileImage size={14} color="#7A9E7E" />;
+        return <FileImage size={14} color="var(--accent-sage)" />;
       }
       if (entry.attachmentCategory === 'audio') {
-        return <FileMusic size={14} color="#967BB6" />;
+        return <FileMusic size={14} color="var(--accent-plum)" />;
       }
-      return <FileText size={14} color="#8B92A0" />;
+      return <FileText size={14} color="var(--text-secondary)" />;
     }
-    return <FileText size={14} color="#6B8CAE" />;
+    return <FileText size={14} color="var(--accent-blue)" />;
   };
 
   const renderNode = (entry: VaultEntry, depth: number): React.ReactNode => {
@@ -244,9 +244,9 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
         >
           {isFolder ? (
             isExpanded ? (
-              <ChevronDown size={13} color="#636A78" />
+              <ChevronDown size={13} color="var(--text-muted)" />
             ) : (
-              <ChevronRight size={13} color="#636A78" />
+              <ChevronRight size={13} color="var(--text-muted)" />
             )
           ) : (
             <span style={{ width: 13, display: 'inline-block' }} />
@@ -263,10 +263,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             {entry.kind === 'markdown' ? entry.basename : entry.name}
           </span>
           {entry.kind === 'canvas' && (
-            <span style={{ fontSize: 10, color: '#C49A6C', opacity: 0.75 }}>canvas</span>
+            <span style={{ fontSize: 10, color: 'var(--accent-amber)', opacity: 0.75 }}>canvas</span>
           )}
           {entry.kind === 'kanban' && (
-            <span style={{ fontSize: 10, color: '#967BB6', opacity: 0.75 }}>kanban</span>
+            <span style={{ fontSize: 10, color: 'var(--accent-plum)', opacity: 0.75 }}>kanban</span>
           )}
         </div>
         {isFolder && isExpanded && entry.children && (
@@ -372,7 +372,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
         >
           <Search
             size={13}
-            color="#636A78"
+            color="var(--text-muted)"
             style={{ position: 'absolute', left: 8, pointerEvents: 'none' }}
           />
           <input

@@ -1,8 +1,10 @@
+import { createPortal } from 'react-dom';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Plus, SquareTerminal, X } from 'lucide-react';
+import { PanelBottom, PanelLeft, PanelRight, Plus, SquareTerminal, X } from 'lucide-react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
+import { dockAt, type TerminalDock, type TerminalLayout } from './terminalDock';
 
 interface Session {
   id: string;
@@ -14,8 +16,17 @@ interface Session {
 interface Props {
   /** Bumped by the parent whenever theme/appearance changes, to re-read colours. */
   themeKey: string;
+  layout: TerminalLayout;
+  /** `done` is false while dragging the divider. */
+  onLayoutChange: (next: TerminalLayout, done: boolean) => void;
   onClose: () => void;
 }
+
+const DOCK_NAMES: Record<TerminalDock, string> = {
+  left: 'Terminal on the left',
+  bottom: 'Terminal below',
+  right: 'Terminal on the right',
+};
 
 function cssVar(name: string, fallback: string): string {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -24,6 +35,7 @@ function cssVar(name: string, fallback: string): string {
 
 function terminalTheme() {
   const eink = document.documentElement.dataset.appearance === 'eink';
+  const vision = document.documentElement.dataset.colorVision;
   const fg = cssVar('--text-primary', '#c8cdd6');
   const bg = cssVar('--bg-editor', '#1b1e24');
   return {
@@ -39,7 +51,17 @@ function terminalTheme() {
           brightRed: '#111111', brightGreen: '#111111', brightYellow: '#111111', brightBlue: '#111111',
           brightMagenta: '#111111', brightCyan: '#111111', brightWhite: '#111111',
         }
-      : {}),
+      : vision
+        ? {
+            // Programs use red/green for bad/good: draw them as the theme's safe pair.
+            red: cssVar('--accent-rose', fg), brightRed: cssVar('--accent-rose', fg),
+            green: cssVar('--accent-blue', fg), brightGreen: cssVar('--accent-blue', fg),
+            yellow: cssVar('--accent-amber', fg), brightYellow: cssVar('--accent-amber', fg),
+            blue: cssVar('--accent-plum', fg), brightBlue: cssVar('--accent-plum', fg),
+            magenta: cssVar('--accent-plum', fg), brightMagenta: cssVar('--accent-plum', fg),
+            cyan: cssVar('--accent-teal', fg), brightCyan: cssVar('--accent-teal', fg),
+          }
+        : {}),
   };
 }
 
@@ -138,10 +160,10 @@ const TerminalView: React.FC<{ session: Session; visible: boolean; themeKey: str
   return <div ref={hostRef} className="terminal-host" style={{ display: visible ? 'block' : 'none' }} />;
 };
 
-export const TerminalPanel: React.FC<Props> = ({ themeKey, onClose }) => {
+export const TerminalPanel: React.FC<Props> = ({ themeKey, layout, onLayoutChange, onClose }) => {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [height, setHeight] = useState(260);
+  const panelRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const creating = useRef(false);
 
@@ -188,24 +210,98 @@ export const TerminalPanel: React.FC<Props> = ({ themeKey, onClose }) => {
   sessionsRef.current = sessions;
   useEffect(() => () => sessionsRef.current.forEach((s) => void window.osmium.terminalKill(s.id)), []);
 
+  const { dock } = layout;
+  const beside = dock !== 'bottom';
+  const area = () => panelRef.current?.parentElement?.getBoundingClientRect() ?? null;
+
   const startResize = (e: React.PointerEvent) => {
-    const startY = e.clientY;
-    const startH = height;
-    const move = (ev: PointerEvent) => setHeight(Math.min(window.innerHeight * 0.75, Math.max(120, startH + (startY - ev.clientY))));
+    e.preventDefault();
+    const box = area();
+    if (!box) return;
+    let latest = layout;
+    const move = (ev: PointerEvent) => {
+      const s = beside
+        ? (dock === 'right' ? box.right - ev.clientX : ev.clientX - box.left) / box.width
+        : (box.bottom - ev.clientY) / box.height;
+      const share = Math.min(0.8, Math.max(0.15, s));
+      latest = beside ? { ...layout, side: share } : { ...layout, bottom: share };
+      onLayoutChange(latest, false);
+    };
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      onLayoutChange(latest, true);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+
+  const dropStyle = (d: TerminalDock): React.CSSProperties => {
+    const box = area();
+    if (!box) return { display: 'none' };
+    const width = d === 'bottom' ? box.width : box.width * layout.side;
+    const height = d === 'bottom' ? box.height * layout.bottom : box.height;
+    return { left: d === 'right' ? box.right - width : box.left, top: box.bottom - height, width, height };
+  };
+
+  // Drag the header to another side of the main view.
+  const [dropDock, setDropDock] = useState<TerminalDock | null>(null);
+  const startMove = (e: React.PointerEvent) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    const box = area();
+    if (!box) return;
+    const from = { x: e.clientX, y: e.clientY };
+    let target: TerminalDock | null = null;
+    const move = (ev: PointerEvent) => {
+      if (!target && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < 8) return;
+      target = dockAt((ev.clientX - box.left) / box.width, (ev.clientY - box.top) / box.height);
+      setDropDock(target);
+    };
+    const finish = (commit: boolean) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('keydown', key, true);
+      setDropDock(null);
+      if (commit && target && target !== dock) onLayoutChange({ ...layout, dock: target }, true);
+    };
+    const up = () => finish(true);
+    const cancel = () => finish(false);
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      finish(false);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('keydown', key, true);
   };
 
   const active = sessions.find((s) => s.id === activeId);
 
   return (
-    <div className="terminal-panel" style={{ height }}>
+    <div
+      ref={panelRef}
+      className={`terminal-panel dock-${dock}`}
+      style={{ flexBasis: `${(beside ? layout.side : layout.bottom) * 100}%` }}
+    >
+      {dropDock &&
+        createPortal(
+          <div className="terminal-drop" style={dropStyle(dropDock)} aria-hidden="true">
+            <span>{DOCK_NAMES[dropDock]}</span>
+          </div>,
+          document.body
+        )}
       <div className="terminal-resize" onPointerDown={startResize} title="Drag to resize" />
-      <div className="terminal-tabs">
+      <div
+        className="terminal-tabs"
+        onPointerDown={startMove}
+        title="Drag this bar to move the terminal beside or below your notes"
+      >
         <SquareTerminal size={14} style={{ color: 'var(--text-secondary)', marginLeft: 4 }} />
         {sessions.map((s, i) => (
           <div
@@ -233,7 +329,21 @@ export const TerminalPanel: React.FC<Props> = ({ themeKey, onClose }) => {
           <Plus size={14} />
         </button>
         <div style={{ flex: 1 }} />
-        {active && <span className="terminal-cwd" title={active.cwd}>{active.cwd}</span>}
+        {active && !beside && <span className="terminal-cwd" title={active.cwd}>{active.cwd}</span>}
+        <div className="terminal-docks" role="group" aria-label="Terminal position">
+          {(['left', 'bottom', 'right'] as const).map((d) => (
+            <button
+              key={d}
+              className={`icon-btn ${dock === d ? 'active' : ''}`}
+              aria-label={DOCK_NAMES[d]}
+              aria-pressed={dock === d}
+              title={DOCK_NAMES[d]}
+              onClick={() => onLayoutChange({ ...layout, dock: d }, true)}
+            >
+              {d === 'left' ? <PanelLeft size={14} /> : d === 'bottom' ? <PanelBottom size={14} /> : <PanelRight size={14} />}
+            </button>
+          ))}
+        </div>
         <button className="icon-btn" onClick={onClose} title="Close terminal panel (Ctrl+`)">
           <X size={14} />
         </button>

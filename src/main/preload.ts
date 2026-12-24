@@ -4,6 +4,7 @@ import type { OsmiumAPI } from '../shared/ipc';
 const api: OsmiumAPI = {
   getAppConfig: () => ipcRenderer.invoke('osmium:getAppConfig'),
   saveAppConfig: (partial) => ipcRenderer.invoke('osmium:saveAppConfig', partial),
+  setUiScale: (scale) => ipcRenderer.invoke('osmium:setUiScale', scale),
   checkForUpdates: () => ipcRenderer.invoke('osmium:checkForUpdates'),
   installUpdateNow: () => ipcRenderer.invoke('osmium:installUpdateNow'),
   downloadUpdate: () => ipcRenderer.invoke('osmium:downloadUpdate'),

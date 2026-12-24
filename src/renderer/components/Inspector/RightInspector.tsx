@@ -288,7 +288,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
-                              color: ol.isResolved ? 'var(--text-primary)' : '#C49A6C',
+                              color: ol.isResolved ? 'var(--text-primary)' : 'var(--accent-amber)',
                             }}
                           >
                             {ol.targetName}

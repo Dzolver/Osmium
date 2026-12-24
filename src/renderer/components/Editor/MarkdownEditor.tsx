@@ -1,4 +1,5 @@
 import type { ChronologyIndex } from '../../../shared/chronology/chronology';
+import { formEdit, hiddenProperties, hiddenUntil, textChange } from './hiddenProperties';
 import { propertyTagCompletions, tagCompletions } from './tagCompletion';
 import { milestoneCards, milestoneInsertPos, refreshMilestonesEffect, type MilestoneContext } from './milestoneCards';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -119,6 +120,8 @@ export interface MarkdownEditorHandle {
    * `@@` the user typed); otherwise it goes where its date belongs among the note's milestones.
    */
   insertMilestone: (line: string, at: number, replaceLineFrom?: number) => void;
+  /** Change the text from outside the editor (the note details form); can be undone with Ctrl+Z. */
+  editText: (change: (text: string) => string) => void;
 }
 
 interface MarkdownEditorProps {
@@ -1503,7 +1506,12 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 
     const state = EditorState.create({
       doc: content,
+      selection: { anchor: mode === 'live' ? hiddenUntil(content.replace(/\r\n?/g, '\n')) : 0 },
       extensions: [
+        hiddenProperties(
+          () => ctxRef.current.mode === 'live',
+          (tr) => tr.effects.some((e) => e.is(refreshDecorationsEffect))
+        ),
         historyCompartment.of([history(), keymap.of(historyKeymap)]),
         collabCompartment.of([]),
         readOnlyCompartment.of(readOnlyExt(readOnly)),
@@ -1794,6 +1802,12 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           });
           view.focus();
         },
+        editText: (change) => {
+          if (view.state.readOnly) return;
+          const text = view.state.doc.toString();
+          const changes = textChange(text, change(text).replace(/\r\n?/g, '\n'));
+          if (changes) view.dispatch({ changes, annotations: formEdit.of(true), userEvent: 'input.form' });
+        },
         addImages: (files: File[]) => {
           addImagesAt(view, view.state.selection.main.head, files);
         },
@@ -1811,12 +1825,9 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   useEffect(() => {
     const view = viewRef.current;
     if (!view || syncActiveRef.current) return;
-    const current = view.state.doc.toString();
-    if (current !== content) {
-      view.dispatch({
-        changes: { from: 0, to: current.length, insert: content },
-      });
-    }
+    // Only the part that differs, so the cursor and scroll position stay put.
+    const changes = textChange(view.state.doc.toString(), content.replace(/\r\n?/g, '\n'));
+    if (changes) view.dispatch({ changes });
   }, [content]);
 
   // Real-time Yjs collaboration lifecycle for the open note

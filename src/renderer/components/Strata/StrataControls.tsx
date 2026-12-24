@@ -1,3 +1,4 @@
+import { shownColor } from '../../../shared/colorVision';
 import React from 'react';
 import { X } from 'lucide-react';
 import type { ChronologyIndex } from '../../../shared/chronology/chronology';
@@ -166,7 +167,7 @@ export const StrataControls: React.FC<Props> = ({
         ) : (
           groups.map((g) => (
             <label key={g.id} className="gc-field strata-shape-row">
-              <span className="strata-swatch" style={{ background: g.color }} />
+              <span className="strata-swatch" style={{ background: shownColor(g.color) }} />
               <span className="strata-group-query" title={g.query}>
                 {g.query}
               </span>

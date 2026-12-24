@@ -1,3 +1,4 @@
+import { shownColor } from '../../../shared/colorVision';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Compass, Crosshair, Flag, Loader2, Maximize, Search, SlidersHorizontal, X } from 'lucide-react';
 import {
@@ -280,6 +281,9 @@ export const StrataView: React.FC<StrataViewProps> = ({
     };
   }, [isGuest]);
 
+  // Changes with the theme (themeTick re-renders), so buildings switch to and from safe colors.
+  const colorVision = document.documentElement.dataset.colorVision ?? '';
+
   useEffect(() => {
     let alive = true;
     void window.osmium.getNodeColors(graphSettings).then((byPath) => {
@@ -289,7 +293,7 @@ export const StrataView: React.FC<StrataViewProps> = ({
       const c = new Map<string, string | undefined>();
       const groupOf = new Map<string, string>();
       for (const [path, color] of Object.entries(byPath)) {
-        c.set(path, color);
+        c.set(path, shownColor(color));
         const grp = byColor.get(color.toLowerCase());
         if (grp) groupOf.set(path, grp);
       }
@@ -299,7 +303,7 @@ export const StrataView: React.FC<StrataViewProps> = ({
     return () => {
       alive = false;
     };
-  }, [graphSettings, snapshot.notes]);
+  }, [graphSettings, snapshot.notes, colorVision]);
 
   const links = useMemo(() => {
     const out: Array<[string, string]> = [];

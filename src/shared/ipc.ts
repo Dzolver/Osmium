@@ -35,12 +35,15 @@ export interface OsmiumAPI {
   saveAppConfig: (partial: {
     theme?: ThemeSettings;
     editorZoom?: number;
+    uiScale?: number;
     graphNodeHoverPreview?: boolean;
     editorFont?: string;
     updateFeedUrl?: string;
     lastSeenVersion?: string;
     tourSeen?: boolean;
   }) => Promise<AppConfig>;
+  /** Resize the interface now, without saving (saveAppConfig({ uiScale }) saves it). */
+  setUiScale: (scale: number) => Promise<void>;
   saveUserProfile: (input: {
     displayName: string;
     handle: string;

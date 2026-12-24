@@ -231,6 +231,8 @@ export interface ThemePreset {
   id: string;
   name: string;
   mode: ThemeMode;
+  /** Set on the color-blind safe themes: which kind of color blindness it is made for. */
+  colorVision?: 'red-green' | 'blue-yellow';
   colors: ThemeColors;
 }
 
@@ -537,6 +539,8 @@ export interface AppConfig {
   lastVaultPath: string | null;
   theme?: ThemeSettings;
   editorZoom?: number;
+  /** Size of the whole interface (0.14): 0.8–2, 1.15 by default. */
+  uiScale?: number;
   graphNodeHoverPreview?: boolean;
   /** Default note font id from FONT_CATALOG (Settings → General). */
   editorFont?: string;

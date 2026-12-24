@@ -79,7 +79,7 @@ export const QuickSwitcherModal: React.FC<QuickSwitcherModalProps> = ({
             borderBottom: '1px solid var(--border-subtle)',
           }}
         >
-          <Search size={16} color="#5E9EA0" />
+          <Search size={16} color="var(--accent-teal)" />
           <input
             autoFocus
             value={query}
@@ -118,9 +118,9 @@ export const QuickSwitcherModal: React.FC<QuickSwitcherModalProps> = ({
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 {item.kind === 'canvas' ? (
-                  <LayoutGrid size={14} color="#C49A6C" />
+                  <LayoutGrid size={14} color="var(--accent-amber)" />
                 ) : (
-                  <FileText size={14} color="#6B8CAE" />
+                  <FileText size={14} color="var(--accent-blue)" />
                 )}
                 <span style={{ fontWeight: 500 }}>{item.basename}</span>
               </span>

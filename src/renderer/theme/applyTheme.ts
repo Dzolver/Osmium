@@ -1,5 +1,6 @@
+import { setColorVision } from '../../shared/colorVision';
 import { resolveAppearance } from '../../shared/themes';
-import type { AppearanceSettings, ThemeColors } from '../../shared/types';
+import type { AppearanceSettings, ThemeColors, ThemePreset } from '../../shared/types';
 
 const VAR_NAMES: Record<keyof ThemeColors, string> = {
   bgPrimary: '--bg-primary',
@@ -28,8 +29,18 @@ const HEX = /^#[0-9a-fA-F]{3,8}$/;
  * Apply colours + appearance (flat / frosted glass / e-ink) to the document. Used both at boot
  * (from the theme the main process passes in the URL) and whenever settings change.
  */
-export function applyThemeToDocument(colors: Partial<ThemeColors>, appearance: AppearanceSettings): void {
+export function applyThemeToDocument(
+  colors: Partial<ThemeColors>,
+  appearance: AppearanceSettings,
+  preset?: Pick<ThemePreset, 'colorVision' | 'mode'>
+): void {
   const root = document.documentElement;
+  // Color-blind safe themes: also swaps Osmium's saved palette colors (graph groups, swatches) and
+  // turns on cues that don't rely on color (underlined links).
+  const vision = appearance.style === 'eink' ? undefined : preset?.colorVision;
+  setColorVision(vision ?? null, preset?.mode ?? 'dark');
+  if (vision) root.dataset.colorVision = `${vision}-${preset!.mode}`;
+  else delete root.dataset.colorVision;
   for (const [key, cssVar] of Object.entries(VAR_NAMES) as Array<[keyof ThemeColors, string]>) {
     const v = colors[key];
     if (typeof v === 'string' && HEX.test(v)) root.style.setProperty(cssVar, v);

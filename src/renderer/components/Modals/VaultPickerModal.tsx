@@ -35,7 +35,7 @@ export const VaultPickerModal: React.FC<VaultPickerModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div>
-          <div style={{ fontSize: 20, fontWeight: 600, color: '#D4D9E2' }}>Osmium</div>
+          <div style={{ fontSize: 20, fontWeight: 600, color: 'var(--text-primary)' }}>Osmium</div>
           <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
             Local-first Markdown knowledge &amp; world-building workspace. Your notes stay as plain files on your disk.
           </div>
@@ -47,7 +47,7 @@ export const VaultPickerModal: React.FC<VaultPickerModalProps> = ({
             style={{ justifyContent: 'flex-start', padding: '10px 14px' }}
             onClick={onOpenExisting}
           >
-            <FolderOpen size={16} color="#5E9EA0" />
+            <FolderOpen size={16} color="var(--accent-teal)" />
             <span>Open Local Folder as Vault...</span>
           </button>
 
@@ -56,7 +56,7 @@ export const VaultPickerModal: React.FC<VaultPickerModalProps> = ({
             style={{ justifyContent: 'flex-start', padding: '10px 14px' }}
             onClick={() => onCreateVault(true)}
           >
-            <Sparkles size={16} color="#C49A6C" />
+            <Sparkles size={16} color="var(--accent-amber)" />
             <span>Create Starter World-Building Vault (Aethelgard Archive)...</span>
           </button>
 
@@ -65,7 +65,7 @@ export const VaultPickerModal: React.FC<VaultPickerModalProps> = ({
             style={{ justifyContent: 'flex-start', padding: '10px 14px' }}
             onClick={() => onCreateVault(false)}
           >
-            <FolderPlus size={16} color="#6B8CAE" />
+            <FolderPlus size={16} color="var(--accent-blue)" />
             <span>Create Empty Vault...</span>
           </button>
 
@@ -74,7 +74,7 @@ export const VaultPickerModal: React.FC<VaultPickerModalProps> = ({
             style={{ justifyContent: 'flex-start', padding: '10px 14px' }}
             onClick={onJoinSync}
           >
-            <Sparkles size={16} color="#967BB6" />
+            <Sparkles size={16} color="var(--accent-plum)" />
             <span>Join Shared Sync Session via Link...</span>
           </button>
         </div>

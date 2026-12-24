@@ -2,6 +2,15 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.14.0 — A Bigger Interface, a Details Form and Note Templates (2026-12-25)
+
+- **Bigger, Resizable Interface:** Everything is a little larger by default (115% of the old size). Hold Ctrl and scroll over a sidebar, toolbar or menu to resize the whole interface, or press Ctrl++ / Ctrl+- (Ctrl+0 resets), from 80% to 200%. It's also in Settings. Over a note, Ctrl + scroll still changes only the note text; its keys are now Ctrl+Alt++ and Ctrl+Alt+-.
+- **Color-Blind Friendly Themes:** Settings has four new themes: Red-Green Safe (for protanopia and deuteranopia) and Blue-Yellow Safe (for tritanopia), each dark and light. Their colors were checked against simulations of each kind of color blindness, and they also apply to the graph, Strata and the terminal. Links are underlined too. A live session's host can't replace your theme while one of these is on.
+- **Terminal Beside Your Notes:** The terminal now opens as a split on the right. Drag its top bar to move it below or to the left, or use the buttons on it; running commands keep going. Osmium remembers the place and size.
+- **Details Form for Tags:** Each note has a Details form at the top: tags, location, group, start and end, and any other fields. It suggests what you already use and checks dates as you type. The raw properties text is hidden in live preview and still there in source mode. For older notes, one click moves #tags that stand on their own lines into the form.
+- **Note Templates:** New notes (Ctrl+N) can start from a template: Profile, Design Document, Literature Event, Coding Specification or Light Novel Chapter. Or start blank, and turn the question off if you never want it.
+- **Safer Property Edits:** Changing one property now leaves the comments, order and style of the others as they were, and scrollbars follow light themes.
+
 ## 0.13.2 — A Welcome Tour, a Command Palette and Faster Big Vaults (2026-12-20)
 
 - **Welcome Tour:** New to Osmium? A short tour with a screenshot of each step walks through notes and links, tags, the command palette, setting up a timeline, lifespans, @@ milestones, finding gaps, Strata and live sessions. Replay it any time from About ▸ Take the tour.

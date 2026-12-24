@@ -40,7 +40,15 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
-## What's new in 0.13.2
+## What's new in 0.14.0
+
+- **Bigger, resizable interface:** a larger default size, and **Ctrl + scroll** over the interface (or **Ctrl +** / **Ctrl −**) from 80% to 200%.
+- **Color-blind friendly themes** in Settings, for red-green and blue-yellow color blindness, in dark and light. They cover the graph, Strata and the terminal too.
+- **Terminal beside your notes:** opens as a split on the right; drag its top bar to move it below or to the left.
+- **Details form:** fill in a note's tags, location, group, dates and other fields instead of typing them as Markdown. Guide: [docs/NOTES.md](docs/NOTES.md).
+- **Note templates:** Profile, Design Document, Literature Event, Coding Specification and Light Novel Chapter (**Ctrl+N**).
+
+### 0.13.2
 
 - **Welcome tour** for first-time users, with screenshots of each step: notes and links, tags, the command palette, setting up a timeline, lifespans, `@@` milestones, gaps, Strata and live sessions. Replay it any time from **About ▸ Take the tour**.
 - **Command palette (Ctrl+P, ⌘P on a Mac):** search every command, with its shortcut on the right. The quick switcher stays on **Ctrl+O**.

@@ -176,6 +176,113 @@ export const THEME_PRESETS: ThemePreset[] = [
       cursorColor: '#073642',
     },
   },
+  // Color-blind safe themes (0.14). The accents were chosen by simulating each kind of color vision
+  // and keeping every pair well apart (tests/colorVision.test.ts checks this). Accent keys keep
+  // their names, but the hues differ: "sage" and "rose" also differ in lightness, for example.
+  {
+    id: 'colorblind-red-green-dark',
+    name: 'Red-Green Safe (Dark)',
+    mode: 'dark',
+    colorVision: 'red-green',
+    colors: {
+      bgPrimary: '#15181D',
+      bgEditor: '#1A1D23',
+      bgElevated: '#1F232B',
+      bgSurface: '#232833',
+      bgHover: '#292F39',
+      bgActive: '#354052',
+      textPrimary: '#E6EAF1',
+      textSecondary: '#B4BCCA',
+      textMuted: '#919BAC',
+      borderSubtle: '#343B49',
+      borderStrong: '#5A6579',
+      accentTeal: '#63A48C',
+      accentBlue: '#8FDCFF',
+      accentAmber: '#FFDF23',
+      accentSage: '#D2FFBC',
+      accentRose: '#D1883B',
+      accentPlum: '#A680FF',
+      cursorColor: '#FFDF23',
+    },
+  },
+  {
+    id: 'colorblind-red-green-light',
+    name: 'Red-Green Safe (Light)',
+    mode: 'light',
+    colorVision: 'red-green',
+    colors: {
+      bgPrimary: '#E9EDF3',
+      bgEditor: '#F6F8FB',
+      bgElevated: '#EEF1F6',
+      bgSurface: '#E7EBF2',
+      bgHover: '#E3E8F0',
+      bgActive: '#CBD6E6',
+      textPrimary: '#161B24',
+      textSecondary: '#3E4859',
+      textMuted: '#566073',
+      borderSubtle: '#C6CEDB',
+      borderStrong: '#8793A6',
+      accentTeal: '#054158',
+      accentBlue: '#0555F6',
+      accentAmber: '#9F5400',
+      accentSage: '#346F58',
+      accentRose: '#650100',
+      accentPlum: '#7D4EB4',
+      cursorColor: '#0555F6',
+    },
+  },
+  {
+    id: 'colorblind-blue-yellow-dark',
+    name: 'Blue-Yellow Safe (Dark)',
+    mode: 'dark',
+    colorVision: 'blue-yellow',
+    colors: {
+      bgPrimary: '#15181D',
+      bgEditor: '#1A1D23',
+      bgElevated: '#1F232B',
+      bgSurface: '#232833',
+      bgHover: '#292F39',
+      bgActive: '#354052',
+      textPrimary: '#E6EAF1',
+      textSecondary: '#B4BCCA',
+      textMuted: '#919BAC',
+      borderSubtle: '#343B49',
+      borderStrong: '#5A6579',
+      accentTeal: '#DAFFF5',
+      accentBlue: '#758FFF',
+      accentAmber: '#FBD858',
+      accentSage: '#53F87E',
+      accentRose: '#FF6352',
+      accentPlum: '#DF64EB',
+      cursorColor: '#DAFFF5',
+    },
+  },
+  {
+    id: 'colorblind-blue-yellow-light',
+    name: 'Blue-Yellow Safe (Light)',
+    mode: 'light',
+    colorVision: 'blue-yellow',
+    colors: {
+      bgPrimary: '#E9EDF3',
+      bgEditor: '#F6F8FB',
+      bgElevated: '#EEF1F6',
+      bgSurface: '#E7EBF2',
+      bgHover: '#E3E8F0',
+      bgActive: '#CBD6E6',
+      textPrimary: '#161B24',
+      textSecondary: '#3E4859',
+      textMuted: '#566073',
+      borderSubtle: '#C6CEDB',
+      borderStrong: '#8793A6',
+      accentTeal: '#00453C',
+      accentBlue: '#245AE8',
+      accentAmber: '#783900',
+      accentSage: '#696726',
+      accentRose: '#D10000',
+      accentPlum: '#C30087',
+      cursorColor: '#D10000',
+    },
+  },
 ];
 
 export const DEFAULT_THEME_SETTINGS: ThemeSettings = {
@@ -309,4 +416,10 @@ export function resolveTheme(settings?: ThemeSettings): {
     ...(settings?.customColors ?? {}),
   };
   return { preset, mode: preset.mode, colors, appearance };
+}
+
+/** True when the chosen theme is one of the color-blind safe ones (and e-ink isn't covering it). */
+export function isColorSafeTheme(settings?: ThemeSettings): boolean {
+  const { preset, appearance } = resolveTheme(settings);
+  return Boolean(preset.colorVision) && appearance.style !== 'eink';
 }

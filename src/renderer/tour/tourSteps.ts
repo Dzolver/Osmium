@@ -36,11 +36,20 @@ export const TOUR_STEPS: TourStep[] = [
     action: { label: 'Open the graph', run: 'graph' },
   },
   {
-    id: 'tags',
-    title: 'Tag anything with #',
+    id: 'templates',
+    title: 'Start from a template',
     body: [
-      'Type `#` and Osmium suggests the tags you already use. Tags can be nested: `#location/harbor`.',
-      'Click a tag to see every note that has it.',
+      'Press `Ctrl+N` for a new note. Start blank, or from a Profile, Design Document, Literature Event, Coding Specification or Light Novel Chapter.',
+      'A template is only a starting point: change or delete anything in it.',
+    ],
+    shot: shot('templates'),
+  },
+  {
+    id: 'tags',
+    title: 'Fill in tags like a form',
+    body: [
+      'The Details form at the top of each note holds its tags, location, group and dates. Start typing and pick from what you already use, or press Enter to add something new.',
+      'Click a tag to see every note that has it. Typing `#tag` in the text still works too.',
     ],
     shot: shot('tags'),
   },
@@ -52,6 +61,15 @@ export const TOUR_STEPS: TourStep[] = [
     ],
     shot: shot('palette'),
     action: { label: 'Try the command palette', run: 'palette' },
+  },
+  {
+    id: 'workspace',
+    title: 'Make it comfortable',
+    body: [
+      'Hold `Ctrl` and scroll over a sidebar or toolbar to resize the interface, or press `Ctrl++` and `Ctrl+-`. Over a note, the same scroll changes only the note text.',
+      'The terminal (`Ctrl+backtick`) opens beside your notes. Drag its top bar to move it below or to the other side. Color-blind friendly themes are in Settings.',
+    ],
+    shot: shot('workspace'),
   },
   {
     id: 'timeline',
@@ -67,8 +85,8 @@ export const TOUR_STEPS: TourStep[] = [
     id: 'lifespan',
     title: 'Give a note a lifespan',
     body: [
-      'Write when something begins and ends, as properties (`start: 1350`) or as tags anywhere in the text: `#start/1350` and `#end/Second-Age`.',
-      'Dates can be a year, `1350-03` or `1350-03-12`, or an era name. In tags, write dashes for spaces.',
+      'Fill in Starts and Ends in the Details form. A date can be a year, `1350-03`, `1350-03-12` or the name of an era.',
+      'You can also write them in the text as `#start/1350` and `#end/Second-Age`, with dashes for spaces.',
     ],
     shot: shot('lifespan'),
   },

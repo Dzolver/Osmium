@@ -26,7 +26,8 @@ import type {
   UserProfile,
   VaultConfig,
 } from '../shared/types';
-import { DEFAULT_THEME_SETTINGS, resolveTheme } from '../shared/themes';
+import { clampUiScale } from '../shared/uiScale';
+import { DEFAULT_THEME_SETTINGS, isColorSafeTheme, resolveTheme } from '../shared/themes';
 import { createSampleWorldbuildingVault } from './services/sampleVault';
 import { DictationService } from './services/dictationService';
 import {
@@ -203,7 +204,8 @@ const syncClientService = new SyncClientService(vaultService, {
   onSharedPrefsReceived: async (payload) => {
     if (payload.theme) {
       const cfg = await readAppConfig();
-      await writeAppConfig({ ...cfg, theme: payload.theme });
+      // Keep a color-blind safe theme: it's the user's accessibility choice, not the host's.
+      if (!isColorSafeTheme(cfg.theme)) await writeAppConfig({ ...cfg, theme: payload.theme });
     }
     if (payload.graph) {
       const vc = vaultService.getConfig();
@@ -242,6 +244,7 @@ async function readAppConfig(): Promise<AppConfig> {
       lastVaultPath: parsed.lastVaultPath ?? null,
       theme: parsed.theme ?? DEFAULT_THEME_SETTINGS,
       editorZoom: typeof parsed.editorZoom === 'number' ? parsed.editorZoom : 1,
+      uiScale: clampUiScale(parsed.uiScale),
       graphNodeHoverPreview:
         typeof parsed.graphNodeHoverPreview === 'boolean' ? parsed.graphNodeHoverPreview : true,
       editorFont: typeof parsed.editorFont === 'string' ? parsed.editorFont : undefined,
@@ -361,9 +364,27 @@ async function ensureOwnershipOnNewVault(vaultPath: string): Promise<void> {
   }
 }
 
+/** The drawn window buttons (Windows) must match the title bar, which grows with the interface. */
+const TITLE_BAR_HEIGHT = 36;
+let currentUiScale = 1;
+
+function applyUiScale(win: BrowserWindow, scale: number): void {
+  currentUiScale = scale;
+  win.webContents.setZoomFactor(scale);
+  if (process.platform === 'win32') {
+    try {
+      win.setTitleBarOverlay({ height: Math.round(TITLE_BAR_HEIGHT * scale) - 1 });
+    } catch {
+      // Not available on this platform.
+    }
+  }
+}
+
 async function createWindow(): Promise<void> {
   const cfg = await readAppConfig();
   const resolved = resolveTheme(cfg.theme);
+  const uiScale = clampUiScale(cfg.uiScale);
+  currentUiScale = uiScale;
   const appRoot = process.env.OSMIUM_APP_ROOT || path.resolve(__dirname, '..');
   const bundledRoot = process.env.OSMIUM_BUNDLED_ROOT || path.resolve(__dirname, '..');
 
@@ -382,10 +403,11 @@ async function createWindow(): Promise<void> {
           titleBarOverlay: {
             color: resolved.colors.bgPrimary,
             symbolColor: resolved.colors.textSecondary,
-            height: 36,
+            height: Math.round(TITLE_BAR_HEIGHT * uiScale) - 1,
           },
         }),
     webPreferences: {
+      zoomFactor: uiScale,
       preload: path.join(appRoot, 'dist-electron', 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -395,6 +417,10 @@ async function createWindow(): Promise<void> {
       spellcheck: true,
     },
   });
+
+  // Chromium keeps its own zoom per page, so set ours again once the page is there.
+  const win = mainWindow;
+  win.webContents.on('did-finish-load', () => applyUiScale(win, currentUiScale));
 
   // Hand the resolved look to the page so the very first frame (splash, vault picker) already
   // matches the chosen theme / frosted glass / e-ink, before settings finish loading.
@@ -560,6 +586,7 @@ function registerIpcHandlers(): void {
       partial: {
         theme?: ThemeSettings;
         editorZoom?: number;
+        uiScale?: number;
         graphNodeHoverPreview?: boolean;
         editorFont?: string;
         updateFeedUrl?: string;
@@ -581,6 +608,7 @@ function registerIpcHandlers(): void {
         ...cfg,
         ...(partial.theme !== undefined ? { theme: partial.theme } : {}),
         ...(partial.editorZoom !== undefined ? { editorZoom: partial.editorZoom } : {}),
+        ...(partial.uiScale !== undefined ? { uiScale: clampUiScale(partial.uiScale) } : {}),
         ...(partial.graphNodeHoverPreview !== undefined
           ? { graphNodeHoverPreview: partial.graphNodeHoverPreview }
           : {}),
@@ -603,7 +631,7 @@ function registerIpcHandlers(): void {
             mainWindow.setTitleBarOverlay({
               color: resolved.colors.bgPrimary,
               symbolColor: resolved.colors.textSecondary,
-              height: 36,
+              height: Math.round(TITLE_BAR_HEIGHT * currentUiScale) - 1,
             });
           } catch {
             // Ignore on platforms where titleBarOverlay is unavailable
@@ -621,6 +649,10 @@ function registerIpcHandlers(): void {
       return { ...next, userProfilePrivateKey: undefined, mcpToken: undefined };
     }
   );
+
+  secureHandle('osmium:setUiScale', (_e, scale: unknown) => {
+    if (mainWindow) applyUiScale(mainWindow, clampUiScale(scale));
+  });
 
   secureHandle('osmium:checkForUpdates', () => updaterService.checkForUpdates());
   secureHandle('osmium:installUpdateNow', () => updaterService.installUpdateNow());

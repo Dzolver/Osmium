@@ -35,7 +35,7 @@ const errors = [];
 win.on('pageerror', (e) => errors.push(e.message));
 await app.evaluate(({ BrowserWindow }) => {
   const w = BrowserWindow.getAllWindows()[0];
-  w.setContentSize(1280, 720);
+  w.setContentSize(1440, 810);
 });
 await win.waitForSelector('.tree-row', { timeout: 120000 });
 await win.waitForTimeout(800);
@@ -48,7 +48,9 @@ await fs.mkdir(tmp);
 const shot = async (name) => {
   await win.waitForTimeout(700);
   const png = path.join(tmp, `${name}.png`);
-  await win.screenshot({ path: png });
+  // Not page.screenshot(): it crops the window when the interface is scaled.
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
+  await fs.writeFile(png, Buffer.from(b64, 'base64'));
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', png, '-vf', 'scale=1280:-2', '-c:v', 'libwebp', '-quality', '82', path.join(out, `${name}.webp`)]);
   console.log('shot', name);
 };
@@ -77,16 +79,32 @@ await win.click('.cm-line:has-text("The oldest lantern town")', { position: { x:
 await shot('milestones');
 
 await openNote('Tobin Ash');
-// Put the cursor after the tags line and start a tag.
-await win.click('.cm-content');
-await win.keyboard.press(`${mod}+End`);
-await win.keyboard.type('\nTrades in glass from #lo');
-await win.waitForSelector('.cm-tooltip-autocomplete', { timeout: 5000 }).catch(() => undefined);
+await win.click('.nd-link:has-text("Move")');
+await win.click('input[aria-label="Add a place"]');
+await win.waitForSelector('.nd-list');
 await shot('tags');
 await esc();
-await win.keyboard.press(`${mod}+z`);
+
+await win.keyboard.press(`${mod}+n`);
+await win.waitForSelector('.new-note');
+await win.keyboard.type('Kestrel Vane');
+await win.click('.template-card:has-text("Profile")');
+await shot('templates');
+await esc();
+
+await win.keyboard.press('Control+`');
+await win.waitForSelector('.terminal-panel .xterm');
+await win.waitForTimeout(800);
+// A plain prompt: no user or computer name in the picture.
+await win.keyboard.type("PS1='$ '; clear\n");
+await win.waitForTimeout(400);
+await win.keyboard.type('ls\n');
+await shot('workspace');
+await win.click('button[title^="Close terminal panel"]');
 
 await openNote('Ilse Corran');
+await win.click('.nd-link:has-text("Move")');
+await win.waitForTimeout(500);
 await shot('lifespan');
 
 await win.keyboard.press(`${mod}+p`);

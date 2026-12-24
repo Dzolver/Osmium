@@ -34,7 +34,7 @@ export const TagsPanel: React.FC<TagsPanelProps> = ({ tags, onSelectTag }) => {
               onClick={() => onSelectTag(item.tag)}
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Hash size={13} color="#7A9E7E" />
+                <Hash size={13} color="var(--accent-sage)" />
                 <span>{item.tag}</span>
               </span>
               <span

@@ -548,7 +548,14 @@ export class VaultService {
     }
     const unique = await this.ensureUniquePath(norm);
     const title = getPosixBasename(unique).slice(0, -3);
-    const body = content ?? `# ${title}\n\n`;
+    // "Untitled" can become "Untitled 2": keep the heading of given text in step with the file name.
+    const asked = getPosixBasename(norm).slice(0, -3);
+    const body =
+      content === undefined
+        ? `# ${title}\n\n`
+        : asked === title
+          ? content
+          : content.replace(/^# .*$/m, (h) => (h === `# ${asked}` ? `# ${title}` : h));
     const snapshot = await this.writeFile(unique, body);
     return { path: unique, snapshot };
   }

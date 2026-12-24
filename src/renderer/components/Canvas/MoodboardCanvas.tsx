@@ -999,17 +999,17 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
         }}
       >
         <button className="low-btn" onClick={addTextCard} title="Add Text Card">
-          <StickyNote size={14} color="#C49A6C" /> Card
+          <StickyNote size={14} color="var(--accent-amber)" /> Card
         </button>
         <button
           className="low-btn"
           onClick={() => setShowNotePicker((v) => !v)}
           title="Add Linked Vault Note"
         >
-          <FileText size={14} color="#5E9EA0" /> Note
+          <FileText size={14} color="var(--accent-teal)" /> Note
         </button>
         <button className="low-btn" onClick={addImagesFromPicker} title="Add Local Image">
-          <ImagePlus size={14} color="#7A9E7E" /> Image
+          <ImagePlus size={14} color="var(--accent-sage)" /> Image
         </button>
 
         <div style={{ width: 1, height: 20, background: 'var(--border-subtle)', margin: '0 2px' }} />
@@ -1189,7 +1189,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
                 className="context-menu-item"
                 onClick={() => addNoteCard(n.path)}
               >
-                <FileText size={13} color="#5E9EA0" />
+                <FileText size={13} color="var(--accent-teal)" />
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {n.basename}
                 </span>

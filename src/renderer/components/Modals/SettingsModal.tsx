@@ -1,5 +1,5 @@
 import React from 'react';
-import { CalendarClock, Check, Moon, Puzzle, RotateCcw, Settings2, Sun, X } from 'lucide-react';
+import { CalendarClock, Check, Minus, Moon, Plus, Puzzle, RotateCcw, Settings2, Sun, X } from 'lucide-react';
 import { McpPluginPanel } from '../Plugins/McpPluginPanel';
 import soulRenderMark from '../../assets/soulrender-mark.svg';
 import { FontPicker } from '../Common/FontPicker';
@@ -7,7 +7,8 @@ import { UpdatePanel } from '../Common/UpdatePanel';
 import { AppearanceSection } from './AppearanceSection';
 import { DEFAULT_EDITOR_FONT_ID, type FontOption } from '../../../shared/fonts';
 import { resolveTheme, THEME_PRESETS } from '../../../shared/themes';
-import type { ParsedNote, ThemeColors, ThemeSettings, UpdaterStatus, VaultChronologySettings, VaultSnapshot } from '../../../shared/types';
+import { DEFAULT_UI_SCALE, stepUiScale, UI_SCALE_MAX, UI_SCALE_MIN } from '../../../shared/uiScale';
+import type { ParsedNote, ThemeColors, ThemePreset, ThemeSettings, UpdaterStatus, VaultChronologySettings, VaultSnapshot } from '../../../shared/types';
 import type { ChronologyIndex } from '../../../shared/chronology/chronology';
 import { TimelineSetupPanel } from '../Chronology/TimelineSetupPanel';
 
@@ -20,6 +21,8 @@ interface SettingsModalProps {
   onUpdateTheme: (next: ThemeSettings) => void;
   onUpdateZoom: (nextZoom: number) => void;
   onUpdateHoverPreview: (enabled: boolean) => void;
+  uiScale: number;
+  onUpdateUiScale: (next: number) => void;
   onUpdateFeedUrl: (nextUrl: string) => void;
   onShowReleaseNotes: () => void;
   onClose: () => void;
@@ -48,6 +51,42 @@ const COLOR_FIELDS: Array<{ key: keyof ThemeColors; label: string }> = [
   { key: 'cursorColor', label: 'Text Cursor (Caret)' },
 ];
 
+const ThemeGrid: React.FC<{
+  presets: ThemePreset[];
+  selectedId: string;
+  onPick: (id: string) => void;
+  hint?: (p: ThemePreset) => string;
+}> = ({ presets, selectedId, onPick, hint }) => (
+  <div className="theme-grid">
+    {presets.map((p) => {
+      const isSelected = p.id === selectedId;
+      const swatches = p.colorVision
+        ? [p.colors.accentTeal, p.colors.accentBlue, p.colors.accentAmber, p.colors.accentSage, p.colors.accentRose, p.colors.accentPlum]
+        : [p.colors.bgPrimary, p.colors.bgEditor, p.colors.textPrimary, p.colors.accentTeal, p.colors.cursorColor];
+      return (
+        <button
+          key={p.id}
+          className={`theme-card ${isSelected ? 'active' : ''}`}
+          aria-pressed={isSelected}
+          onClick={() => onPick(p.id)}
+        >
+          {p.mode === 'dark' ? <Moon size={14} color="var(--text-secondary)" /> : <Sun size={14} color="var(--text-secondary)" />}
+          <span className="theme-card-text">
+            <span className="theme-card-name">{p.name}</span>
+            {hint && <span className="theme-card-hint">{hint(p)}</span>}
+            <span className="theme-card-swatches" style={{ background: p.colors.bgEditor }}>
+              {swatches.map((c, i) => (
+                <span key={i} style={{ background: c }} />
+              ))}
+            </span>
+          </span>
+          {isSelected && <Check size={15} color="var(--accent-teal)" />}
+        </button>
+      );
+    })}
+  </div>
+);
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   themeSettings,
   editorZoom,
@@ -63,6 +102,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToast,
   editorFont,
   onUpdateEditorFont,
+  uiScale,
+  onUpdateUiScale,
   chronology,
 }) => {
   const { preset, colors } = resolveTheme(themeSettings);
@@ -129,7 +170,57 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <McpPluginPanel onToast={onToast} />
           ) : (
           <>
+          <section>
+            <div className="settings-label">Interface size</div>
+            <div className="ui-scale-row">
+              <button
+                className="low-btn"
+                aria-label="Smaller interface"
+                disabled={uiScale <= UI_SCALE_MIN}
+                onClick={() => onUpdateUiScale(stepUiScale(uiScale, -1))}
+              >
+                <Minus size={14} />
+              </button>
+              <output className="ui-scale-value" aria-live="polite">
+                {Math.round(uiScale * 100)}%
+              </output>
+              <button
+                className="low-btn"
+                aria-label="Bigger interface"
+                disabled={uiScale >= UI_SCALE_MAX}
+                onClick={() => onUpdateUiScale(stepUiScale(uiScale, 1))}
+              >
+                <Plus size={14} />
+              </button>
+              <button className="low-btn" onClick={() => onUpdateUiScale(DEFAULT_UI_SCALE)}>
+                Reset
+              </button>
+            </div>
+            <div className="settings-hint">
+              Everything gets bigger or smaller: menus, sidebars, notes and views. Or hold <kbd>Ctrl</kbd> and scroll
+              over any part of the interface, or press <kbd>Ctrl</kbd> <kbd>+</kbd> / <kbd>Ctrl</kbd> <kbd>−</kbd>.
+            </div>
+          </section>
+
           <AppearanceSection themeSettings={themeSettings} onUpdateTheme={onUpdateTheme} />
+
+          <section>
+            <div className="settings-label">Color-blind friendly themes</div>
+            <ThemeGrid
+              presets={THEME_PRESETS.filter((p) => p.colorVision)}
+              selectedId={preset.id}
+              onPick={(id) => onUpdateTheme({ ...themeSettings, presetId: id, customColors: {} })}
+              hint={(p) =>
+                p.colorVision === 'red-green'
+                  ? 'For protanopia and deuteranopia'
+                  : 'For tritanopia'
+              }
+            />
+            <div className="settings-hint">
+              High-contrast colors that stay apart, in menus, notes, the graph and Strata. Links are also underlined.
+              {themeSettings.appearance?.style === 'eink' ? ' E-ink is on and covers these colors; choose Flat or Frosted Glass above to see them.' : ''}
+            </div>
+          </section>
 
           {/* Editor font */}
           <section>
@@ -174,67 +265,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               Theme Presets (Dark &amp; Light)
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-              {THEME_PRESETS.map((p) => {
-                const isSelected = p.id === preset.id;
-                return (
-                  <button
-                    key={p.id}
-                    onClick={() =>
-                      onUpdateTheme({
-                        ...themeSettings,
-                        presetId: p.id,
-                        customColors: {},
-                      })
-                    }
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '10px 12px',
-                      borderRadius: 'var(--radius-md)',
-                      background: isSelected ? 'var(--bg-active)' : 'var(--bg-surface)',
-                      border: `1.5px solid ${
-                        isSelected ? 'var(--accent-teal)' : 'var(--border-subtle)'
-                      }`,
-                      textAlign: 'left',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      {p.mode === 'dark' ? (
-                        <Moon size={14} color={p.colors.accentTeal} />
-                      ) : (
-                        <Sun size={14} color={p.colors.accentAmber} />
-                      )}
-                      <div>
-                        <div style={{ fontSize: 13, fontWeight: 500 }}>{p.name}</div>
-                        <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
-                          {[
-                            p.colors.bgPrimary,
-                            p.colors.bgEditor,
-                            p.colors.textPrimary,
-                            p.colors.accentTeal,
-                            p.colors.cursorColor,
-                          ].map((swatch, idx) => (
-                            <span
-                              key={idx}
-                              style={{
-                                width: 12,
-                                height: 12,
-                                borderRadius: 3,
-                                background: swatch,
-                                border: '1px solid rgba(128,128,128,0.35)',
-                              }}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                    {isSelected && <Check size={15} color="var(--accent-teal)" />}
-                  </button>
-                );
-              })}
-            </div>
+            <ThemeGrid
+              presets={THEME_PRESETS.filter((p) => !p.colorVision)}
+              selectedId={preset.id}
+              onPick={(id) => onUpdateTheme({ ...themeSettings, presetId: id, customColors: {} })}
+            />
           </section>
 
           {/* Custom Element Colors */}
@@ -333,7 +368,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 marginBottom: 8,
               }}
             >
-              Editor Zoom ({Math.round(editorZoom * 100)}%)
+              Note text size ({Math.round(editorZoom * 100)}%)
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <input

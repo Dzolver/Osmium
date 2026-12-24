@@ -10,6 +10,43 @@ export interface ReleaseNoteEntry {
 
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.14.0',
+    title: 'A Bigger Interface, a Details Form and Note Templates',
+    date: '2026-12-25',
+    highlights: [
+      {
+        category: 'Bigger, Resizable Interface',
+        description:
+          'Everything is a little larger by default (115% of the old size). Hold Ctrl and scroll over a sidebar, toolbar or menu to resize the whole interface, or press Ctrl++ / Ctrl+- (Ctrl+0 resets), from 80% to 200%. It\'s also in Settings. Over a note, Ctrl + scroll still changes only the note text; its keys are now Ctrl+Alt++ and Ctrl+Alt+-.',
+      },
+      {
+        category: 'Color-Blind Friendly Themes',
+        description:
+          'Settings has four new themes: Red-Green Safe (for protanopia and deuteranopia) and Blue-Yellow Safe (for tritanopia), each dark and light. Their colors were checked against simulations of each kind of color blindness, and they also apply to the graph, Strata and the terminal. Links are underlined too. A live session\'s host can\'t replace your theme while one of these is on.',
+      },
+      {
+        category: 'Terminal Beside Your Notes',
+        description:
+          'The terminal now opens as a split on the right. Drag its top bar to move it below or to the left, or use the buttons on it; running commands keep going. Osmium remembers the place and size.',
+      },
+      {
+        category: 'Details Form for Tags',
+        description:
+          'Each note has a Details form at the top: tags, location, group, start and end, and any other fields. It suggests what you already use and checks dates as you type. The raw properties text is hidden in live preview and still there in source mode. For older notes, one click moves #tags that stand on their own lines into the form.',
+      },
+      {
+        category: 'Note Templates',
+        description:
+          'New notes (Ctrl+N) can start from a template: Profile, Design Document, Literature Event, Coding Specification or Light Novel Chapter. Or start blank, and turn the question off if you never want it.',
+      },
+      {
+        category: 'Safer Property Edits',
+        description:
+          'Changing one property now leaves the comments, order and style of the others as they were, and scrollbars follow light themes.',
+      },
+    ],
+  },
+  {
     version: '0.13.2',
     title: 'A Welcome Tour, a Command Palette and Faster Big Vaults',
     date: '2026-12-20',

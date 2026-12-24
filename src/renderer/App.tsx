@@ -27,6 +27,8 @@ import { TAG_CLICK_EVENT, type TagClickDetail } from './tags/tagEvents';
 import { TagNotesPopover } from './tags/TagNotesPopover';
 import { CommandPalette } from './commands/CommandPalette';
 import type { Command } from './commands/commands';
+import { NewNoteModal } from './components/Modals/NewNoteModal';
+import { NOTE_TEMPLATES, templateContent, type TemplateId } from '../shared/noteTemplates';
 import { WelcomeTour } from './tour/WelcomeTour';
 import { closeTabsInColumn, moveTab, type CloseMode } from './tabOps';
 import { getReleaseNoteForVersion } from '../shared/changelog';
@@ -37,9 +39,11 @@ import {
   stripMdExtension,
 } from '../shared/constants';
 import { MIN_SYNC_APP_VERSION } from '../shared/sync/syncProtocol';
-import { DEFAULT_THEME_SETTINGS, resolveTheme } from '../shared/themes';
+import { DEFAULT_THEME_SETTINGS, isColorSafeTheme, resolveTheme } from '../shared/themes';
 import { DEFAULT_EDITOR_FONT_ID, resolveFont } from '../shared/fonts';
 import { applyThemeToDocument } from './theme/applyTheme';
+import { setColorVision } from '../shared/colorVision';
+import { clampUiScale, DEFAULT_UI_SCALE, stepUiScale } from '../shared/uiScale';
 import type {
   AppConfig,
   EditorViewMode,
@@ -86,6 +90,7 @@ import { EmptyNotesModal } from './components/Modals/EmptyNotesModal';
 import type { GalleryGrid } from '../shared/galleryGrid';
 import { AboutMenu } from './components/Common/AboutMenu';
 import { TerminalPanel } from './components/Terminal/TerminalPanel';
+import { loadTerminalLayout, saveTerminalLayout, type TerminalDock } from './components/Terminal/terminalDock';
 import { getEditorView } from './components/Editor/editorRegistry';
 import type { McpActiveContext, McpApprovalDecision, McpUiRequest } from '../shared/mcp';
 
@@ -139,6 +144,7 @@ export const App: React.FC = () => {
     lastVaultPath: null,
     theme: DEFAULT_THEME_SETTINGS,
     editorZoom: 1,
+    uiScale: DEFAULT_UI_SCALE,
   });
   const [booting, setBooting] = useState(true);
   const [bootPhase, setBootPhase] = useState('Checking for updates...');
@@ -158,6 +164,7 @@ export const App: React.FC = () => {
   const [showTour, setShowTour] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [terminalLayout, setTerminalLayout] = useState(loadTerminalLayout);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [showSyncModal, setShowSyncModal] = useState(false);
   const [syncModalTab, setSyncModalTab] = useState<'overview' | 'review' | undefined>(undefined);
@@ -235,9 +242,15 @@ export const App: React.FC = () => {
 
   const themeSettings = appConfig.theme ?? DEFAULT_THEME_SETTINGS;
   const editorZoom = appConfig.editorZoom ?? 1;
+  const uiScale = clampUiScale(appConfig.uiScale);
   const graphNodeHoverPreview = appConfig.graphNodeHoverPreview ?? true;
   const updateFeedUrl = appConfig.updateFeedUrl ?? '';
-  const resolvedTheme = useMemo(() => resolveTheme(themeSettings), [themeSettings]);
+  const resolvedTheme = useMemo(() => {
+    const t = resolveTheme(themeSettings);
+    // Before the first render with this theme, so views draw saved colors correctly straight away.
+    setColorVision(t.appearance.style === 'eink' ? null : t.preset.colorVision, t.preset.mode);
+    return t;
+  }, [themeSettings]);
   const editorFont = useMemo(
     () => resolveFont(appConfig.editorFont ?? DEFAULT_EDITOR_FONT_ID) ?? resolveFont(DEFAULT_EDITOR_FONT_ID)!,
     [appConfig.editorFont]
@@ -247,9 +260,27 @@ export const App: React.FC = () => {
     document.documentElement.style.setProperty('--editor-font', editorFont.stack);
   }, [editorFont]);
 
+  useEffect(() => {
+    document.documentElement.style.setProperty('--ui-scale', String(uiScale));
+  }, [uiScale]);
+
+  // With a large interface (or a small window) there isn't room for both sidebars and the note:
+  // close the right one when that happens. It can be opened again with its button.
+  useEffect(() => {
+    let narrow = false;
+    const check = () => {
+      const now = window.innerWidth < 940;
+      if (now && !narrow) setRightOpen(false);
+      narrow = now;
+    };
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, []);
+
   // Apply live CSS variables for the theme, custom overrides and appearance mode
   useEffect(() => {
-    applyThemeToDocument(resolvedTheme.colors, resolvedTheme.appearance);
+    applyThemeToDocument(resolvedTheme.colors, resolvedTheme.appearance, resolvedTheme.preset);
   }, [resolvedTheme]);
 
   const showToast = useCallback((msg: string) => {
@@ -636,7 +667,8 @@ export const App: React.FC = () => {
     });
     const unsubPrefs = window.osmium.onSharedPrefsReceived(async ({ graph, theme }) => {
       if (theme) {
-        setAppConfig((prev) => ({ ...prev, theme }));
+        // A color-blind safe theme is an accessibility choice: the host's theme never replaces it.
+        setAppConfig((prev) => (isColorSafeTheme(prev.theme) ? prev : { ...prev, theme }));
       }
       if (graph) {
         setSnapshot((prev) =>
@@ -739,6 +771,45 @@ export const App: React.FC = () => {
     setAppConfig(nextCfg);
   }, []);
 
+  // Interface size: applied at once, saved when the changes stop.
+  const uiScaleRef = useRef(uiScale);
+  uiScaleRef.current = uiScale;
+  const uiScaleSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleUpdateUiScale = useCallback(
+    (next: number, announce = true) => {
+      const scale = clampUiScale(next);
+      if (scale !== uiScaleRef.current) {
+        uiScaleRef.current = scale;
+        void window.osmium.setUiScale(scale);
+        setAppConfig((prev) => ({ ...prev, uiScale: scale }));
+        if (uiScaleSaveTimer.current) clearTimeout(uiScaleSaveTimer.current);
+        uiScaleSaveTimer.current = setTimeout(() => void window.osmium.saveAppConfig({ uiScale: scale }), 400);
+      }
+      if (announce) showToast(`Interface size: ${Math.round(scale * 100)}%`);
+    },
+    [showToast]
+  );
+
+  // Ctrl + mouse wheel over the interface resizes it. Over a note, a graph, a board or Strata the
+  // wheel already has a job there (those handlers call preventDefault), so this stays out of the way.
+  useEffect(() => {
+    let acc = 0;
+    let last = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.defaultPrevented || e.deltaY === 0) return;
+      e.preventDefault();
+      if (e.timeStamp - last > 400 || Math.sign(acc) !== Math.sign(e.deltaY)) acc = 0;
+      last = e.timeStamp;
+      // One wheel notch is about 100; trackpads send many small steps.
+      acc += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+      if (Math.abs(acc) < 50) return;
+      handleUpdateUiScale(stepUiScale(uiScaleRef.current, acc < 0 ? 1 : -1));
+      acc = 0;
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onWheel);
+  }, [handleUpdateUiScale]);
+
   const handleUpdateEditorFont = async (fontId: string) => {
     setAppConfig((prev) => ({ ...prev, editorFont: fontId }));
     const nextCfg = await window.osmium.saveAppConfig({ editorFont: fontId });
@@ -764,6 +835,9 @@ export const App: React.FC = () => {
       if (mod && !e.shiftKey && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setShowPalette((v) => !v);
+      } else if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        if (snapshot) setNewNote((v) => v ?? { folder: '', template: 'blank' });
       } else if (mod && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         if (snapshot) setShowQuickSwitcher(true);
@@ -789,20 +863,26 @@ export const App: React.FC = () => {
       } else if (mod && e.key === ',') {
         e.preventDefault();
         setShowSettings((v) => !v);
-      } else if (mod && (e.key === '=' || e.key === '+')) {
+      } else if (mod && e.altKey && (e.code === 'Equal' || e.code === 'NumpadAdd')) {
         e.preventDefault();
         void handleUpdateZoom(editorZoom + 0.1);
-      } else if (mod && e.key === '-') {
+      } else if (mod && e.altKey && (e.code === 'Minus' || e.code === 'NumpadSubtract')) {
         e.preventDefault();
         void handleUpdateZoom(editorZoom - 0.1);
-      } else if (mod && e.key === '0') {
+      } else if (mod && !e.altKey && (e.key === '=' || e.key === '+')) {
         e.preventDefault();
-        void handleUpdateZoom(1);
+        handleUpdateUiScale(stepUiScale(uiScaleRef.current, 1));
+      } else if (mod && !e.altKey && (e.key === '-' || e.key === '_')) {
+        e.preventDefault();
+        handleUpdateUiScale(stepUiScale(uiScaleRef.current, -1));
+      } else if (mod && !e.altKey && !e.shiftKey && e.key === '0') {
+        e.preventDefault();
+        handleUpdateUiScale(DEFAULT_UI_SCALE);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [snapshot, openGlobalGraphTab, openGalleryTab, openChronologyTab, editorZoom, handleUpdateZoom]);
+  }, [snapshot, openGlobalGraphTab, openGalleryTab, openChronologyTab, editorZoom, handleUpdateZoom, handleUpdateUiScale]);
 
   const handleOpenExistingVault = async () => {
     const folder = await window.osmium.pickVaultFolder();
@@ -827,9 +907,24 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleCreateNote = async (folderPath = '', title = 'Untitled') => {
+  const [newNote, setNewNote] = useState<{ folder: string; template: TemplateId } | null>(null);
+  const [skipTemplates, setSkipTemplates] = useState(() => {
+    try {
+      return localStorage.getItem('osmium.newNote.skipTemplates') === '1';
+    } catch {
+      return false;
+    }
+  });
+  /** The New Note buttons: ask for a name and template, unless the user turned that off. */
+  const startNewNote = (folder = '') => {
+    if (!snapshot) return;
+    if (skipTemplates) void handleCreateNote(folder);
+    else setNewNote({ folder, template: 'blank' });
+  };
+
+  const handleCreateNote = async (folderPath = '', title = 'Untitled', template: TemplateId = 'blank') => {
     const rel = folderPath ? `${folderPath}/${title}.md` : `${title}.md`;
-    const res = await window.osmium.createNote(rel);
+    const res = await window.osmium.createNote(rel, template === 'blank' ? undefined : templateContent(template, title));
     setSnapshot(res.snapshot);
     setRefreshToken((n) => n + 1);
     const content = await window.osmium.readFile(res.path);
@@ -1466,7 +1561,11 @@ export const App: React.FC = () => {
     const vault = Boolean(snapshot);
     if (vault) {
       add({ id: 'note.open', section: 'Notes', title: 'Open a note…', shortcut: 'Mod+O', keywords: 'quick switcher find go to file', run: () => setShowQuickSwitcher(true) });
-      add({ id: 'note.new', section: 'Notes', title: 'New note', keywords: 'create add page', run: () => void handleCreateNote() });
+      add({ id: 'note.new', section: 'Notes', title: 'New note…', shortcut: 'Mod+N', keywords: 'create add page template', run: () => setNewNote({ folder: '', template: 'blank' }) });
+      for (const t of NOTE_TEMPLATES) {
+        if (t.id === 'blank') continue;
+        add({ id: `note.new.${t.id}`, section: 'Notes', title: `New ${t.name}…`, keywords: 'note template create', run: () => setNewNote({ folder: '', template: t.id }) });
+      }
       add({ id: 'note.voice', section: 'Notes', title: 'New voice note', keywords: 'dictation record speech', run: () => void handleCreateVoiceNote() });
       add({ id: 'folder.new', section: 'Notes', title: 'New folder', run: () => void handleCreateFolder() });
       add({ id: 'canvas.new', section: 'Notes', title: 'New moodboard (canvas)', keywords: 'canvas board images', run: () => void handleCreateCanvas() });
@@ -1491,9 +1590,21 @@ export const App: React.FC = () => {
     add({ id: 'view.left', section: 'Views', title: 'Show or hide the left sidebar', keywords: 'files explorer panel', run: () => setLeftOpen((v) => !v) });
     add({ id: 'view.right', section: 'Views', title: 'Show or hide the right sidebar', keywords: 'backlinks outline panel', run: () => setRightOpen((v) => !v) });
     add({ id: 'view.terminal', section: 'Views', title: 'Show or hide the terminal', shortcut: 'Ctrl+Backquote', keywords: 'console shell', run: () => setTerminalOpen((v) => !v) });
-    add({ id: 'zoom.in', section: 'Views', title: 'Zoom in', shortcut: 'Mod+Plus', run: () => void handleUpdateZoom(editorZoom + 0.1) });
-    add({ id: 'zoom.out', section: 'Views', title: 'Zoom out', shortcut: 'Mod+-', run: () => void handleUpdateZoom(editorZoom - 0.1) });
-    add({ id: 'zoom.reset', section: 'Views', title: 'Reset zoom', shortcut: 'Mod+0', run: () => void handleUpdateZoom(1) });
+    const dockTerminal = (dock: TerminalDock) => {
+      const next = { ...terminalLayout, dock };
+      setTerminalLayout(next);
+      saveTerminalLayout(next);
+      setTerminalOpen(true);
+    };
+    add({ id: 'terminal.right', section: 'Views', title: 'Terminal on the right', keywords: 'dock move split console', run: () => dockTerminal('right') });
+    add({ id: 'terminal.bottom', section: 'Views', title: 'Terminal below', keywords: 'dock move bottom split console', run: () => dockTerminal('bottom') });
+    add({ id: 'terminal.left', section: 'Views', title: 'Terminal on the left', keywords: 'dock move split console', run: () => dockTerminal('left') });
+    add({ id: 'ui.bigger', section: 'Views', title: 'Make the interface bigger', shortcut: 'Mod+Plus', keywords: 'zoom in scale size larger readable text', run: () => handleUpdateUiScale(stepUiScale(uiScale, 1)) });
+    add({ id: 'ui.smaller', section: 'Views', title: 'Make the interface smaller', shortcut: 'Mod+-', keywords: 'zoom out scale size', run: () => handleUpdateUiScale(stepUiScale(uiScale, -1)) });
+    add({ id: 'ui.reset', section: 'Views', title: 'Reset the interface size', shortcut: 'Mod+0', keywords: 'zoom scale default', run: () => handleUpdateUiScale(DEFAULT_UI_SCALE) });
+    add({ id: 'zoom.in', section: 'Views', title: 'Bigger note text', shortcut: 'Mod+Alt+Plus', keywords: 'zoom in editor', run: () => void handleUpdateZoom(editorZoom + 0.1) });
+    add({ id: 'zoom.out', section: 'Views', title: 'Smaller note text', shortcut: 'Mod+Alt+-', keywords: 'zoom out editor', run: () => void handleUpdateZoom(editorZoom - 0.1) });
+    add({ id: 'zoom.reset', section: 'Views', title: 'Reset note text size', keywords: 'zoom editor', run: () => void handleUpdateZoom(1) });
     add({ id: 'settings', section: 'App', title: 'Settings', shortcut: 'Mod+,', keywords: 'preferences options theme', run: () => setShowSettings(true) });
     add({ id: 'vault.switch', section: 'App', title: 'Open another vault…', keywords: 'switch folder', run: () => setShowVaultPicker(true) });
     add({ id: 'help.tour', section: 'Help', title: 'Take the tour', keywords: 'tutorial guide help onboarding learn', run: () => setShowTour(true) });
@@ -1742,7 +1853,7 @@ export const App: React.FC = () => {
           <button
             className="ribbon-btn"
             title="New Note"
-            onClick={() => snapshot && handleCreateNote('')}
+            onClick={() => startNewNote()}
           >
             <FilePlus size={17} />
           </button>
@@ -1909,7 +2020,7 @@ export const App: React.FC = () => {
                   sortMode={sortMode}
                   onSortChange={setSortMode}
                   onOpenFile={(p) => void openFileTab(p)}
-                  onCreateNote={(dir) => void handleCreateNote(dir)}
+                  onCreateNote={(dir) => startNewNote(dir)}
                   onCreateFolder={(dir) => void handleCreateFolder(dir)}
                   onCreateCanvas={(dir) => void handleCreateCanvas(dir)}
                   onCreateKanban={(dir) => void handleCreateKanban(dir)}
@@ -2034,7 +2145,7 @@ export const App: React.FC = () => {
         )}
 
         {/* Center Workspace (up to 3 vertical split columns) */}
-        <div className="center-column">
+        <div className={`center-column${terminalOpen ? ` term-${terminalLayout.dock}` : ''}`}>
         <main
           className="center-pane"
           style={{ flexDirection: 'row', minWidth: 0, minHeight: 0 }}
@@ -2228,7 +2339,7 @@ export const App: React.FC = () => {
                       <div style={{ display: 'flex', gap: 10 }}>
                         <button
                           className="low-btn primary"
-                          onClick={() => void handleCreateNote('')}
+                          onClick={() => startNewNote()}
                         >
                           <FilePlus size={14} /> New Note
                         </button>
@@ -2409,7 +2520,12 @@ export const App: React.FC = () => {
         </main>
         {terminalOpen && (
           <TerminalPanel
-            themeKey={JSON.stringify(resolvedTheme.appearance) + resolvedTheme.colors.bgEditor}
+            themeKey={JSON.stringify(resolvedTheme.appearance) + resolvedTheme.preset.id + resolvedTheme.colors.bgEditor}
+            layout={terminalLayout}
+            onLayoutChange={(next, done) => {
+              setTerminalLayout(next);
+              if (done) saveTerminalLayout(next);
+            }}
             onClose={() => setTerminalOpen(false)}
           />
         )}
@@ -2449,6 +2565,28 @@ export const App: React.FC = () => {
       </div>
 
       {/* Modals */}
+      {newNote && snapshot && (
+        <NewNoteModal
+          folder={newNote.folder}
+          initialTemplate={newNote.template}
+          skipByDefault={skipTemplates}
+          onSkipChange={(skip) => {
+            setSkipTemplates(skip);
+            try {
+              localStorage.setItem('osmium.newNote.skipTemplates', skip ? '1' : '0');
+            } catch {
+              // Only remembered until Osmium closes.
+            }
+          }}
+          onCreate={(title, template) => {
+            setNewNote(null);
+            void handleCreateNote(newNote.folder, title, template).catch((err) =>
+              showToast(err instanceof Error ? err.message : 'The note could not be created')
+            );
+          }}
+          onClose={() => setNewNote(null)}
+        />
+      )}
       {showPalette && <CommandPalette commands={buildCommands()} onClose={() => setShowPalette(false)} />}
       {showTour && (
         <WelcomeTour
@@ -2495,6 +2633,8 @@ export const App: React.FC = () => {
           updaterStatus={updaterStatus}
           onUpdateTheme={(next) => void handleUpdateTheme(next)}
           onUpdateZoom={(z) => void handleUpdateZoom(z)}
+          uiScale={uiScale}
+          onUpdateUiScale={(v) => handleUpdateUiScale(v, false)}
           onUpdateHoverPreview={(enabled) => void handleUpdateHoverPreview(enabled)}
           onUpdateFeedUrl={(url) => void handleUpdateFeedUrl(url)}
 

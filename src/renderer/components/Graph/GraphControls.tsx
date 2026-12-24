@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Bookmark, Pin, PinOff, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
+import { shownColor } from '../../../shared/colorVision';
 import { DEFAULT_GRAPH_SETTINGS, GRAPH_MUTED_SWATCHES } from '../../../shared/constants';
 import {
   applyGraphView,
@@ -323,7 +324,7 @@ export const GraphControls: React.FC<Props> = ({
             <input
               type="color"
               className="gc-color"
-              value={grp.color}
+              value={shownColor(grp.color)}
               onChange={(e) => updateGroup(grp.id, { color: e.target.value })}
             />
             <FilterSuggestInput
