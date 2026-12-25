@@ -269,7 +269,7 @@ export class SyncClientService {
         vaultId: parsed.vaultId,
         vaultName: parsed.vaultName,
         ownerProfileId: '',
-        ownerName: 'Vault Master',
+        ownerName: 'The owner',
         minAppVersion: parsed.minAppVersion,
         wsUrl: parsed.wsUrl,
         sessionToken: parsed.sessionToken,
@@ -311,7 +311,7 @@ export class SyncClientService {
           }
           resolve({
             ok: false,
-            error: 'Could not reach the Vault Master server (connection timed out).',
+            error: 'Could not reach the owner’s computer (connection timed out).',
           });
         }
       }, 12_000);
@@ -435,12 +435,12 @@ export class SyncClientService {
             // The Master is deciding; wait longer than the plain connect timeout.
             clearTimeout(timeout);
             timeout = setTimeout(
-              () => fail('The Vault Master did not answer in time.'),
+              () => fail('The owner did not answer in time.'),
               4 * 60_000
             );
             this.joinStatus = 'waiting-approval';
             this.emitState();
-            this.callbacks.onToast?.('Waiting for the Vault Master to let you in…');
+            this.callbacks.onToast?.('Waiting for the owner to let you in…');
           } else if (msg.type === 'join-denied') {
             this.joinStatus = null;
             fail(msg.message);
@@ -471,7 +471,7 @@ export class SyncClientService {
           this.ws = null;
           this.stopResyncLoop();
           this.mode = 'offline';
-          this.errorMessage = 'Connection to Vault Master dropped';
+          this.errorMessage = 'The connection to the owner dropped';
           this.callbacks.syncLog?.log('WS_CLOSE', {
             role: 'collaborator',
             actorId: this.localProfile?.id,
@@ -491,7 +491,7 @@ export class SyncClientService {
         vaultId: parsed.vaultId,
         vaultName: parsed.vaultName,
         ownerProfileId: '',
-        ownerName: 'Vault Master',
+        ownerName: 'The owner',
         minAppVersion: parsed.minAppVersion,
         wsUrl: parsed.wsUrl,
         sessionToken: parsed.sessionToken,
@@ -782,7 +782,7 @@ export class SyncClientService {
         role: 'collaborator',
         actorId: this.localProfile?.id,
         actorName: this.localProfile?.displayName,
-        detail: 'Disconnected from Sync Session',
+        detail: 'You left the live session',
       });
       await this.callbacks.syncLog?.flush();
     }
@@ -801,7 +801,7 @@ export class SyncClientService {
     this.errorMessage = null;
     this.emitState();
     if (wasLive) {
-      this.callbacks.onToast?.('Disconnected from Sync Session');
+      this.callbacks.onToast?.('You left the live session');
     }
   }
 
@@ -867,7 +867,7 @@ export class SyncClientService {
         await this.vaultService.saveVaultConfig({ ...cfg, chronology: this.chronology });
         this.callbacks.onVaultConfigChanged?.();
       }
-      this.callbacks.onToast?.('The Vault Master updated the calendar');
+      this.callbacks.onToast?.('The owner updated the calendar');
       return;
     }
 
@@ -876,8 +876,8 @@ export class SyncClientService {
       this.emitState();
       this.callbacks.onToast?.(
         this.access === 'view'
-          ? 'The Vault Master made this session view-only for you'
-          : 'The Vault Master let you edit in this session'
+          ? 'The owner made this session view-only for you'
+          : 'The owner let you edit in this session'
       );
       return;
     }

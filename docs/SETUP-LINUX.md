@@ -89,18 +89,18 @@ xdg-open "osmium://sync?v=1&min=0.2.0"
 ## 3. Linux Firewall & Audio Permissions
 
 ### Allowing SSS Connections in Linux Firewall
-If hosting **Start Sync Session (SSS)** over LAN without Cloudflare Tunnel:
+If hosting a live session over LAN without Cloudflare Tunnel:
 - **UFW (Ubuntu / Debian):**
-  Check the port shown in the SSS dialog (or allow local subnet traffic):
+  Check the port shown in the notice when the session starts (or allow local subnet traffic):
   ```bash
-  # Check active port shown in Osmium SSS modal, e.g. 51234
+  # Check active port shown when the session starts, e.g. 51234
   sudo ufw allow from 192.168.0.0/16 to any port 51234 proto tcp
   ```
 - **firewalld (Fedora / RHEL / Arch):**
   ```bash
   sudo firewall-cmd --add-port=51234/tcp --zone=home
   ```
-- **Over the Internet:** Click **Create 1-Click Internet Link** in the SSS panel. Osmium downloads `cloudflared-linux-amd64` (or `cloudflared-linux-arm64`) to `~/.config/osmium/bin/cloudflared` and opens a `wss://` tunnel with zero router/firewall ports required.
+- **Over the Internet:** Click **Make an internet link** in the session window. Osmium downloads `cloudflared-linux-amd64` (or `cloudflared-linux-arm64`) to `~/.config/osmium/bin/cloudflared` and opens a `wss://` tunnel with zero router/firewall ports required.
 
 ### Offline Voice Dictation (PipeWire / PulseAudio)
 - Ensure your desktop session has PipeWire (`pipewire-pulse`) or PulseAudio running (`pactl info`) so Chromium's microphone capture can feed audio to Osmium's local speech engine (sherpa-onnx).

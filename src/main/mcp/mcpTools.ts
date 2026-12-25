@@ -1682,7 +1682,7 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
           apply: () => reader.ops.setCalendar(next),
         });
         if (!res.applied) return fail(res.message);
-        done.push(res.result.status === 'requested' ? 'calendar change sent to the Vault Master for approval' : 'calendar saved');
+        done.push(res.result.status === 'requested' ? 'calendar change sent to the owner for approval' : 'calendar saved');
       }
       for (const era of a.eras ?? []) {
         if (era.end < era.start) return fail(`Era "${era.name}" ends before it starts.`);

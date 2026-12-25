@@ -67,7 +67,7 @@ export const TimelineSetupPanel: React.FC<TimelineSetupPanelProps> = ({
       const res = await window.osmium.setChronologyCalendar(next);
       onToast(
         res.status === 'requested'
-          ? 'Calendar change sent to the Vault Master for approval'
+          ? 'Calendar change sent to the owner for approval'
           : `Calendar saved: ${next.monthsPerYear} months × ${next.daysPerMonth} days`
       );
       setConfirming(false);

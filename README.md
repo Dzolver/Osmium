@@ -40,6 +40,14 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.17.0
+
+- **Your Vault as a City of Points.** Osmium opens with your vault drawn as a small city of points that settle into place: a tower for each note, folders together, dated notes at their time. Then it goes straight to your notes, as before. Click the vault's name at the top left for the start screen, with your recently changed notes and other vaults. Pick a note or a tower to open it, or tick "Show this when Osmium opens" to begin there every time.
+- **A Clearer Live Session Window.** The window behind Share live is rebuilt with plain words: start a session, copy an invite link, see who is here, and review changes, each in its own place. Messages and the join window use the same words. How sessions work and how they are protected hasn't changed.
+- **Floating Tools in the Graph and Strata.** Tools float over the picture, so there is more room for it. A node lights up softly under the pointer. In Strata, note names keep clear of the era labels and move aside instead of disappearing.
+- **Emptier Panes Look Better.** A pane without a tab shows your city too: pick a tower to open its note.
+- **Still Quiet.** The points only move while they settle or while you move the pointer, and nothing is drawn after that. They hold still with Interface motion off, in E-ink, and with your system's reduced motion setting.
+
 ## What's new in 0.16.0
 
 - **Black, White and Your Notes.** A new look, dark or light: true black or soft grey around the page, solid black or white buttons, and color kept for links and kinds of notes. It replaces the old default theme for anyone using it; the old one is still in Settings as Slate. All other themes, Frosted Glass, E-ink and the color-blind friendly themes keep working and use the new controls.

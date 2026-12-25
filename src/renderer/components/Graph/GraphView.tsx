@@ -1,3 +1,5 @@
+import type { CityTower } from '../../../shared/vaultCity';
+import { VaultCloud } from '../../start/VaultCloud';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   forceCenter,
@@ -56,6 +58,9 @@ interface SimLink extends SimulationLinkDatum<SimNode> {
   /** 0–1 offset so link pulses don't all move in step. */
   phase: number;
 }
+
+/** Just the ground: an empty graph has no notes to draw. */
+const NO_CITY: CityTower[] = [];
 
 interface GraphViewProps {
   settings: GraphSettings;
@@ -1034,6 +1039,17 @@ export const GraphView: React.FC<GraphViewProps> = ({
           ctx.stroke();
         }
 
+        // A soft light behind the node under the pointer.
+        if (isHovered && effects) {
+          const reach = r * 3 + 14 / cam.zoom;
+          const light = ctx.createRadialGradient(node.x, node.y, r * 0.6, node.x, node.y, reach);
+          light.addColorStop(0, color);
+          light.addColorStop(1, 'transparent');
+          ctx.globalAlpha = 0.42 * nodeT;
+          ctx.fillStyle = light;
+          ctx.fillRect(node.x - reach, node.y - reach, reach * 2, reach * 2);
+        }
+
         ctx.globalAlpha = baseAlpha;
         if (isActive || isHovered) {
           traceShape(
@@ -1235,115 +1251,55 @@ export const GraphView: React.FC<GraphViewProps> = ({
         <canvas ref={canvasRef} style={{ display: 'block', width: '100%', height: '100%' }} />
 
         {graphData.nodes.length === 0 && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              pointerEvents: 'none',
-              color: 'var(--text-muted)',
-              fontSize: 13,
-              padding: 20,
-              textAlign: 'center',
-            }}
-          >
-            {isLocal
-              ? 'Open a note to view its local connection graph.'
-              : 'No graph nodes match the current filters.'}
+          <div className="graph-empty">
+            {!compact && <VaultCloud city={NO_CITY} place="center" />}
+            <p>{isLocal ? 'Open a note to see the notes around it.' : 'No notes to show. Change the filters in the graph controls, or link some notes.'}</p>
           </div>
         )}
 
-        {/* Top-left Stats & Hover Pill */}
-        <div
-          style={{
-            position: 'absolute',
-            top: 10,
-            left: 12,
-            maxWidth: `calc(100% - ${compact ? 110 : 215}px)`,
-            overflow: 'hidden',
-            whiteSpace: 'nowrap',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            pointerEvents: 'none',
-          }}
-        >
-          <span
-            style={{
-              background: 'color-mix(in srgb, var(--bg-elevated) 88%, transparent)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-sm)',
-              padding: '3px 8px',
-              fontSize: 12,
-              color: 'var(--text-secondary)',
-            }}
-          >
-            {isLocal ? 'Local Graph' : 'Global Graph'} · {graphData.nodes.length} nodes ·{' '}
-            {graphData.edges.length} links
-          </span>
-
-          {hoveredInfo && (
-            <span
-              style={{
-                background: 'color-mix(in srgb, var(--bg-elevated) 94%, transparent)',
-                border: '1px solid var(--border-strong)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '3px 8px',
-                fontSize: 12,
-                color: 'var(--text-primary)',
-              }}
-            >
-              {hoveredInfo.label} ({hoveredInfo.degree} connections)
-            </span>
+        <div className="float-note" style={{ maxWidth: `calc(100% - ${compact ? 128 : 236}px)` }}>
+          {hoveredInfo ? (
+            <>
+              <b>{hoveredInfo.label}</b>
+              {!compact && `, ${hoveredInfo.degree} ${hoveredInfo.degree === 1 ? 'link' : 'links'}`}
+            </>
+          ) : (
+            `${graphData.nodes.length.toLocaleString()} nodes, ${graphData.edges.length.toLocaleString()} links`
           )}
         </div>
 
-        {/* Top-right Controls */}
-        <div
-          style={{
-            position: 'absolute',
-            top: 10,
-            right: 12,
-            display: 'flex',
-            gap: 6,
-          }}
-        >
+        <div className="float-tools">
           {isLocal && onOpenFullGraph && (
             <button
-              className="low-btn"
-              style={{ padding: '4px 8px', fontSize: 12 }}
+              className="icon-btn"
               onClick={onOpenFullGraph}
-              title="Open Global Graph"
+              title="Open the whole graph"
             >
-              <Maximize2 size={13} />
+              <Maximize2 size={15} />
             </button>
           )}
           <button
-            className="low-btn"
-            style={{ padding: '4px 8px', fontSize: 12 }}
+            className="icon-btn"
             onClick={replayAnimation}
-            title="Replay Creation Animation"
+            title="Play the graph growing"
           >
-            <Play size={13} />
+            <Play size={15} />
           </button>
           <button
-            className="low-btn"
-            style={{ padding: '4px 8px', fontSize: 12 }}
+            className="icon-btn"
             onClick={recenter}
-            title="Reheat & Center"
+            title="Center the graph"
           >
-            <RefreshCw size={13} />
+            <RefreshCw size={15} />
           </button>
           <button
-            className={`low-btn ${drawerOpen ? 'primary' : ''}`}
-            style={{ padding: '4px 9px', fontSize: 12 }}
+            className={`icon-btn ${drawerOpen ? 'active' : ''}`}
+            aria-pressed={drawerOpen}
             onClick={() => setDrawerOpen((v) => !v)}
-            title="Toggle Physics & Filter Controls"
+            title="Graph controls"
+            aria-label="Graph controls"
           >
-            <SlidersHorizontal size={13} />
-            {!compact && <span>Controls</span>}
+            <SlidersHorizontal size={15} />
           </button>
         </div>
 

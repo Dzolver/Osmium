@@ -187,7 +187,7 @@ export const StrataControls: React.FC<Props> = ({
             </label>
           ))
         )}
-        {!onShapes && <p className="gc-hint">In this session the Vault Master sets the shapes.</p>}
+        {!onShapes && <p className="gc-hint">In this session the owner sets the shapes.</p>}
       </Section>
     </div>
   );

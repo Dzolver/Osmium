@@ -11,6 +11,9 @@ import type { StrataScene } from './strataScene';
 
 const MAX_LABELS = 140;
 
+/** left, top, right, bottom in px */
+type Box = [number, number, number, number];
+
 export interface LabelOptions {
   showNames: boolean;
   /** Name size in px (era labels follow). */
@@ -50,11 +53,12 @@ export class StrataLabels {
       this.nameLayer.style.setProperty('--strata-name-size', `${opts.labelSize}px`);
       this.eraLayer.style.setProperty('--strata-era-size', `${Math.max(11, Math.round(opts.labelSize * 0.95))}px`);
     }
-    this.updateNames(scene, model, opts);
-    this.updateEras(scene, model, opts.eras);
+    // Era labels first: note names keep clear of them.
+    const reserved = this.updateEras(scene, model, opts.eras);
+    this.updateNames(scene, model, opts, reserved);
   }
 
-  private updateNames(scene: StrataScene, model: StrataModel, opts: LabelOptions): void {
+  private updateNames(scene: StrataScene, model: StrataModel, opts: LabelOptions, reserved: Box[]): void {
     let used = 0;
     if (opts.showNames) {
       const rect = scene.renderer.domElement.getBoundingClientRect();
@@ -84,39 +88,43 @@ export class StrataLabels {
       const CHAR_W = opts.labelSize * 0.58;
       const LABEL_H = Math.round(opts.labelSize * 1.5);
       // Greedy placement on a coarse grid of taken boxes.
-      const taken: Array<[number, number, number, number]> = [];
+      const taken: Box[] = [];
       const cell = 64;
       const grid = new Map<number, number[]>();
       const keyOf = (cx: number, cy: number) => cx * 4096 + cy;
+      const cells = (box: Box, visit: (key: number) => boolean | void): boolean => {
+        for (let gx = Math.floor(box[0] / cell); gx <= Math.floor(box[2] / cell); gx++)
+          for (let gy = Math.floor(box[1] / cell); gy <= Math.floor(box[3] / cell); gy++) if (visit(keyOf(gx, gy))) return true;
+        return false;
+      };
+      const clashes = (box: Box) =>
+        cells(box, (key) =>
+          (grid.get(key) ?? []).some((k) => {
+            const o = taken[k];
+            return box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1];
+          })
+        );
+      const take = (box: Box) => {
+        const k = taken.push(box) - 1;
+        cells(box, (key) => {
+          const list = grid.get(key);
+          if (list) list.push(k);
+          else grid.set(key, [k]);
+        });
+      };
+      reserved.forEach(take);
       for (const c of cands) {
         if (used >= MAX_LABELS) break;
         const b = model.buildings[c.bi];
         const text = b.name.length > 32 ? `${b.name.slice(0, 31)}…` : b.name;
         const w = text.length * CHAR_W + 12;
-        const x0 = c.x - w / 2;
-        const y0 = c.y + 3;
-        const box: [number, number, number, number] = [x0, y0, x0 + w, y0 + LABEL_H];
-        let clash = false;
-        for (let gx = Math.floor(box[0] / cell); gx <= Math.floor(box[2] / cell) && !clash; gx++) {
-          for (let gy = Math.floor(box[1] / cell); gy <= Math.floor(box[3] / cell) && !clash; gy++) {
-            for (const k of grid.get(keyOf(gx, gy)) ?? []) {
-              const o = taken[k];
-              if (box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1]) {
-                clash = true;
-                break;
-              }
-            }
-          }
-        }
-        if (clash) continue;
-        const k = taken.push(box) - 1;
-        for (let gx = Math.floor(box[0] / cell); gx <= Math.floor(box[2] / cell); gx++) {
-          for (let gy = Math.floor(box[1] / cell); gy <= Math.floor(box[3] / cell); gy++) {
-            const list = grid.get(keyOf(gx, gy));
-            if (list) list.push(k);
-            else grid.set(keyOf(gx, gy), [k]);
-          }
-        }
+        // Under the building's foot; if something is there, a line lower or a little to either side.
+        const spot = ([[0, 0], [0, LABEL_H], [w * 0.45, 0], [-w * 0.45, 0]] as const)
+          .map(([dx, dy]): Box => [c.x - w / 2 + dx, c.y + 3 + dy, c.x + w / 2 + dx, c.y + 3 + dy + LABEL_H])
+          .find((box) => !clashes(box));
+        if (!spot) continue;
+        take(spot);
+        const [x0, y0] = spot;
         const el = this.names[used++];
         if (el.textContent !== text) el.textContent = text;
         el.style.transform = `translate(${Math.round(x0)}px, ${Math.round(y0)}px)`;
@@ -130,7 +138,8 @@ export class StrataLabels {
     for (let i = used; i < this.names.length; i++) if (this.names[i].style.display !== 'none') this.names[i].style.display = 'none';
   }
 
-  private updateEras(scene: StrataScene, model: StrataModel, eras: StrataEraPlane[]): void {
+  private updateEras(scene: StrataScene, model: StrataModel, eras: StrataEraPlane[]): Box[] {
+    const boxes: Box[] = [];
     while (this.eraNodes.length < eras.length) {
       const el = document.createElement('span');
       el.className = 'strata-era-label';
@@ -169,9 +178,12 @@ export class StrataLabels {
         const w = el.offsetWidth || text.length * 7;
         const left = Math.max(4, p.x - w - 6);
         el.style.transform = `translate(${Math.round(left)}px, ${Math.round(p.y)}px) translateY(-50%)`;
+        const half = (el.offsetHeight || 20) / 2 + 2;
+        boxes.push([left - 4, p.y - half, left + w + 4, p.y + half]);
       }
     });
     for (let i = eras.length; i < this.eraNodes.length; i++) this.eraNodes[i].style.display = 'none';
+    return boxes;
   }
 
   dispose(): void {

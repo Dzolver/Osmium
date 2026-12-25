@@ -96,7 +96,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         </div>
         {fingerprint && (
           <div className="profile-fingerprint" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            Your key fingerprint: <span style={{ fontFamily: 'monospace' }}>{fingerprint}</span>. A Vault Master
+            Your key fingerprint: <span style={{ fontFamily: 'monospace' }}>{fingerprint}</span>. An owner
             sees this when you ask to join.
           </div>
         )}

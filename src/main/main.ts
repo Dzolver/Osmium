@@ -257,6 +257,7 @@ async function readAppConfig(): Promise<AppConfig> {
       lastSeenVersion:
         typeof parsed.lastSeenVersion === 'string' ? parsed.lastSeenVersion : undefined,
       tourSeen: parsed.tourSeen === true,
+      startScreen: parsed.startScreen === true,
       userProfile: parsed.userProfile,
       userProfilePrivateKey: unprotectSecret(parsed.userProfilePrivateKey),
       syncedVaultFolders: parsed.syncedVaultFolders ?? {},
@@ -332,7 +333,7 @@ function clampInviteMinutes(v: unknown): number {
 /** A view-only collaborator can't change files; the host refuses too, this just fails early. */
 function assertSessionWritable(): void {
   if (syncClientService.isConnected() && syncClientService.getState().myAccess === 'view') {
-    throw new Error('You can view this Sync Session but not edit it.');
+    throw new Error('You can view this live session but not edit it.');
   }
 }
 
@@ -341,7 +342,7 @@ async function assertLocalUserIsVaultMaster(): Promise<void> {
   const cfg = await readAppConfig();
   const ownership = vaultService.getConfig()?.ownership;
   if (!cfg.userProfile || !ownership || ownership.ownerProfileId !== cfg.userProfile.id) {
-    throw new Error('Only the Vault Master can review collaborator changes.');
+    throw new Error('Only the owner can review collaborator changes.');
   }
 }
 
@@ -601,6 +602,7 @@ function registerIpcHandlers(): void {
         updateFeedUrl?: string;
         lastSeenVersion?: string;
         tourSeen?: boolean;
+        startScreen?: boolean;
       }
     ) => {
       const cfg = await readAppConfig();
@@ -630,6 +632,7 @@ function registerIpcHandlers(): void {
           ? { lastSeenVersion: partial.lastSeenVersion }
           : {}),
         ...(typeof partial.tourSeen === 'boolean' ? { tourSeen: partial.tourSeen } : {}),
+        ...(typeof partial.startScreen === 'boolean' ? { startScreen: partial.startScreen } : {}),
       };
       if (partial.updateFeedUrl !== undefined) {
         updaterService.setConfiguredFeed(partial.updateFeedUrl);
@@ -1058,7 +1061,7 @@ function registerIpcHandlers(): void {
     ) => {
       const cfg = await readAppConfig();
       if (!cfg.userProfile) {
-        throw new Error('Set up your User Profile before starting a Sync Session.');
+        throw new Error('Set up your User Profile before starting a live session.');
       }
       if (syncClientService.isConnected()) {
         await syncClientService.disconnect();
@@ -1073,7 +1076,7 @@ function registerIpcHandlers(): void {
 
   // ---- Session controls (0.12): only meaningful while hosting ----
   const assertHosting = () => {
-    if (!syncHostService.isHosting()) throw new Error('No Sync Session is running.');
+    if (!syncHostService.isHosting()) throw new Error('No live session is running.');
   };
   secureHandle('osmium:approveSyncJoin', async (_e, requestId: string, access: SyncAccess) => {
     assertHosting();
@@ -1298,7 +1301,7 @@ function registerIpcHandlers(): void {
     if (syncClientService.isConnected()) {
       return syncClientService.lockSelection(notePath, from, to);
     }
-    throw new Error('Start or join a Sync Session to lock selections.');
+    throw new Error('Start or join a live session to lock selections.');
   });
 
   secureHandle('osmium:unlockSelection', async (_e, notePath: string, lockId: string) => {

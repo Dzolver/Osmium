@@ -46,6 +46,7 @@ export interface OsmiumAPI {
     updateFeedUrl?: string;
     lastSeenVersion?: string;
     tourSeen?: boolean;
+    startScreen?: boolean;
   }) => Promise<AppConfig>;
   /** Resize the interface now, without saving (saveAppConfig({ uiScale }) saves it). */
   setUiScale: (scale: number) => Promise<void>;

@@ -66,7 +66,7 @@ describe('Real-Time Sync Collaboration, Locks, History & Divergence', () => {
     cleanups.push(() => host.stop());
 
     // 1. Only Master can start sync session
-    await expect(host.start(peerACreds.profile)).rejects.toThrow(/Only the Vault Master/i);
+    await expect(host.start(peerACreds.profile)).rejects.toThrow(/Only the owner/i);
 
     const hostState = await host.start(masterCreds.profile, { port: 0, requireApproval: false });
     expect(hostState.mode).toBe('hosting');
@@ -293,7 +293,7 @@ describe('Real-Time Sync Collaboration, Locks, History & Divergence', () => {
     cleanups.push(() => host.stop());
 
     const hostState = await host.start(masterCreds.profile, { port: 0, requireApproval: false });
-    expect(hostToasts.some((t) => /Sync Session Started/i.test(t))).toBe(true);
+    expect(hostToasts.some((t) => /Live session started/i.test(t))).toBe(true);
 
     const parsed = new URL(hostState.lanShareUrl!);
     const shareUrl = buildSyncShareUrl({
@@ -372,7 +372,7 @@ describe('Real-Time Sync Collaboration, Locks, History & Divergence', () => {
     // Stop host -> peer receives session-ended notification and transitions to offline cleanly
     await host.stop();
     await new Promise((r) => setTimeout(r, 80));
-    expect(hostToasts.some((t) => /Sync Session Stopped/i.test(t))).toBe(true);
+    expect(hostToasts.some((t) => /live session ended/i.test(t))).toBe(true);
     expect(peerToasts.some((t) => /ended by Erica Xu/i.test(t))).toBe(true);
     expect(client.getState().mode).toBe('offline');
 

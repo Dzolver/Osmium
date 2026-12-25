@@ -54,5 +54,5 @@ xattr -dr com.apple.quarantine "/Applications/Osmium.app"
 
 ## 3. macOS Permissions & Sync Notes
 - **Microphone Access:** The first time you click **Dictate**, allow Microphone permission under **System Settings → Privacy & Security → Microphone**.
-- **Local Network / Firewall:** If **Start Sync Session (SSS)** prompts for incoming network connections, click **Allow** (or configure **System Settings → Network → Firewall → Options**).
+- **Local Network / Firewall:** If starting a live session prompts for incoming network connections, click **Allow** (or configure **System Settings → Network → Firewall → Options**).
 - **`osmium://` Sync Links:** Clicking `osmium://sync?...` invokes Electron's `open-url` event (already wired in `src/main/main.ts`) once the `.app` bundle is placed in `/Applications` or opened once.

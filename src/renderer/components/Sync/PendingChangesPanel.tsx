@@ -148,8 +148,8 @@ export const PendingChangesPanel: React.FC<PendingChangesPanelProps> = ({
   if (changes.length === 0) {
     return (
       <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-        Nothing to review. Collaborators&apos; text edits to existing notes are saved live; new
-        files, images, renames, moves and deletes will wait here for you.
+        Nothing to review. New files, images, renames, moves and deletions by others wait here until
+        you approve them. Their edits to existing notes are saved as they type.
       </div>
     );
   }
@@ -157,7 +157,7 @@ export const PendingChangesPanel: React.FC<PendingChangesPanelProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-        These collaborator changes are in the session but not in your vault yet.
+        These changes are in the session but not in your vault yet.
         {live
           ? ' Rejecting one also undoes it for everyone in the session.'
           : ' The session has ended; approving saves a change to your vault, rejecting discards it.'}

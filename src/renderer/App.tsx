@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
   Columns2,
-  FilePlus,
   FolderTree,
   GitFork,
   SquareTerminal,
@@ -71,8 +70,10 @@ import { QuickSwitcherModal } from './components/Modals/QuickSwitcherModal';
 import { ProfileModal } from './components/Modals/ProfileModal';
 import { RenameModal } from './components/Modals/RenameModal';
 import { SettingsModal } from './components/Modals/SettingsModal';
-import { StartupSplash } from './components/Modals/StartupSplash';
-import { VaultPickerModal } from './components/Modals/VaultPickerModal';
+import { StartScreen } from './start/StartScreen';
+import { VaultCloud } from './start/VaultCloud';
+import { buildCity, DEFAULT_CITY, packCity, unpackCity, type CityTower } from '../shared/vaultCity';
+import { motionAllowed } from './theme/motion';
 import { WhatsNewModal } from './components/Modals/WhatsNewModal';
 import { JoinSyncModal } from './components/Sync/JoinSyncModal';
 import { NoteHistoryModal } from './components/Sync/NoteHistoryModal';
@@ -139,6 +140,8 @@ function createTabFromId(tabId: string, entries: VaultEntry[]): OpenTab | null {
   };
 }
 
+const CITY_KEY = 'osmium.start.city';
+
 export const App: React.FC = () => {
   const [appConfig, setAppConfig] = useState<AppConfig>({
     recentVaults: [],
@@ -148,7 +151,7 @@ export const App: React.FC = () => {
     uiScale: DEFAULT_UI_SCALE,
   });
   const [booting, setBooting] = useState(true);
-  const [bootPhase, setBootPhase] = useState('Checking for updates...');
+  const [bootPhase, setBootPhase] = useState('Opening…');
   const [updaterStatus, setUpdaterStatus] = useState<UpdaterStatus>({
     state: 'idle',
     currentVersion: '0.1.0',
@@ -654,10 +657,11 @@ export const App: React.FC = () => {
         void window.osmium.checkForUpdates().catch(() => {});
 
         if (cfg.lastVaultPath) {
-          setBootPhase('Restoring your last vault…');
+          setBootPhase('Opening your vault…');
           try {
             const snap = await window.osmium.openVault(cfg.lastVaultPath);
             await applyVaultOpened(snap);
+            if (cfg.startScreen) setShowVaultPicker(true);
             setBooting(false);
             if (shouldShowUpdateWindow) setShowWhatsNew(true);
             return;
@@ -1079,12 +1083,15 @@ export const App: React.FC = () => {
     showToast('Profile saved');
   };
 
+  /** The profile was asked for on the way to a live session: go on to it once it is saved. */
+  const shareAfterProfile = useRef(false);
   const handleClickSSS = async () => {
     if (!snapshot) return;
     if (!appConfig.userProfile) {
       setProfilePromptReason(
-        'Set up your local profile before hosting or joining a Sync Session.'
+        'Set up your local profile before you start or join a live session.'
       );
+      shareAfterProfile.current = true;
       setShowProfileModal(true);
       return;
     }
@@ -1100,7 +1107,7 @@ export const App: React.FC = () => {
       }
       try {
         await window.osmium.startSyncSession({ enableTunnel: false });
-        showToast('Sync Session started (SSS) — Share invite link from panel');
+        showToast('The live session is on. Copy the invite link to share it.');
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Could not start sync session');
       }
@@ -1112,7 +1119,7 @@ export const App: React.FC = () => {
     try {
       const snap = await window.osmium.claimVaultOwnership();
       setSnapshot(snap);
-      showToast('Claimed Master Ownership of vault');
+      showToast('This vault is yours now. Press Share live to start.');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not claim ownership');
     }
@@ -1125,7 +1132,7 @@ export const App: React.FC = () => {
       const snap = await window.osmium.forkVaultAsNewOwner(targetFolder);
       await applyVaultOpened(snap);
       setShowSyncModal(false);
-      showToast('Forked vault as your own Master vault');
+      showToast('The copy is your own vault now');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Fork failed');
     }
@@ -1633,6 +1640,7 @@ export const App: React.FC = () => {
     add({ id: 'zoom.reset', section: 'Views', title: 'Reset note text size', keywords: 'zoom editor', run: () => void handleUpdateZoom(1) });
     add({ id: 'settings', section: 'App', title: 'Settings', shortcut: 'Mod+,', keywords: 'preferences options theme', run: () => setShowSettings(true) });
     add({ id: 'settings.notes', section: 'App', title: 'Note margins, text styles and dictation', keywords: 'padding font size heading speech voice', run: () => { setSettingsTab('notes'); setShowSettings(true); } });
+    if (vault) add({ id: 'start', section: 'App', title: 'Start screen', keywords: 'home welcome city points recent notes vaults', run: () => setShowVaultPicker(true) });
     add({ id: 'vault.switch', section: 'App', title: 'Open another vault…', keywords: 'switch folder', run: () => setShowVaultPicker(true) });
     add({ id: 'help.tour', section: 'Help', title: 'Take the tour', keywords: 'tutorial guide help onboarding learn', run: () => setShowTour(true) });
     add({ id: 'help.whatsnew', section: 'Help', title: "What's new", keywords: 'changelog release notes', run: () => setShowWhatsNew(true) });
@@ -1654,9 +1662,71 @@ export const App: React.FC = () => {
     };
   }, [snapshot?.notes, graphColors, resolvedTheme]);
 
+  // The start screen (0.17). It stays mounted a moment longer to fade out over the app.
+  const startVisible = booting || showVaultPicker;
+  const [startLingers, setStartLingers] = useState(true);
+  if (startVisible && !startLingers) setStartLingers(true);
+  useEffect(() => {
+    if (startVisible) return;
+    const t = setTimeout(() => setStartLingers(false), motionAllowed() ? 320 : 0);
+    return () => clearTimeout(t);
+  }, [startVisible]);
+  const closeStart = useCallback(() => setShowVaultPicker(false), []);
+  const cityTheme = `${resolvedTheme.preset.id}${resolvedTheme.colors.textPrimary}${resolvedTheme.appearance.style}`;
+  const vaultPath = snapshot?.vaultPath;
+  const emptyPane = columns.some((c) => !c.activeTabId);
+  const [city, setCity] = useState<CityTower[]>(() => unpackCity(localStorage.getItem(CITY_KEY)));
+  useEffect(() => {
+    if (!snapshot) return;
+    // Drawn when it is on screen, and kept (without names) for the next start.
+    const t = setTimeout(
+      () => {
+        const next = buildCity({ notes: snapshot.notes, links: snapshot.backlinksByTarget, chronology: chronologyIndex, color: noteColor });
+        if (startVisible || emptyPane) setCity(next);
+        try {
+          localStorage.setItem(CITY_KEY, packCity(next));
+        } catch {
+          // Only the next start's first moments miss it.
+        }
+      },
+      startVisible || emptyPane ? 0 : 4000
+    );
+    return () => clearTimeout(t);
+    // Not on every save: the vault, its dates or what is on screen changed.
+  }, [vaultPath, startVisible, emptyPane, chronologyIndex === null, cityTheme]);
+
   return (
     <div className="app-shell">
-      {booting && <StartupSplash status={updaterStatus} phaseText={bootPhase} />}
+      {(startVisible || startLingers) && (
+        <StartScreen
+          booting={booting}
+          leaving={!startVisible}
+          phase={bootPhase}
+          status={updaterStatus}
+          appConfig={appConfig}
+          snapshot={snapshot}
+          city={city.length ? city : DEFAULT_CITY}
+          noteColor={noteColor}
+          themeKey={cityTheme}
+          onClose={closeStart}
+          onOpenNote={(path) => {
+            closeStart();
+            void openFileTab(path);
+          }}
+          onOpenExisting={() => void handleOpenExistingVault()}
+          onCreateVault={(withSample) => void handleCreateVault(withSample)}
+          onJoinSync={() => {
+            if (snapshot) closeStart();
+            setPendingSyncLinkUrl(null);
+            setShowJoinSyncModal(true);
+          }}
+          onOpenRecent={(path) => void handleOpenRecentVault(path)}
+          onShowOnStart={(startScreen) => {
+            setAppConfig((prev) => ({ ...prev, startScreen }));
+            void window.osmium.saveAppConfig({ startScreen });
+          }}
+        />
+      )}
 
       {/* Titlebar */}
       <div className="titlebar">
@@ -1669,7 +1739,7 @@ export const App: React.FC = () => {
           >
             <PanelLeft size={16} />
           </button>
-          <button className="titlebar-vault titlebar-interactive" onClick={() => setShowVaultPicker(true)} title="Switch Vault">
+          <button className="titlebar-vault titlebar-interactive" onClick={() => setShowVaultPicker(true)} title="Start screen, recent notes and other vaults">
             <span>{snapshot ? snapshot.vaultName : 'Osmium'}</span>
             <ChevronDown size={14} color="var(--text-muted)" />
           </button>
@@ -1778,7 +1848,7 @@ export const App: React.FC = () => {
             }`}
             style={{ marginRight: 6 }}
             onClick={() => setShowSyncModal(true)}
-            title={syncState.errorMessage || 'Inspect Sync Session, Collaborators & Audit Log'}
+            title={syncState.errorMessage || 'Open the live session window'}
           >
             <span
               style={{
@@ -2182,41 +2252,16 @@ export const App: React.FC = () => {
                   {/* Column Active Content */}
                   <div className="pane-sheet">
                   {!colTab ? (
-                    <div
-                      style={{
-                        flex: 1,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 14,
-                        color: 'var(--text-secondary)',
-                      }}
-                    >
-                      <div
-                        style={{
-                          fontSize: 16,
-                          fontWeight: 500,
-                          color: 'var(--text-primary)',
-                        }}
-                      >
-                        {snapshot.vaultName}
-                      </div>
-                      <div style={{ display: 'flex', gap: 10 }}>
-                        <button
-                          className="low-btn primary"
-                          onClick={() => startNewNote()}
-                        >
-                          <FilePlus size={14} /> New Note
+                    <div className="empty-pane">
+                      <VaultCloud city={city} place="center" onPick={(path) => void openFileTab(path, undefined, col.id)} themeKey={cityTheme} />
+                      <div>
+                        <h2>{snapshot.vaultName}</h2>
+                        <p>Pick a tower to open its note, or start a new one.</p>
+                        <button className="low-btn primary" onClick={() => startNewNote()}>
+                          New note
                         </button>
-                        <button
-                          className="low-btn"
-                          onClick={() => setShowQuickSwitcher(true)}
-                        >
-                          <Search size={14} /> Quick Switcher (Ctrl+O)
-                        </button>
-                        <button className="low-btn" onClick={openGlobalGraphTab}>
-                          <GitFork size={14} /> Graph View
+                        <button className="low-btn" onClick={() => setShowQuickSwitcher(true)}>
+                          Open a note
                         </button>
                       </div>
                     </div>
@@ -2559,28 +2604,17 @@ export const App: React.FC = () => {
         />
       )}
 
-      {showVaultPicker && (
-        <VaultPickerModal
-          appConfig={appConfig}
-          canClose={Boolean(snapshot)}
-          onClose={() => setShowVaultPicker(false)}
-          onOpenExisting={() => void handleOpenExistingVault()}
-          onCreateVault={(withSample) => void handleCreateVault(withSample)}
-          onJoinSync={() => {
-            setShowVaultPicker(false);
-            setPendingSyncLinkUrl(null);
-            setShowJoinSyncModal(true);
-          }}
-          onOpenRecent={(p) => void handleOpenRecentVault(p)}
-        />
-      )}
-
       {showProfileModal && (
         <ProfileModal
           existingProfile={appConfig.userProfile ?? null}
           requiredMessage={profilePromptReason}
-          onSave={handleSaveUserProfile}
+          onSave={async (input) => {
+            await handleSaveUserProfile(input);
+            if (shareAfterProfile.current) setShowSyncModal(true);
+            shareAfterProfile.current = false;
+          }}
           onClose={() => {
+            shareAfterProfile.current = false;
             setShowProfileModal(false);
             setProfilePromptReason(undefined);
           }}
@@ -2609,20 +2643,20 @@ export const App: React.FC = () => {
           onForkAsOwner={handleForkAsOwner}
           onStartSession={async (enableTunnel) => {
             await window.osmium.startSyncSession({ enableTunnel });
-            showToast('Sync Session started (SSS)');
+            showToast('The live session is on');
           }}
           onStopSession={async () => {
             const after = await window.osmium.stopSyncSession();
             const left = after.pendingChanges?.length ?? 0;
             showToast(
               left > 0
-                ? `Sync Session stopped — ${left} collaborator change${left === 1 ? '' : 's'} to review`
-                : 'Sync Session stopped'
+                ? `The live session ended. ${left} ${left === 1 ? 'change is' : 'changes are'} waiting for your review`
+                : 'The live session ended'
             );
           }}
           onDisconnect={async () => {
             await window.osmium.disconnectSyncSession();
-            showToast('Disconnected from Sync Session');
+            showToast('You left the live session');
           }}
           onEnableTunnel={async () => {
             await window.osmium.enableSyncTunnel();

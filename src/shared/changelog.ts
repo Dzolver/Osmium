@@ -10,6 +10,38 @@ export interface ReleaseNoteEntry {
 
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.17.0',
+    title: 'A City of Points',
+    date: '2026-12-25',
+    highlights: [
+      {
+        category: 'Your Vault as a City of Points',
+        description:
+          'Osmium opens with your vault drawn as a small city of points that settle into place: a tower for each note, folders together, dated notes at their time. Then it goes straight to your notes, as before. Click the vault\'s name at the top left for the start screen, with your recently changed notes and other vaults. Pick a note or a tower to open it, or tick "Show this when Osmium opens" to begin there every time.',
+      },
+      {
+        category: 'A Clearer Live Session Window',
+        description:
+          'The window behind Share live is rebuilt with plain words: start a session, copy an invite link, see who is here, and review changes, each in its own place. Messages and the join window use the same words. How sessions work and how they are protected hasn\'t changed.',
+      },
+      {
+        category: 'Floating Tools in the Graph and Strata',
+        description:
+          'Tools float over the picture, so there is more room for it. A node lights up softly under the pointer. In Strata, note names keep clear of the era labels and move aside instead of disappearing.',
+      },
+      {
+        category: 'Emptier Panes Look Better',
+        description:
+          'A pane without a tab shows your city too: pick a tower to open its note.',
+      },
+      {
+        category: 'Still Quiet',
+        description:
+          'The points only move while they settle or while you move the pointer, and nothing is drawn after that. They hold still with Interface motion off, in E-ink, and with your system\'s reduced motion setting.',
+      },
+    ],
+  },
+  {
     version: '0.16.0',
     title: 'A New Look',
     date: '2026-12-25',

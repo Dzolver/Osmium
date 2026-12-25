@@ -151,6 +151,7 @@ export const TOUR_STEPS: TourStep[] = [
     title: 'You are all set',
     body: [
       'Press `Ctrl+P` whenever you are looking for something to do.',
+      'Click the vault’s name at the top left to see your notes as a city of points, and to switch vaults.',
       'Replay this tour from About ▸ Take the tour, or from the command palette.',
     ],
     shot: shot('welcome'),

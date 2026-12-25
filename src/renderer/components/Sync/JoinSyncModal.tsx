@@ -137,7 +137,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Link2 size={17} color="var(--accent-teal)" />
             <span style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)' }}>
-              Join Shared Vault Sync Session
+              Join a live session
             </span>
           </div>
           <button className="icon-btn" onClick={onClose}>
@@ -149,7 +149,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
         {(!pending || pending.stage === 'error') && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-              Paste the <code style={{ color: 'var(--accent-teal)' }}>osmium://sync?...</code> invite link shared by the Vault Master.
+              Paste the <code style={{ color: 'var(--accent-teal)' }}>osmium://sync?...</code> invite link you were sent.
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
@@ -165,13 +165,12 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
                 disabled={loading || !linkInput.trim()}
                 onClick={() => void handleInspect()}
               >
-                {loading ? (waitingForApproval ? 'Waiting…' : 'Connecting...') : 'Connect'}
+                {loading ? (waitingForApproval ? 'Waiting…' : 'Connecting…') : 'Connect'}
               </button>
             </div>
             {loading && waitingForApproval && (
               <div className="join-waiting" style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 8 }}>
-                Waiting for the Vault Master to let you in. Your key fingerprint is shown in your profile, if they ask
-                to check it.
+                Waiting for the owner to let you in. If they want to check it’s you, read them the key in your profile.
               </div>
             )}
           </div>
@@ -199,7 +198,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
             />
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button type="submit" className="low-btn primary" disabled={loading}>
-                {loading ? 'Connecting...' : 'Save Profile & Join'}
+                {loading ? 'Connecting…' : 'Save and join'}
               </button>
             </div>
           </form>
@@ -219,14 +218,14 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
             }}
           >
             <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 7 }}>
-              <Download size={16} color="var(--accent-rose)" /> Minimum Osmium Version Required (v{pending.requiredMinVersion})
+              <Download size={16} color="var(--accent-rose)" /> This session needs Osmium {pending.requiredMinVersion} or newer
             </div>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
               {pending.errorMessage}
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button className="low-btn primary" onClick={onCheckForUpdates}>
-                Check for Updates Now
+                Check for updates
               </button>
             </div>
           </div>
@@ -236,7 +235,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
         {pending?.stage === 'needs-folder' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              Connected to <strong>{pending.vaultName}</strong> (Master: <strong>{pending.ownerName}</strong>). Choose a local folder on this machine to store your synced vault copy:
+              Connected to <strong>{pending.vaultName}</strong> (<strong>{pending.ownerName}</strong>’s vault). Choose a folder on this computer for your copy:
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
@@ -256,7 +255,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
                 disabled={loading || !selectedFolder.trim()}
                 onClick={() => void handleFinishIntoFolder(selectedFolder.trim(), 'override')}
               >
-                {loading ? 'Syncing Files...' : 'Sync Into Folder'}
+                {loading ? 'Copying files…' : 'Join'}
               </button>
             </div>
           </div>
@@ -277,7 +276,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
               }}
             >
               <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <AlertTriangle size={15} color="var(--accent-amber)" /> Local Copy Has Unsynced Changes
+                <AlertTriangle size={15} color="var(--accent-amber)" /> Your copy has changes of its own
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
                 Your local copy at <code style={{ fontSize: 11 }}>{pending.existingVaultPath}</code> differs from {pending.ownerName}&rsquo;s live vault in{' '}
@@ -320,9 +319,9 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
               >
                 <RefreshCw size={14} />
                 <div style={{ textAlign: 'left' }}>
-                  <div style={{ fontWeight: 600 }}>Override Local Vault with Master&rsquo;s Version</div>
+                  <div style={{ fontWeight: 600 }}>Use {pending.ownerName}&rsquo;s version</div>
                   <div style={{ fontSize: 11, opacity: 0.85 }}>
-                    Backs up local edits into .osmium/sync-backup and aligns with the live session.
+                    Your own changes are backed up in .osmium/sync-backup first.
                   </div>
                 </div>
               </button>
@@ -339,9 +338,9 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
               >
                 <CopyPlus size={14} color="var(--accent-teal)" />
                 <div style={{ textAlign: 'left' }}>
-                  <div style={{ fontWeight: 600 }}>Keep Local Version &amp; Make Separate Session Copy</div>
+                  <div style={{ fontWeight: 600 }}>Keep mine and put theirs in another folder</div>
                   <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                    Preserves your modified vault intact and syncs this session into a separate folder.
+                    Your copy stays as it is. The session uses the folder you pick next.
                   </div>
                 </div>
               </button>

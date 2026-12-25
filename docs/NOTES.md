@@ -79,3 +79,9 @@ Templates are defined in `src/shared/noteTemplates.ts`.
 ## Link previews and motion
 
 Rest the pointer on a link to see the start of the note it leads to. **Settings → Interface motion** turns off hover effects, transitions and the moving point cloud in the dictation bar; Osmium also follows the system's reduced motion setting.
+
+## Start screen
+
+Click the vault's name at the top left, or run **Start screen** from the command palette. Each tower is a note: folders stand together, a dated note rises from its start to its end, and others are taller the longer they are. Up to 160 notes are shown, the best linked first. **Show this when Osmium opens** begins there instead of in your notes.
+
+To draw the city while the vault is still opening, Osmium keeps its shape and colors on this computer, without any names, paths or text.

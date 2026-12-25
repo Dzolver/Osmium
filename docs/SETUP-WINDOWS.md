@@ -1,6 +1,6 @@
 # Osmium Setup Guide — Windows
 
-This guide covers installing, running, updating, hosting **Start Sync Session (SSS)**, and building **Osmium** on **Windows 10 / 11 (x64)**.
+This guide covers installing, running, updating, hosting live sessions, and building **Osmium** on **Windows 10 / 11 (x64)**.
 
 ---
 
@@ -11,7 +11,7 @@ Recommended for daily use because it registers the `osmium://` deep-link handler
 
 1. Download or extract `Osmium-0.2.1-Setup.zip`.
 2. Run **`Osmium Setup 0.2.1.exe`**.
-3. If Windows Defender Firewall prompts when starting **SSS (Start Sync Session)** for the first time, allow **Private networks** (or **Public networks** if sharing on VPN/tunnel) so collaborators can connect to your local sync port.
+3. If Windows Defender Firewall prompts when starting a live session for the first time, allow **Private networks** (or **Public networks** if sharing on VPN/tunnel) so collaborators can connect to your local sync port.
 4. Set up your **Collaborator Profile** (the profile icon at the bottom left) before hosting or joining a Sync Session.
 
 ### Option B: Portable Executable (`Osmium 0.2.1.exe`)
@@ -65,4 +65,4 @@ node scripts/serve-update.mjs release/patch-0.2.1
   ```
 - **Allow temporary inbound port in Windows Firewall (if needed):**
   Osmium binds an ephemeral TCP port (`0.0.0.0:<port>`) when hosting SSS. Accept the Windows Firewall prompt on first run, or open Windows Security → Firewall → Allow an app (`Osmium.exe`).
-- **Over the open Internet:** Click **Create 1-Click Internet Link** inside the **SSS** modal to spawn a Cloudflare Quick Tunnel (`wss://...trycloudflare.com`). `cloudflared.exe` downloads automatically to `%APPDATA%\osmium\bin\cloudflared.exe` on first use.
+- **Over the open Internet:** Click **Make an internet link** in the session window to spawn a Cloudflare Quick Tunnel (`wss://...trycloudflare.com`). `cloudflared.exe` downloads automatically to `%APPDATA%\osmium\bin\cloudflared.exe` on first use.

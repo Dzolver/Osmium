@@ -558,6 +558,8 @@ export interface AppConfig {
   lastSeenVersion?: string;
   /** The welcome tour was finished or skipped (0.13.2); About ▸ Take the tour replays it. */
   tourSeen?: boolean;
+  /** Stop at the start screen when Osmium opens, instead of going straight to the notes (0.17). */
+  startScreen?: boolean;
   userProfile?: UserProfile;
   userProfilePrivateKey?: string;
   syncedVaultFolders?: Record<string, string>;

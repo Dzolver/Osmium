@@ -1,4 +1,4 @@
-# Cross-Platform Real-Time Syncing (`SSS`) Tutorial
+# Live sessions between computers
 
 This tutorial explains how **Windows**, **Linux**, and **macOS** machines running **Osmium (`>= 0.2.0` / recommended `0.2.1`)** collaborate in real time on the same vault.
 
@@ -32,7 +32,7 @@ Every collaborator must configure a local profile so Osmium can identify who mad
    - **Presence & Lock Color**
 3. Click **Save Profile**. Osmium generates and stores your cryptographic Ed25519 identity in local user data (`osmium-app.json`).
 
-*Legacy Pre-v0.2.0 Vaults:* If you open a vault created before Syncing existed, open **SSS** and click **Claim Vault Ownership** once on the true creator's machine.
+*Legacy Pre-v0.2.0 Vaults:* If you open a vault created before Syncing existed, press **Share live** and click **This is my vault** once on the true creator's machine.
 
 ---
 
@@ -46,13 +46,13 @@ Collaborators never change the Vault Master's files directly. Everyone, the Mast
 - Held changes survive stopping the session, closing Osmium or a crash. They are stored in Osmium's own app data, not in the vault, and can be reviewed later.
 - Hidden folders (`.osmium`, `.git`, …) and notes excluded under **Fine-grained control** are never visible or writable for collaborators.
 
-## Step 2: Host Starts Sync Session (SSS)
+## Step 2: The host starts a live session
 
 1. Open your original vault on the Master machine (Windows, Linux, or macOS).
 2. Click **Share live** at the top right.
 3. Choose how collaborators will reach you:
    - **Same Wi-Fi / LAN / Tailscale / ZeroTier:** Copy the **Local Network / VPN Invite Link** (`osmium://sync?...`).
-   - **Different Networks / Internet (Zero Router Config):** Click **Create 1-Click Internet Link**. Osmium launches a Cloudflare Quick Tunnel (`wss://...trycloudflare.com`) and produces an Internet `osmium://sync?...` link.
+   - **Different Networks / Internet (Zero Router Config):** Click **Make an internet link**. Osmium launches a Cloudflare Quick Tunnel (`wss://...trycloudflare.com`) and produces an Internet `osmium://sync?...` link.
 4. Send the link to your collaborators. Watch connected members appear in the **Active Session Members** card (`Owner` / `Can edit` / `View only`).
 
 ### Who gets in, and what they can do (0.12+)
@@ -62,7 +62,7 @@ Collaborators never change the Vault Master's files directly. Everyone, the Mast
 - **Link works:** until you stop the session, or for 1 hour, 24 hours or 7 days. **New link** replaces the invite: people already in the session stay connected, and the old link stops working for new joins.
 
 ### Fine-Grained Control (Master Only)
-Inside the **SSS** modal → **Fine-grained control**, Master can configure:
+In the session window, under **What is shared**, Master can configure:
 - **Exclude paths / globs** (e.g., `Private/**, *.tmp`) so private folders never leave the Master's disk.
 - **Sync media attachments** toggle & max attachment MB limit.
 - **Sync graph layout & theme preferences** toggle.
@@ -89,7 +89,7 @@ Inside the **SSS** modal → **Fine-grained control**, Master can configure:
 3. While locked:
    - Other collaborators see the locked span tinted in your profile color (`Locked by <Name>`) and **cannot edit, delete, or overwrite** inside it (enforced both in CodeMirror and on Master's server).
    - Collaborators **can still type above or below** the lock—anchor positions use `Y.RelativePosition` so the lock shifts safely with surrounding edits.
-   - Right-click inside the lock (or open **SSS → Selection Locks**) → **Unlock** to release it. The **Vault Master** can force-unlock any selection at any time.
+   - Right-click inside the lock (or open **Locked text** in the session window) → **Unlock** to release it. The **Vault Master** can force-unlock any selection at any time.
 
 ### Strata, the 3D city (0.13)
 - Everyone in a session sees the **host's** city: the host's layout and building shapes are sent when you join and whenever they change (in parts for very large vaults).
@@ -107,7 +107,7 @@ Inside the **SSS** modal → **Fine-grained control**, Master can configure:
 
 | Task | Windows | Linux | macOS |
 | :--- | :--- | :--- | :--- |
-| Host SSS over LAN | Allow `Osmium.exe` in Windows Firewall | Open TCP port in `ufw` / `firewalld` | Allow incoming connection prompt |
+| Host over LAN | Allow `Osmium.exe` in Windows Firewall | Open TCP port in `ufw` / `firewalld` | Allow incoming connection prompt |
 | 1-Click Internet Link | Auto-downloads `cloudflared.exe` | Auto-downloads `cloudflared-linux-*` | `brew install cloudflared` |
 | Deep Link `osmium://` | Registered by NSIS Setup | Registered by `.deb` or `.desktop` mime entry | Works inside `/Applications/Osmium.app` |
 | Apply Live Updates (`live-patch.zip`) | Built-in (`AdmZip`) | Built-in (`AdmZip`, no `unzip` CLI needed) | Built-in (`AdmZip`) |

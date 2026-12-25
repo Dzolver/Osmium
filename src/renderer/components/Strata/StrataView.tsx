@@ -791,7 +791,9 @@ export const StrataView: React.FC<StrataViewProps> = ({
 
   return (
     <div className="strata-view">
-      <div className="gallery-toolbar strata-toolbar">
+      <div className="strata-body">
+      <div className="strata-main">
+      <div className="float-tools strata-toolbar">
         <div
           className="gallery-search strata-search"
           title="A note, a note @ a date or era, an era, or an event"
@@ -799,7 +801,7 @@ export const StrataView: React.FC<StrataViewProps> = ({
           <Search size={13} />
           <input
             aria-label="Find in the city"
-            placeholder="Find: Valmora · Valmora @ 1350 · Second Age · The Blight"
+            placeholder="Find a note or era"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
@@ -849,21 +851,17 @@ export const StrataView: React.FC<StrataViewProps> = ({
         >
           <SlidersHorizontal size={15} />
         </button>
-        <span
-          className="gallery-count strata-stats"
+        </div>
+        <div
+          className="float-note strata-stats"
           data-instances={stats.instances}
           data-points={stats.points}
+          title={`${stats.instances.toLocaleString()} floors drawn in full, ${stats.points.toLocaleString()} points${
+            timings ? `, built in ${((timings.layout + timings.model + timings.points) / 1000).toFixed(1)} s` : ''
+          }`}
         >
-          {model
-            ? `${model.buildings.length.toLocaleString()} buildings · ${stats.instances.toLocaleString()} floors near · ${stats.points.toLocaleString()} points`
-            : ''}
-          {timings
-            ? ` · built in ${((timings.layout + timings.model + timings.points) / 1000).toFixed(1)}s`
-            : ''}
-        </span>
-      </div>
-
-      <div className="strata-body">
+          {model ? `${model.buildings.length.toLocaleString()} buildings` : ''}
+        </div>
       <div
         className="strata-stage"
         ref={hostRef}
@@ -1027,6 +1025,7 @@ export const StrataView: React.FC<StrataViewProps> = ({
             )}
           </div>
         )}
+      </div>
       </div>
       {prefs.panelOpen && (
         <StrataControls

@@ -419,14 +419,14 @@ export class SyncHostService {
     const vaultPath = this.vaultService.getVaultPath();
     const config = this.vaultService.getConfig();
     if (!vaultPath || !config) {
-      throw new Error('Open a vault before starting a Sync Session.');
+      throw new Error('Open a vault before starting a live session.');
     }
     if (!config.ownership || !verifyVaultOwnership(config.ownership)) {
       throw new Error('Vault ownership has not been claimed yet. Claim Vault Ownership first.');
     }
     if (config.ownership.ownerProfileId !== masterProfile.id) {
       throw new Error(
-        `Only the Vault Master (${config.ownership.ownerDisplayName}) can host a Sync Session for this vault.`
+        `Only the owner (${config.ownership.ownerDisplayName}) can host a live session for this vault.`
       );
     }
 
@@ -500,7 +500,7 @@ export class SyncHostService {
       }
     }
 
-    this.callbacks.onToast?.(`Sync Session Started (SSS) on port ${this.port}`);
+    this.callbacks.onToast?.(`Live session started on port ${this.port}`);
 
     if (options?.enableTunnel) {
       void this.enableTunnel();
@@ -554,7 +554,7 @@ export class SyncHostService {
 
   async stop(): Promise<void> {
     const wasHosting = this.isHosting();
-    const endedBy = this.masterProfile?.displayName ?? 'Vault Master';
+    const endedBy = this.masterProfile?.displayName ?? 'the owner';
     // Flush pending revisions & disk writes cleanly
     for (const notePath of Array.from(this.historyTimers.keys())) {
       await this.flushRevisionForNote(notePath);
@@ -633,7 +633,7 @@ export class SyncHostService {
     this.masterProfile = null;
     this.callbacks.onStateChanged(this.getState(prevMaster));
     if (wasHosting) {
-      this.callbacks.onToast?.('Sync Session Stopped');
+      this.callbacks.onToast?.('The live session ended');
     }
   }
 
@@ -721,7 +721,7 @@ export class SyncHostService {
             refuse(
               {
                 kind: 'auth-error',
-                message: 'This invite link has expired. Ask the Vault Master for a new one.',
+                message: 'This invite link has expired. Ask the owner for a new one.',
               },
               4004,
               'Invite expired'
@@ -783,7 +783,7 @@ export class SyncHostService {
               profile.publicKey === this.masterProfile.publicKey)
           ) {
             refuse(
-              { kind: 'auth-error', message: 'This profile belongs to the Vault Master.' },
+              { kind: 'auth-error', message: 'This profile belongs to the owner.' },
               4005,
               'Bad identity'
             );
@@ -803,7 +803,7 @@ export class SyncHostService {
           }
           if (this.blockedKeys.has(profile.publicKey)) {
             refuse(
-              { kind: 'auth-error', message: 'The Vault Master removed you from this session.' },
+              { kind: 'auth-error', message: 'The owner removed you from this session.' },
               4007,
               'Blocked'
             );
@@ -839,13 +839,13 @@ export class SyncHostService {
               peer: waiting,
               at: Date.now(),
               timer: setTimeout(
-                () => this.denyJoin(requestId, 'The Vault Master did not answer in time.'),
+                () => this.denyJoin(requestId, 'The owner did not answer in time.'),
                 JOIN_WAIT_MS
               ),
             });
             this.sendEncrypted(waiting, {
               type: 'join-pending',
-              message: 'Waiting for the Vault Master to let you in…',
+              message: 'Waiting for the owner to let you in…',
             });
             this.callbacks.syncLog?.log('HELLO_AUTH', {
               role: 'editor',
@@ -854,7 +854,7 @@ export class SyncHostService {
               detail: `Waiting for approval (key ${waiting.fingerprint}, client v${helloVersion})`,
             });
             this.callbacks.onToast?.(
-              `${profile.displayName} wants to join — approve or deny in Sync Session`
+              `${profile.displayName} wants to join — answer in the live session window`
             );
             this.emitState();
             return;
@@ -1019,7 +1019,7 @@ export class SyncHostService {
     await this.admit(join.peer);
   }
 
-  denyJoin(requestId: string, message = 'The Vault Master declined your request to join.'): void {
+  denyJoin(requestId: string, message = 'The owner declined your request to join.'): void {
     const join = this.pendingJoins.get(requestId);
     if (!join) return;
     clearTimeout(join.timer);
@@ -1048,8 +1048,8 @@ export class SyncHostService {
     this.sendEncrypted(peer, {
       type: 'kicked',
       message: block
-        ? 'The Vault Master removed you from this session.'
-        : 'The Vault Master removed you from this session. You can ask to join again.',
+        ? 'The owner removed you from this session.'
+        : 'The owner removed you from this session. You can ask to join again.',
     });
     this.callbacks.syncLog?.log('WS_CLOSE', {
       role: 'master',
@@ -1456,7 +1456,7 @@ export class SyncHostService {
     if (now - this.lastPendingToastAt > 5000) {
       this.lastPendingToastAt = now;
       this.callbacks.onToast?.(
-        `${peer.profile.displayName} ${what} — waiting for your approval in Sync Session`
+        `${peer.profile.displayName} ${what} — waiting for your approval in the live session window`
       );
     }
     this.emitState();
@@ -1929,7 +1929,7 @@ export class SyncHostService {
             data: list,
           });
         } else if (!real) {
-          throw new Error('This note has no history until the Vault Master approves it.');
+          throw new Error('This note has no history until the owner approves it.');
         } else if (msg.type === 'history-diff') {
           const detail = await this.revisionDiffForReal(real, sessionPath, msg.revisionId);
           this.sendEncrypted(peer, {
@@ -2056,7 +2056,7 @@ export class SyncHostService {
       typeof msg.contentBase64 === 'string' ? Buffer.from(msg.contentBase64, 'base64') : null;
     const refuseHeldDelete = (target: string) => {
       if (this.isHeldDeleted(target)) {
-        throw new Error(`"${target}" is waiting for the Vault Master to approve its deletion.`);
+        throw new Error(`"${target}" is waiting for the owner to approve its deletion.`);
       }
     };
 
@@ -2532,7 +2532,7 @@ export class SyncHostService {
 
     const isMaster = requester.id === this.masterProfile?.id;
     if (!isMaster && target.ownerProfileId !== requester.id) {
-      throw new Error(`Only ${target.ownerName} or the Vault Master can unlock this selection.`);
+      throw new Error(`Only ${target.ownerName} or the owner can unlock this selection.`);
     }
 
     const nextLocks = existing.filter((l) => l.lockId !== lockId);
@@ -2647,7 +2647,7 @@ export class SyncHostService {
   private assertCanReview(): void {
     const config = this.vaultService.getConfig();
     if (!config?.ownership || !verifyVaultOwnership(config.ownership)) {
-      throw new Error('Only the Vault Master can review collaborator changes.');
+      throw new Error('Only the owner can review collaborator changes.');
     }
     if (this.pendingStore.getVaultId() !== config.ownership.vaultId) {
       throw new Error('Held changes belong to a different vault.');

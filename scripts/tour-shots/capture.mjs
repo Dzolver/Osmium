@@ -169,7 +169,7 @@ if (sss) {
     if (!(await win.$('.modal-card'))) await sss.click();
     await win.waitForTimeout(1200);
   }
-  const claim = await win.$('button:has-text("Claim Vault Ownership")');
+  const claim = await win.$('button:has-text("This is my vault")');
   if (claim) {
     await claim.click();
     await win.waitForTimeout(1500);
