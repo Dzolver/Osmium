@@ -1,11 +1,10 @@
 import React from 'react';
-import { CalendarClock, Check, Minus, Moon, Plus, Puzzle, RotateCcw, Settings2, Sun, X } from 'lucide-react';
+import { CalendarClock, Check, Minus, Moon, NotebookPen, Plus, Puzzle, RotateCcw, Settings2, Sun, X } from 'lucide-react';
 import { McpPluginPanel } from '../Plugins/McpPluginPanel';
 import soulRenderMark from '../../assets/soulrender-mark.svg';
-import { FontPicker } from '../Common/FontPicker';
+import { NoteSettings, type NoteSettingsProps } from './NoteSettings';
 import { UpdatePanel } from '../Common/UpdatePanel';
 import { AppearanceSection } from './AppearanceSection';
-import { DEFAULT_EDITOR_FONT_ID, type FontOption } from '../../../shared/fonts';
 import { resolveTheme, THEME_PRESETS } from '../../../shared/themes';
 import { DEFAULT_UI_SCALE, stepUiScale, UI_SCALE_MAX, UI_SCALE_MIN } from '../../../shared/uiScale';
 import type { ParsedNote, ThemeColors, ThemePreset, ThemeSettings, UpdaterStatus, VaultChronologySettings, VaultSnapshot } from '../../../shared/types';
@@ -27,8 +26,8 @@ interface SettingsModalProps {
   onShowReleaseNotes: () => void;
   onClose: () => void;
   onToast?: (msg: string) => void;
-  editorFont: FontOption;
-  onUpdateEditorFont: (fontId: string) => void;
+  notes: Omit<NoteSettingsProps, 'onToast'>;
+  initialTab?: 'general' | 'notes';
   /** Settings → Chronology (needs an open vault). */
   chronology?: {
     index: ChronologyIndex;
@@ -100,21 +99,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onShowReleaseNotes,
   onClose,
   onToast,
-  editorFont,
-  onUpdateEditorFont,
+  notes,
+  initialTab = 'general',
   uiScale,
   onUpdateUiScale,
   chronology,
 }) => {
   const { preset, colors } = resolveTheme(themeSettings);
-  const [tab, setTab] = React.useState<'general' | 'plugins' | 'chronology'>('general');
+  const [tab, setTab] = React.useState<'general' | 'notes' | 'plugins' | 'chronology'>(initialTab);
   // Changing the update source requires a native confirmation, so commit on Enter/blur only.
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
         className="modal-card"
-        style={{ width: 640, maxHeight: '82vh', display: 'flex', flexDirection: 'column' }}
+        style={{ width: 700, maxHeight: '82vh', display: 'flex', flexDirection: 'column' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div
@@ -131,6 +130,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="settings-tabs" role="tablist">
               <button role="tab" aria-selected={tab === 'general'} className={tab === 'general' ? 'active' : ''} onClick={() => setTab('general')}>
                 <Settings2 size={13} /> General
+              </button>
+              <button role="tab" aria-selected={tab === 'notes'} className={tab === 'notes' ? 'active' : ''} onClick={() => setTab('notes')}>
+                <NotebookPen size={13} /> Notes
               </button>
               <button role="tab" aria-selected={tab === 'plugins'} className={tab === 'plugins' ? 'active' : ''} onClick={() => setTab('plugins')}>
                 <Puzzle size={13} /> Plugins
@@ -166,6 +168,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onSnapshot={chronology.onSnapshot}
               onToast={(m) => onToast?.(m)}
             />
+          ) : tab === 'notes' ? (
+            <NoteSettings {...notes} onToast={(m) => onToast?.(m)} />
           ) : tab === 'plugins' ? (
             <McpPluginPanel onToast={onToast} />
           ) : (
@@ -219,36 +223,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="settings-hint">
               High-contrast colors that stay apart, in menus, notes, the graph and Strata. Links are also underlined.
               {themeSettings.appearance?.style === 'eink' ? ' E-ink is on and covers these colors; choose Flat or Frosted Glass above to see them.' : ''}
-            </div>
-          </section>
-
-          {/* Editor font */}
-          <section>
-            <div
-              style={{
-                fontSize: 11.5,
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
-                color: 'var(--text-muted)',
-                marginBottom: 10,
-              }}
-            >
-              Default note font
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-              <FontPicker
-                value={editorFont}
-                defaultLabel="Inter (Osmium default)"
-                title="Default font for notes"
-                align="left"
-                onChange={(f) => onUpdateEditorFont(f?.id ?? DEFAULT_EDITOR_FONT_ID)}
-              />
-              <div style={{ fontFamily: editorFont.stack, fontSize: 15, color: 'var(--text-secondary)' }}>
-                The quick brown fox jumps over the lazy dog.
-              </div>
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
-              Any note can use its own font from the font button in its toolbar (saved as its <code>font</code> property).
             </div>
           </section>
 

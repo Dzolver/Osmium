@@ -1,6 +1,6 @@
 {
   "name": "osmium",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Local-first desktop Markdown knowledge and world-building workspace",
   "license": "AGPL-3.0-only",
   "author": {
@@ -22,7 +22,7 @@
     "dev": "node scripts/dev.mjs",
     "build:electron": "node scripts/build-electron.mjs",
     "build:renderer": "vite build",
-    "build": "node scripts/generate-icon.mjs && npm run build:renderer && npm run build:electron",
+    "build": "node scripts/generate-icon.mjs && npm run speech && npm run build:renderer && npm run build:electron",
     "package:win": "npm run build && electron-builder --win nsis portable dir && node scripts/create-live-patch.mjs && npm run build:mcpb",
     "package:linux": "npm run build && electron-builder --linux AppImage deb dir && node scripts/create-live-patch.mjs && npm run build:mcpb",
     "package:linux:dir": "npm run build && electron-builder --linux dir && node scripts/create-live-patch.mjs",
@@ -34,7 +34,9 @@
     "test:watch": "vitest",
     "build:mcpb": "node scripts/build-mcpb.mjs",
     "secrets:scan": "node scripts/scan-secrets.mjs",
-    "bench:strata": "esbuild scripts/bench/strataBench.ts --bundle --platform=node --format=esm --outfile=.bench/strataBench.mjs --log-level=warning && node --max-old-space-size=8000 .bench/strataBench.mjs"
+    "bench:strata": "esbuild scripts/bench/strataBench.ts --bundle --platform=node --format=esm --outfile=.bench/strataBench.mjs --log-level=warning && node --max-old-space-size=8000 .bench/strataBench.mjs",
+    "speech": "node scripts/fetch-speech.mjs",
+    "speech:check": "node scripts/check-speech.mjs"
   },
   "build": {
     "npmRebuild": false,
@@ -59,15 +61,14 @@
       "build/icon.ico",
       "package.json",
       "build/icon-512.png",
-      "!**/node_modules/onnxruntime-web/**",
       "!**/node_modules/node-pty/{src,deps,third_party,scripts,typings}/**",
       "!**/node_modules/node-pty/lib/**/*.test.js",
       "!**/node_modules/node-pty/**/*.map"
     ],
     "extraResources": [
       {
-        "from": "build/models",
-        "to": "models"
+        "from": "build/speech",
+        "to": "speech"
       }
     ],
     "win": {
@@ -84,10 +85,6 @@
         "build/icon.ico",
         "package.json",
         "build/icon-512.png",
-        "!**/node_modules/onnxruntime-web/**",
-        "!**/node_modules/onnxruntime-node/bin/napi-v*/darwin/**",
-        "!**/node_modules/onnxruntime-node/bin/napi-v*/linux/**",
-        "!**/node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**",
         "!**/node_modules/node-pty/{src,deps,third_party,scripts,typings}/**",
         "!**/node_modules/node-pty/lib/**/*.test.js",
         "!**/node_modules/node-pty/**/*.map",
@@ -96,7 +93,19 @@
       ],
       "signtoolOptions": {
         "sign": "./scripts/sign-windows.cjs"
-      }
+      },
+      "extraResources": [
+        {
+          "from": "node_modules/sherpa-onnx-win-${arch}",
+          "to": "speech/engine",
+          "filter": [
+            "*.node",
+            "*.dll",
+            "*.so*",
+            "*.dylib"
+          ]
+        }
+      ]
     },
     "nsis": {
       "oneClick": true,
@@ -125,13 +134,6 @@
         "build/icon.ico",
         "package.json",
         "build/icon-512.png",
-        "!**/node_modules/onnxruntime-web/**",
-        "!**/node_modules/onnxruntime-node/bin/napi-v*/darwin/**",
-        "!**/node_modules/onnxruntime-node/bin/napi-v*/win32/**",
-        "!**/node_modules/onnxruntime-node/bin/napi-v*/linux/arm64/**",
-        "!**/libonnxruntime_providers_cuda*",
-        "!**/libonnxruntime_providers_tensorrt*",
-        "!**/node_modules/@img/*linuxmusl*/**",
         "!**/node_modules/node-pty/{src,deps,third_party,scripts,typings}/**",
         "!**/node_modules/node-pty/lib/**/*.test.js",
         "!**/node_modules/node-pty/**/*.map",
@@ -143,7 +145,19 @@
         "entry": {
           "StartupWMClass": "Osmium"
         }
-      }
+      },
+      "extraResources": [
+        {
+          "from": "node_modules/sherpa-onnx-linux-${arch}",
+          "to": "speech/engine",
+          "filter": [
+            "*.node",
+            "*.dll",
+            "*.so*",
+            "*.dylib"
+          ]
+        }
+      ]
     },
     "mac": {
       "target": [
@@ -159,14 +173,26 @@
         "build/icon.ico",
         "package.json",
         "build/icon-512.png",
-        "!**/node_modules/onnxruntime-web/**",
-        "!**/node_modules/onnxruntime-node/bin/napi-v*/win32/**",
-        "!**/node_modules/onnxruntime-node/bin/napi-v*/linux/**",
         "!**/node_modules/node-pty/{src,deps,third_party,scripts,typings}/**",
         "!**/node_modules/node-pty/lib/**/*.test.js",
         "!**/node_modules/node-pty/**/*.map",
         "!**/node_modules/node-pty/prebuilds/win32-*/**"
-      ]
+      ],
+      "extraResources": [
+        {
+          "from": "node_modules/sherpa-onnx-darwin-${arch}",
+          "to": "speech/engine",
+          "filter": [
+            "*.node",
+            "*.dll",
+            "*.so*",
+            "*.dylib"
+          ]
+        }
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Osmium turns your speech into text on this Mac when you press Record."
+      }
     },
     "publish": [
       {
@@ -182,14 +208,11 @@
     },
     "copyright": "Copyright © 2026 Soul Render Studios",
     "asarUnpack": [
-      "**/node_modules/@img/**",
-      "**/node_modules/node-pty/**",
-      "**/node_modules/onnxruntime-node/**",
-      "**/node_modules/sharp/**"
-    ]
+      "**/node_modules/node-pty/**"
+    ],
+    "beforePack": "./scripts/before-pack.cjs"
   },
   "dependencies": {
-    "@huggingface/transformers": "^4.3.2",
     "electron-updater": "^6.8.11",
     "node-pty": "^1.1.0"
   },
@@ -234,6 +257,7 @@
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@types/three": "^0.187.0",
+    "@types/unbzip2-stream": "1.4.3",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.3.4",
     "@xterm/addon-fit": "^0.11.0",
@@ -252,8 +276,10 @@
     "marked": "^15.0.7",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "sherpa-onnx-node": "2.0.4",
     "three": "^0.187.0",
     "typescript": "^5.7.3",
+    "unbzip2-stream": "1.4.3",
     "vite": "^6.1.1",
     "vitest": "^3.0.7",
     "ws": "^8.23.1",

@@ -2,6 +2,15 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.15.0 — Better Dictation, Lists and Text Styles (2026-12-25)
+
+- **New Dictation:** Speech to text has a new engine, sherpa-onnx, that runs on your computer. In our test recordings it made about a quarter of the mistakes of the old one on clear speech, and words now appear at the cursor while you speak. English is built in. Settings → Notes offers more to download: Highest accuracy (25 European languages), Korean, and Japanese and Chinese. Your voice never leaves your computer.
+- **Record When You Are Ready:** A new voice note opens with a Record button and doesn't record until you press it. A level meter and a clock show that it's listening. Say "new line" or "new paragraph" to break the text.
+- **Numbered Lists Like in Word:** Press Enter for the next number and Tab to nest: 1. becomes a. and then i. Shift+Tab moves an item back, and Enter on an empty item leaves the list. Numbers stay right when you add, delete, move or paste items.
+- **Checkboxes You Can Click:** Type [] and a space to make a checkbox and click it to check it, or press Ctrl+Enter. Enter adds the next one, and Backspace removes it step by step.
+- **A Style for Each Kind of Text:** Settings → Notes sets the font, size, weight and slant of normal text, each heading level, quotes and code separately. The new Style button turns a line into a heading. You can also use fonts installed on your computer.
+- **Room Around Your Notes:** Notes have more space around the text and a comfortable line width, close to Obsidian's. Set the left, right, top and bottom space and the line width in Settings → Notes, or use the full width.
+
 ## 0.14.0 — A Bigger Interface, a Details Form and Note Templates (2026-12-25)
 
 - **Bigger, Resizable Interface:** Everything is a little larger by default (115% of the old size). Hold Ctrl and scroll over a sidebar, toolbar or menu to resize the whole interface, or press Ctrl++ / Ctrl+- (Ctrl+0 resets), from 80% to 200%. It's also in Settings. Over a note, Ctrl + scroll still changes only the note text; its keys are now Ctrl+Alt++ and Ctrl+Alt+-.

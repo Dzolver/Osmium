@@ -10,6 +10,43 @@ export interface ReleaseNoteEntry {
 
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.15.0',
+    title: 'Better Dictation, Lists and Text Styles',
+    date: '2026-12-25',
+    highlights: [
+      {
+        category: 'New Dictation',
+        description:
+          'Speech to text has a new engine, sherpa-onnx, that runs on your computer. In our test recordings it made about a quarter of the mistakes of the old one on clear speech, and words now appear at the cursor while you speak. English is built in. Settings → Notes offers more to download: Highest accuracy (25 European languages), Korean, and Japanese and Chinese. Your voice never leaves your computer.',
+      },
+      {
+        category: 'Record When You Are Ready',
+        description:
+          'A new voice note opens with a Record button and doesn\'t record until you press it. A level meter and a clock show that it\'s listening. Say "new line" or "new paragraph" to break the text.',
+      },
+      {
+        category: 'Numbered Lists Like in Word',
+        description:
+          'Press Enter for the next number and Tab to nest: 1. becomes a. and then i. Shift+Tab moves an item back, and Enter on an empty item leaves the list. Numbers stay right when you add, delete, move or paste items.',
+      },
+      {
+        category: 'Checkboxes You Can Click',
+        description:
+          'Type [] and a space to make a checkbox and click it to check it, or press Ctrl+Enter. Enter adds the next one, and Backspace removes it step by step.',
+      },
+      {
+        category: 'A Style for Each Kind of Text',
+        description:
+          'Settings → Notes sets the font, size, weight and slant of normal text, each heading level, quotes and code separately. The new Style button turns a line into a heading. You can also use fonts installed on your computer.',
+      },
+      {
+        category: 'Room Around Your Notes',
+        description:
+          'Notes have more space around the text and a comfortable line width, close to Obsidian\'s. Set the left, right, top and bottom space and the line width in Settings → Notes, or use the full width.',
+      },
+    ],
+  },
+  {
     version: '0.14.0',
     title: 'A Bigger Interface, a Details Form and Note Templates',
     date: '2026-12-25',

@@ -78,7 +78,7 @@ export const BookReadingView: React.FC<BookReadingViewProps> = ({
     }
   };
 
-  const fontSizePx = `${Math.round(14.5 * editorZoom * 10) / 10}px`;
+  const fontSizePx = `calc(var(--ts-body-size, 16px) * ${Math.round(editorZoom * 95) / 100})`;
 
   return (
     <div

@@ -40,7 +40,15 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
-## What's new in 0.14.0
+## What's new in 0.15.0
+
+- **New dictation:** a faster and more accurate engine that runs on your computer, with words appearing as you speak. English is built in; Korean, Japanese, Chinese and 25 European languages can be downloaded. Voice notes wait for you to press **Record**.
+- **Lists like in a word processor:** Enter continues, Tab nests (1. → a. → i.), and numbers fix themselves.
+- **Checkboxes you can click,** made by typing `[]` and a space.
+- **Text styles:** font, size, weight and slant for normal text, each heading level, quotes and code.
+- **Adjustable margins and line width,** with defaults close to Obsidian's. Guide: [docs/NOTES.md](docs/NOTES.md).
+
+### 0.14.0
 
 - **Bigger, resizable interface:** a larger default size, and **Ctrl + scroll** over the interface (or **Ctrl +** / **Ctrl −**) from 80% to 200%.
 - **Color-blind friendly themes** in Settings, for red-green and blue-yellow color blindness, in dark and light. They cover the graph, Strata and the terminal too.
@@ -117,7 +125,7 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 - **Command palette** (**Ctrl+P**) — every command, searchable, with its shortcut; a welcome tour you can replay from **About**.
 - **Chronology** — lifespans, nestable eras, events, dated milestone cards, metrics and relationships over time, gap finding and a timeline query language.
 - **Real-time collaboration (SSS)** — host an end-to-end encrypted (AES-256-GCM) Yjs session over LAN/VPN or a Cloudflare tunnel; join approval, view-only access and removal; collaborator file changes held for your approval; selection locking, per-note version history with diff & restore, divergence handling.
-- **Offline voice dictation** — bundled Moonshine-tiny ONNX model, runs entirely on-device.
+- **Offline voice dictation** — powered by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), runs entirely on your computer. English is built in; more languages can be downloaded. [Credits and licenses](docs/SPEECH-NOTICES.md).
 - **Appearance** — Flat, Frosted Glass (configurable gradient, blur and opacity) or E-ink; colour presets plus custom colours; 22 bundled open-source fonts with per-note choice → [docs/FONTS.md](docs/FONTS.md).
 - **Built-in terminal** — multiple tabs, opens in the vault folder, follows the theme.
 - **Claude plugin** — see above.

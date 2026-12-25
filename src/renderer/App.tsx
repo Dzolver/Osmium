@@ -43,6 +43,7 @@ import { DEFAULT_THEME_SETTINGS, isColorSafeTheme, resolveTheme } from '../share
 import { DEFAULT_EDITOR_FONT_ID, resolveFont } from '../shared/fonts';
 import { applyThemeToDocument } from './theme/applyTheme';
 import { setColorVision } from '../shared/colorVision';
+import { cleanNoteMargins, cleanTextStyles, noteMarginVars, textStyleVars } from '../shared/textStyles';
 import { clampUiScale, DEFAULT_UI_SCALE, stepUiScale } from '../shared/uiScale';
 import type {
   AppConfig,
@@ -163,6 +164,11 @@ export const App: React.FC = () => {
   const [showPalette, setShowPalette] = useState(false);
   const [showTour, setShowTour] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'general' | 'notes'>('general');
+  // Next time Settings opens on General again, unless a button asks for another tab.
+  useEffect(() => {
+    if (!showSettings) setSettingsTab('general');
+  }, [showSettings]);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [terminalLayout, setTerminalLayout] = useState(loadTerminalLayout);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
@@ -175,7 +181,7 @@ export const App: React.FC = () => {
   const [showJoinSyncModal, setShowJoinSyncModal] = useState(false);
   const [pendingSyncLinkUrl, setPendingSyncLinkUrl] = useState<string | null>(null);
   const [historyNotePath, setHistoryNotePath] = useState<string | null>(null);
-  const [pendingDictatePath, setPendingDictatePath] = useState<string | null>(null);
+  const [pendingRecorderPath, setPendingRecorderPath] = useState<string | null>(null);
   const [renameTarget, setRenameTarget] = useState<VaultEntry | null>(null);
   const [syncState, setSyncState] = useState<SyncSessionState>({
     mode: 'idle',
@@ -256,9 +262,34 @@ export const App: React.FC = () => {
     [appConfig.editorFont]
   );
 
+  // Text styles and margins for every note. The font for normal text is kept in `editorFont`.
+  const textStyles = useMemo(() => {
+    const styles = cleanTextStyles(appConfig.textStyles);
+    const body = editorFont.id === DEFAULT_EDITOR_FONT_ID ? undefined : editorFont.id.startsWith('system:') ? editorFont.family : editorFont.id;
+    const { font: _unused, ...rest } = styles.body ?? {};
+    const merged = { ...rest, ...(body ? { font: body } : {}) };
+    const { body: _old, ...others } = styles;
+    return Object.keys(merged).length ? { ...others, body: merged } : others;
+  }, [appConfig.textStyles, editorFont]);
+  const noteMargins = useMemo(() => cleanNoteMargins(appConfig.noteMargins), [appConfig.noteMargins]);
   useEffect(() => {
-    document.documentElement.style.setProperty('--editor-font', editorFont.stack);
-  }, [editorFont]);
+    const vars = { ...textStyleVars(textStyles), ...noteMarginVars(noteMargins) };
+    for (const [name, value] of Object.entries(vars)) document.documentElement.style.setProperty(name, value);
+    window.dispatchEvent(new Event('resize')); // the editor measures its lines again
+  }, [textStyles, noteMargins]);
+  const saveNoteLookTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingNoteLook = useRef<Partial<AppConfig>>({});
+  /** Shown at once, saved when the slider stops. */
+  const updateNoteLook = (patch: Partial<Pick<AppConfig, 'editorFont' | 'textStyles' | 'noteMargins'>>) => {
+    setAppConfig((prev) => ({ ...prev, ...patch }));
+    pendingNoteLook.current = { ...pendingNoteLook.current, ...patch };
+    if (saveNoteLookTimer.current) clearTimeout(saveNoteLookTimer.current);
+    saveNoteLookTimer.current = setTimeout(() => {
+      const next = pendingNoteLook.current;
+      pendingNoteLook.current = {};
+      void window.osmium.saveAppConfig(next);
+    }, 300);
+  };
 
   useEffect(() => {
     document.documentElement.style.setProperty('--ui-scale', String(uiScale));
@@ -810,12 +841,6 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('wheel', onWheel);
   }, [handleUpdateUiScale]);
 
-  const handleUpdateEditorFont = async (fontId: string) => {
-    setAppConfig((prev) => ({ ...prev, editorFont: fontId }));
-    const nextCfg = await window.osmium.saveAppConfig({ editorFont: fontId });
-    setAppConfig(nextCfg);
-  };
-
   const handleUpdateHoverPreview = async (enabled: boolean) => {
     setAppConfig((prev) => ({ ...prev, graphNodeHoverPreview: enabled }));
     const nextCfg = await window.osmium.saveAppConfig({ graphNodeHoverPreview: enabled });
@@ -970,7 +995,7 @@ export const App: React.FC = () => {
       )
     );
     setViewMode('live');
-    setPendingDictatePath(res.path);
+    setPendingRecorderPath(res.path);
   };
 
   const handleCloseWhatsNew = async () => {
@@ -1606,6 +1631,7 @@ export const App: React.FC = () => {
     add({ id: 'zoom.out', section: 'Views', title: 'Smaller note text', shortcut: 'Mod+Alt+-', keywords: 'zoom out editor', run: () => void handleUpdateZoom(editorZoom - 0.1) });
     add({ id: 'zoom.reset', section: 'Views', title: 'Reset note text size', keywords: 'zoom editor', run: () => void handleUpdateZoom(1) });
     add({ id: 'settings', section: 'App', title: 'Settings', shortcut: 'Mod+,', keywords: 'preferences options theme', run: () => setShowSettings(true) });
+    add({ id: 'settings.notes', section: 'App', title: 'Note margins, text styles and dictation', keywords: 'padding font size heading speech voice', run: () => { setSettingsTab('notes'); setShowSettings(true); } });
     add({ id: 'vault.switch', section: 'App', title: 'Open another vault…', keywords: 'switch folder', run: () => setShowVaultPicker(true) });
     add({ id: 'help.tour', section: 'Help', title: 'Take the tour', keywords: 'tutorial guide help onboarding learn', run: () => setShowTour(true) });
     add({ id: 'help.whatsnew', section: 'Help', title: "What's new", keywords: 'changelog release notes', run: () => setShowWhatsNew(true) });
@@ -2473,7 +2499,7 @@ export const App: React.FC = () => {
                       editorZoom={editorZoom}
                       isStarred={snapshot.config.starredPaths.includes(colTab.path)}
                       scrollToLine={isFocusedCol ? scrollToLine : null}
-                      autoStartDictation={pendingDictatePath === colTab.path}
+                      openRecorder={pendingRecorderPath === colTab.path}
                       syncActive={syncIsLive}
                       readOnly={syncState.mode === 'connected' && syncState.myAccess === 'view'}
                       chronologyIndex={chronologyIndex}
@@ -2501,7 +2527,11 @@ export const App: React.FC = () => {
                       }
                       onSyncError={(msg) => showToast(msg)}
                       onOpenHistory={(p) => setHistoryNotePath(p)}
-                      onDictationStarted={() => setPendingDictatePath(null)}
+                      onOpenNoteSettings={() => {
+                        setSettingsTab('notes');
+                        setShowSettings(true);
+                      }}
+                      onRecorderOpened={() => setPendingRecorderPath(null)}
                       onViewModeChange={setViewMode}
                       onZoomChange={(z) => void handleUpdateZoom(z)}
                       onToggleStar={(p) => void handleToggleStar(p)}
@@ -2644,8 +2674,13 @@ export const App: React.FC = () => {
           }}
           onClose={() => setShowSettings(false)}
           onToast={showToast}
-          editorFont={editorFont}
-          onUpdateEditorFont={(id) => void handleUpdateEditorFont(id)}
+          initialTab={settingsTab}
+          notes={{
+            margins: noteMargins,
+            onMargins: (next) => updateNoteLook({ noteMargins: next }),
+            styles: textStyles,
+            onStyles: (next) => updateNoteLook({ textStyles: next, editorFont: next.body?.font ?? DEFAULT_EDITOR_FONT_ID }),
+          }}
           chronology={
             snapshot
               ? {

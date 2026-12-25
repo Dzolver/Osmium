@@ -79,3 +79,10 @@ PLAYWRIGHT=<path to playwright-core/index.mjs> xvfb-run -a node scripts/tour-sho
 ```
 
 This writes `src/renderer/tour/shots/*.webp` (needs `ffmpeg`). Check them by eye, then commit them with the release. The sample world is in `scripts/tour-shots/sample-vault.mjs`; keep it free of real names and personal data.
+
+## Speech engine and models
+
+- `npm run build` runs `scripts/fetch-speech.mjs`, which puts the built-in speech model and the voice detector in `build/speech` (not in git) and checks them against the hashes in `src/shared/speechModels.ts`.
+- The engine (`sherpa-onnx-node`, pinned to one version) is copied beside the app for each platform. `scripts/before-pack.cjs` gets it for the other Mac architecture and checks it against `package-lock.json`.
+- `npm run speech:check` runs recognition on a short recording. CI does this on Windows, Linux and both kinds of Mac.
+- To change a model, update its size and SHA-256 in `src/shared/speechModels.ts` from files you have checked yourself, and update `docs/SPEECH-NOTICES.md`.

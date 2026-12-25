@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Type } from 'lucide-react';
-import { FONT_CATALOG, FONT_CATEGORY_LABELS, type FontCategory, type FontOption } from '../../../shared/fonts';
+import { FONT_CATALOG, FONT_CATEGORY_LABELS, resolveFont, type FontCategory, type FontOption } from '../../../shared/fonts';
 
 interface FontPickerProps {
   /** Currently selected font (null = "Default"). */
@@ -12,16 +12,20 @@ interface FontPickerProps {
   title?: string;
   /** Which edge of the trigger the menu aligns to. */
   align?: 'left' | 'right';
+  /** Offer a box to type the name of a font installed on this computer. */
+  allowInstalled?: boolean;
 }
 
 const ORDER: FontCategory[] = ['sans', 'serif', 'display', 'handwriting', 'mono', 'accessibility'];
 
-export const FontPicker: React.FC<FontPickerProps> = ({ value, defaultLabel, onChange, compact, title, align = 'right' }) => {
+export const FontPicker: React.FC<FontPickerProps> = ({ value, defaultLabel, onChange, compact, title, align = 'right', allowInstalled }) => {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
+    setQuery('');
     const close = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
@@ -33,6 +37,10 @@ export const FontPicker: React.FC<FontPickerProps> = ({ value, defaultLabel, onC
       window.removeEventListener('keydown', esc);
     };
   }, [open]);
+
+  const q = query.trim().toLowerCase();
+  const matches = FONT_CATALOG.filter((o) => !q || o.family.toLowerCase().includes(q));
+  const installed = allowInstalled && q.length > 1 && !matches.some((o) => o.family.toLowerCase() === q) ? resolveFont(query) : null;
 
   const pick = (font: FontOption | null) => {
     onChange(font);
@@ -57,14 +65,32 @@ export const FontPicker: React.FC<FontPickerProps> = ({ value, defaultLabel, onC
       </button>
       {open && (
         <div className="font-picker-menu" role="listbox" style={align === 'left' ? { left: 0, right: 'auto' } : undefined}>
+          {allowInstalled && (
+            <input
+              autoFocus
+              className="low-input font-picker-search"
+              aria-label="Find a font"
+              placeholder="Find, or type an installed font"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (matches.length || installed) && q) pick(matches[0] ?? installed);
+              }}
+            />
+          )}
+          {installed && (
+            <button className="font-picker-item" style={{ fontFamily: installed.stack }} onClick={() => pick(installed)}>
+              <span>Use “{installed.family}” from this computer</span>
+            </button>
+          )}
           <button className={`font-picker-item ${value ? '' : 'selected'}`} onClick={() => pick(null)}>
             <span>{defaultLabel}</span>
             {!value && <Check size={13} />}
           </button>
-          {ORDER.map((cat) => (
+          {ORDER.filter((cat) => matches.some((o) => o.category === cat)).map((cat) => (
             <div key={cat}>
               <div className="font-picker-group">{FONT_CATEGORY_LABELS[cat]}</div>
-              {FONT_CATALOG.filter((o) => o.category === cat).map((o) => (
+              {matches.filter((o) => o.category === cat).map((o) => (
                 <button
                   key={o.id}
                   role="option"

@@ -1,3 +1,5 @@
+import type { SpeechModelState } from './speechModels';
+import type { NoteMargins, TextStyles } from './textStyles';
 import type { StrataLayoutFile } from './strata/strataLayoutFile';
 import type {
   AppConfig,
@@ -38,6 +40,9 @@ export interface OsmiumAPI {
     uiScale?: number;
     graphNodeHoverPreview?: boolean;
     editorFont?: string;
+    textStyles?: TextStyles;
+    noteMargins?: NoteMargins;
+    speechModel?: string;
     updateFeedUrl?: string;
     lastSeenVersion?: string;
     tourSeen?: boolean;
@@ -58,9 +63,15 @@ export interface OsmiumAPI {
   /** Open the latest release page on GitHub. */
   openReleasePage: () => Promise<void>;
   onUpdaterStatus: (callback: (status: UpdaterStatus) => void) => () => void;
-  startDictation: () => Promise<{ ok: boolean; engine: 'native' | 'none'; message?: string }>;
-  transcribeAudio: (pcm16k: number[]) => Promise<string>;
+  /** Loads the speech model. Audio can be sent right away; it waits for the model. */
+  startDictation: () => Promise<{ ok: boolean; model?: string; message?: string }>;
+  /** Up to a second of 16 kHz mono audio. */
+  dictationAudio: (samples: Float32Array) => Promise<void>;
   stopDictation: () => Promise<void>;
+  getSpeechModels: () => Promise<SpeechModelState[]>;
+  downloadSpeechModel: (id: string) => Promise<void>;
+  cancelSpeechDownload: (id: string) => Promise<void>;
+  removeSpeechModel: (id: string) => Promise<void>;
   onDictationEvent: (callback: (event: DictationEvent) => void) => () => void;
   pickVaultFolder: () => Promise<string | null>;
   pickImageFiles: () => Promise<string[]>;

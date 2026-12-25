@@ -1,4 +1,8 @@
 import type { ChronologyIndex } from '../../../shared/chronology/chronology';
+import { listEditing, toggleListKind } from './listEditing';
+import { joinDictation } from '../../../shared/dictationText';
+import type { ListKind } from '../../../shared/lists';
+import { dictationPreview, setPreview } from './dictationPreview';
 import { formEdit, hiddenProperties, hiddenUntil, textChange } from './hiddenProperties';
 import { propertyTagCompletions, tagCompletions } from './tagCompletion';
 import { milestoneCards, milestoneInsertPos, refreshMilestonesEffect, type MilestoneContext } from './milestoneCards';
@@ -107,12 +111,21 @@ import { registerEditorView } from './editorRegistry';
 export interface MarkdownEditorHandle {
   toggleBulletList: () => void;
   toggleTaskList: () => void;
+  toggleNumberedList: () => void;
+  /** Turn the lines of the selection into a heading (1–6) or normal text (0). */
+  setHeading: (level: number) => void;
+  /** Text being recognized right now, shown greyed at the cursor (null removes it). */
+  setDictationPreview: (text: string | null) => void;
   insertColumns: (count: 2 | 3) => void;
   insertTable: (rows: number, cols: number) => void;
   insertPageBreak: () => void;
   applyTextColor: (hexColor: string) => void;
   toggleUnderline: () => void;
   insertTextAtCursor: (text: string) => void;
+  /** Add a dictated phrase at the cursor; '' ends the last sentence. `pause` is the silence before it. */
+  insertDictation: (text: string, pause: number | null) => void;
+  /** Dictation begins: if the cursor was never placed in this note, write at the end. */
+  prepareDictation: () => void;
   /** Save image files and embed them at the cursor. */
   addImages: (files: File[]) => void;
   /**
@@ -264,13 +277,13 @@ function base64ToUint8(b64: string): Uint8Array {
 const osmiumHighlightStyle = HighlightStyle.define([
   { tag: lezerTags.heading1, color: 'var(--text-primary)', fontWeight: '600', class: 'cm-osm-heading' },
   { tag: lezerTags.heading2, color: 'var(--text-primary)', fontWeight: '600', class: 'cm-osm-heading' },
-  { tag: lezerTags.heading3, color: 'var(--text-primary)', fontWeight: '600', class: 'cm-osm-heading' },
+  { tag: [lezerTags.heading3, lezerTags.heading4, lezerTags.heading5, lezerTags.heading6], color: 'var(--text-primary)', fontWeight: '600', class: 'cm-osm-heading' },
   { tag: lezerTags.strong, color: 'var(--text-primary)', fontWeight: '600' },
   { tag: lezerTags.emphasis, color: 'var(--text-primary)', fontStyle: 'italic' },
   { tag: lezerTags.link, color: 'var(--accent-teal)' },
   { tag: lezerTags.url, color: 'var(--accent-blue)' },
   { tag: lezerTags.quote, color: 'var(--text-secondary)', fontStyle: 'italic' },
-  { tag: lezerTags.monospace, color: 'var(--text-primary)' },
+  { tag: lezerTags.monospace, color: 'var(--text-primary)', class: 'cm-osm-code' },
   { tag: lezerTags.keyword, color: 'var(--accent-plum)' },
   { tag: lezerTags.propertyName, color: 'var(--accent-blue)' },
   { tag: lezerTags.string, color: 'var(--accent-sage)' },
@@ -810,7 +823,7 @@ function buildLiveDecorations(
         const hMatch = /^(#{1,6})(\s+)(.+)$/.exec(lineText);
         if (hMatch) {
           const level = hMatch[1].length;
-          const cls = level === 1 ? 'cm-live-h1' : level === 2 ? 'cm-live-h2' : 'cm-live-h3';
+          const cls = `cm-live-h${level}`;
           if (isLive && !lineActive) {
             decos.push({
               from: line.from,
@@ -826,7 +839,7 @@ function buildLiveDecorations(
         }
 
         const qMatch = /^(>\s?)/.exec(lineText);
-        if (qMatch && isLive && !lineActive) {
+        if (qMatch && isLive) {
           decos.push({
             from: line.from,
             to: line.to,
@@ -1095,11 +1108,10 @@ function buildLiveDecorations(
 }
 
 function createEditorThemeExtension(themeMode: ThemeMode, editorZoom: number) {
-  const fontSizePx = Math.round(15 * editorZoom * 10) / 10;
   return EditorView.theme(
     {
       '&': {
-        fontSize: `${fontSizePx}px`,
+        fontSize: `calc(var(--ts-body-size, 16px) * ${editorZoom})`,
       },
       '.cm-content': {
         caretColor: 'var(--cursor-color)',
@@ -1160,6 +1172,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   isMasterRef.current = isMasterOfVault;
   const activeLocksRef = useRef<TextSelectionLock[]>(activeLocks);
   activeLocksRef.current = activeLocks;
+  const cursorPlaced = useRef(false);
   const yDocRef = useRef<Y.Doc | null>(null);
   const lastBlockedToastRef = useRef<number>(0);
   const onLockedEditBlockedRef = useRef(onLockedEditBlocked);
@@ -1504,6 +1517,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       },
     });
 
+    cursorPlaced.current = false;
     const state = EditorState.create({
       doc: content,
       selection: { anchor: mode === 'live' ? hiddenUntil(content.replace(/\r\n?/g, '\n')) : 0 },
@@ -1512,9 +1526,14 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           () => ctxRef.current.mode === 'live',
           (tr) => tr.effects.some((e) => e.is(refreshDecorationsEffect))
         ),
+        listEditing(
+          () => ctxRef.current.mode === 'live',
+          (u) => u.transactions.some((tr) => tr.effects.some((e) => e.is(refreshDecorationsEffect)))
+        ),
         historyCompartment.of([history(), keymap.of(historyKeymap)]),
         collabCompartment.of([]),
         readOnlyCompartment.of(readOnlyExt(readOnly)),
+        dictationPreview,
         milestoneCards(milestoneCtxRef),
         lineNumbersCompartment.of(mode === 'source' ? lineNumbers() : []),
         themeCompartment.of(createEditorThemeExtension(themeMode, editorZoom)),
@@ -1660,6 +1679,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           indentWithTab,
         ]),
         EditorView.updateListener.of((update) => {
+          if (update.transactions.some((tr) => tr.isUserEvent('select') || tr.isUserEvent('input') || tr.isUserEvent('delete'))) cursorPlaced.current = true;
           if (update.docChanged) {
             latestOnChange.current(update.state.doc.toString());
           }
@@ -1676,20 +1696,9 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     const unregisterFromMcp = registerEditorView(notePath, view);
 
     if (editorHandleRef) {
-      const toggleLinePrefix = (prefix: string) => {
-        const sel = view.state.selection.main;
-        const startLine = view.state.doc.lineAt(sel.from).number;
-        const endLine = view.state.doc.lineAt(sel.to).number;
-        const changes: Array<{ from: number; to: number; insert: string }> = [];
-        for (let ln = startLine; ln <= endLine; ln++) {
-          const line = view.state.doc.line(ln);
-          if (line.text.startsWith(prefix)) {
-            changes.push({ from: line.from, to: line.from + prefix.length, insert: '' });
-          } else {
-            changes.push({ from: line.from, to: line.from, insert: prefix });
-          }
-        }
-        view.dispatch({ changes });
+      let dictated = { end: -1, length: -1 };
+      const listButton = (kind: ListKind) => {
+        toggleListKind(view, kind);
         view.focus();
       };
 
@@ -1716,8 +1725,21 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       };
 
       editorHandleRef.current = {
-        toggleBulletList: () => toggleLinePrefix('- '),
-        toggleTaskList: () => toggleLinePrefix('- [ ] '),
+        toggleBulletList: () => listButton('bullet'),
+        toggleTaskList: () => listButton('task'),
+        toggleNumberedList: () => listButton('ordered'),
+        setHeading: (level) => {
+          const { doc, selection } = view.state;
+          const changes: Array<{ from: number; to: number; insert: string }> = [];
+          for (let n = doc.lineAt(selection.main.from).number; n <= doc.lineAt(selection.main.to).number; n++) {
+            const line = doc.line(n);
+            const old = /^#{1,6}\s+/.exec(line.text)?.[0] ?? '';
+            changes.push({ from: line.from, to: line.from + old.length, insert: level > 0 ? `${'#'.repeat(level)} ` : '' });
+          }
+          view.dispatch({ changes, userEvent: 'input.style' });
+          view.focus();
+        },
+        setDictationPreview: (text) => view.dispatch({ effects: setPreview.of(text) }),
         insertColumns: (count: 2 | 3) => {
           const pos = view.state.selection.main.head;
           const line = view.state.doc.lineAt(pos);
@@ -1762,6 +1784,25 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         },
         toggleUnderline: () => {
           wrapSelection('<u>', '</u>');
+        },
+        prepareDictation: () => {
+          if (!cursorPlaced.current) view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
+          view.focus();
+        },
+        insertDictation: (text, pause) => {
+          if (view.state.readOnly) return;
+          const sel = view.state.selection.main;
+          // Only text dictated just now, with the cursor still behind it, is continued.
+          const follows = dictated.end === sel.from && sel.empty && dictated.length === view.state.doc.length;
+          if (!text && !follows) return;
+          const insert = joinDictation({ before: view.state.doc.sliceString(Math.max(0, sel.from - 400), sel.from), text, pause: follows ? pause ?? 0 : null });
+          view.dispatch({
+            changes: { from: sel.from, to: sel.to, insert },
+            selection: { anchor: sel.from + insert.length },
+            effects: [setPreview.of(null), EditorView.scrollIntoView(sel.from + insert.length, { y: 'nearest', yMargin: 60 })],
+            userEvent: 'input.dictation',
+          });
+          dictated = { end: sel.from + insert.length, length: view.state.doc.length };
         },
         insertTextAtCursor: (text: string) => {
           const sel = view.state.selection.main;
@@ -2114,12 +2155,13 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       )}
       <div
         ref={hostRef}
+        className={`editor-host ${mode}`}
         style={
           {
             flex: 1,
             minHeight: 0,
             overflow: 'hidden',
-            padding: mode === 'live' ? '12px 32px' : '8px 12px',
+            padding: mode === 'live' ? 0 : '8px 12px',
             background: 'var(--bg-editor)',
             '--editor-zoom': editorZoom,
           } as React.CSSProperties

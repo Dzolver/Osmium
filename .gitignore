@@ -32,5 +32,8 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 
+# Speech model and voice detector (scripts/fetch-speech.mjs)
+build/speech/
+
 # Benchmark builds
 .bench/

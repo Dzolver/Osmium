@@ -1,4 +1,4 @@
-# Notes: details, templates and comfort
+# Notes: details, writing, dictation and comfort
 
 ## The Details form
 
@@ -18,6 +18,44 @@ Every note has a **Details** form at the top (live preview). It replaces typing 
 - **Edit as text** opens source mode, where the properties are ordinary YAML at the top of the file. A property with several nested parts can only be edited there. If the YAML has a mistake, it stays visible so you can fix it.
 - Ctrl+Z in the note undoes changes made in the form. In a live session, changes in the form reach everyone like any other edit.
 - Milestones are still written in the text with `@@` (see [CHRONOLOGY.md](CHRONOLOGY.md)).
+
+## Lists and checkboxes
+
+| Do this | To get |
+| --- | --- |
+| `1. ` or `- ` at the start of a line | A numbered or bulleted list |
+| Enter | The next item. On an empty item: one level out, then out of the list |
+| Tab / Shift+Tab | Nest the item (and everything in it) under the one above / move it back |
+| Shift+Enter | A new line inside the same item |
+| `[] ` | A checkbox. Click it, or press Ctrl+Enter, to check it |
+| Backspace at the start of an item | Removes the checkbox, then one level, then the marker |
+| Ctrl+Shift+7 / 8 / 9 | Numbered list / bullets / checkboxes for the selected lines |
+
+Nested numbers are shown as 1. → a. → i. In the file they are ordinary Markdown numbers (`1.`, `2.`), so other apps can read them. Osmium keeps them in order when you add, delete, move or paste items; a list that starts at another number keeps its start.
+
+## Text styles and margins
+
+**Settings → Notes** sets, for every note:
+
+- **Space around the text:** left, right, top and bottom, and the longest line. The defaults are 32 px around and lines of up to 700 px, close to Obsidian's, with extra space at the bottom so you can scroll past the end.
+- **Text styles:** font, size, weight and slant for normal text, headings 1–6, quotes and code. Pick a bundled font or type the name of one installed on your computer. **Style** in a note's toolbar turns the current line into a heading or back.
+
+A note can still have its own font for normal text (**Font** in its toolbar), and selected words can have their own (right-click). E-ink uses one font for everything.
+
+## Dictation
+
+Press **Dictate** (Ctrl+Shift+D), or make a **voice note** and press **Record**. Words appear greyed at the cursor while you speak and become text when you pause. Say "new line" or "new paragraph" to break the text.
+
+**Settings → Notes → Dictation** chooses the speech model:
+
+| Model | Languages | Download |
+| --- | --- | --- |
+| English | English | Built in |
+| Highest accuracy | English and 24 other European languages | 488 MB |
+| Korean | Korean | 330 MB |
+| Japanese and Chinese | Japanese, Mandarin, Cantonese, some English | 163 MB |
+
+Recognition runs in a separate process on your computer. Audio is never sent anywhere or saved. Models are downloaded only when you ask, from the sherpa-onnx project's GitHub releases, and each file is checked against a SHA-256 hash that ships with Osmium. They are kept in Osmium's data folder and can be removed in the same place. Credits and licenses: [SPEECH-NOTICES.md](SPEECH-NOTICES.md).
 
 ## Templates
 

@@ -92,6 +92,25 @@ await win.click('.template-card:has-text("Profile")');
 await shot('templates');
 await esc();
 
+await win.keyboard.press(`${mod}+n`);
+await win.waitForSelector('.new-note');
+await win.keyboard.type('Festival plan');
+await win.keyboard.press('Enter');
+await win.waitForTimeout(900);
+await win.click('.cm-content');
+await win.keyboard.press(`${mod}+End`);
+await win.keyboard.type('1. Light the harbor\nFeed everyone\n');
+await win.keyboard.press('Tab');
+await win.keyboard.type('Bread from Saltmere\nFish from Brindlehook\n');
+await win.keyboard.press('Enter');
+await win.keyboard.type('Dance until the lamps go out\n');
+await win.keyboard.press('Enter');
+await win.keyboard.type('\n[] Hang the lanterns\nTune the fiddles\nWarn the gulls');
+await win.click('.cm-list-box');
+await win.click('.nd-toggle');
+await shot('writing');
+await win.click('.nd-toggle');
+
 await win.keyboard.press('Control+`');
 await win.waitForSelector('.terminal-panel .xterm');
 await win.waitForTimeout(800);

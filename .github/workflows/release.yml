@@ -88,8 +88,6 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      # Don't download NVIDIA CUDA libraries for the speech engine (not used, ~150 MB).
-      ONNXRUNTIME_NODE_INSTALL: skip
       # Optional Authenticode signing for Windows (scripts/sign-windows.cjs). Empty = unsigned.
       WINDOWS_SIGN_COMMAND: ${{ secrets.WINDOWS_SIGN_COMMAND }}
     steps:
@@ -127,7 +125,6 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      ONNXRUNTIME_NODE_INSTALL: skip
     steps:
       - uses: actions/checkout@v5
         with:

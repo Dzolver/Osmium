@@ -18,7 +18,11 @@ const api: OsmiumAPI = {
     };
   },
   startDictation: () => ipcRenderer.invoke('osmium:startDictation'),
-  transcribeAudio: (pcm16k) => ipcRenderer.invoke('osmium:transcribeAudio', pcm16k),
+  dictationAudio: (samples) => ipcRenderer.invoke('osmium:dictationAudio', samples),
+  getSpeechModels: () => ipcRenderer.invoke('osmium:getSpeechModels'),
+  downloadSpeechModel: (id) => ipcRenderer.invoke('osmium:downloadSpeechModel', id),
+  cancelSpeechDownload: (id) => ipcRenderer.invoke('osmium:cancelSpeechDownload', id),
+  removeSpeechModel: (id) => ipcRenderer.invoke('osmium:removeSpeechModel', id),
   stopDictation: () => ipcRenderer.invoke('osmium:stopDictation'),
   onDictationEvent: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, ev: any) => callback(ev);

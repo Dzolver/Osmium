@@ -14,8 +14,6 @@ const sharedOptions = {
   external: [
     'electron',
     'electron-updater',
-    '@huggingface/transformers',
-    'onnxruntime-node',
     'node-pty',
   ],
   alias: {
@@ -24,8 +22,24 @@ const sharedOptions = {
   },
 };
 
+/** The speech engine's own loader looks for npm packages; Osmium ships the engine beside the app. */
+export const speechEnginePlugin = {
+  name: 'osmium-speech-engine',
+  setup(build) {
+    build.onResolve({ filter: /^\.\/addon\.js$/ }, (args) =>
+      args.importer.includes('sherpa-onnx-node') ? { path: path.resolve(rootDir, 'src/main/speech/engineAddon.ts') } : undefined
+    );
+  },
+};
+
 export async function buildElectron() {
   await Promise.all([
+    esbuild.build({
+      ...sharedOptions,
+      plugins: [speechEnginePlugin],
+      entryPoints: [path.resolve(rootDir, 'src/main/speech/speechProcess.ts')],
+      outfile: path.resolve(rootDir, 'dist-electron/speech-process.js'),
+    }),
     esbuild.build({
       ...sharedOptions,
       entryPoints: [path.resolve(rootDir, 'src/main/bootstrap.ts')],

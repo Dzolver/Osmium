@@ -36,16 +36,16 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
       style={{
         flex: 1,
         overflowY: 'auto',
-        padding: '24px 48px 64px',
+        padding: 'var(--note-top, 32px) var(--note-right, 32px) var(--note-bottom, 64px) var(--note-left, 32px)',
         background: 'var(--bg-editor)',
       }}
     >
       <div
         className="markdown-reading"
         style={{
-          maxWidth: 820,
+          maxWidth: 'var(--note-width, 700px)',
           margin: '0 auto',
-          fontSize: `${Math.round(15 * editorZoom * 10) / 10}px`,
+          fontSize: `calc(var(--ts-body-size, 16px) * ${editorZoom})`,
         }}
         onClick={(e) => {
           if (handleTagChipClick(e)) return;

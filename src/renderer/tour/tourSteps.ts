@@ -63,6 +63,15 @@ export const TOUR_STEPS: TourStep[] = [
     action: { label: 'Try the command palette', run: 'palette' },
   },
   {
+    id: 'writing',
+    title: 'Lists, checkboxes and your voice',
+    body: [
+      'Type `1. ` for a numbered list: Enter continues it and Tab nests an item. Type `[] ` for a checkbox you can click.',
+      'Press Dictate to speak instead of typing. It works offline; more languages, fonts for each kind of text and margins are in Settings, under Notes.',
+    ],
+    shot: shot('writing'),
+  },
+  {
     id: 'workspace',
     title: 'Make it comfortable',
     body: [

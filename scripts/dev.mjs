@@ -1,3 +1,5 @@
+import { buildElectron } from './build-electron.mjs';
+import { fetchSpeech } from './fetch-speech.mjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'vite';
 import esbuild from 'esbuild';
@@ -32,8 +34,7 @@ async function start() {
     external: [
       'electron',
       'electron-updater',
-      '@huggingface/transformers',
-      'onnxruntime-node',
+      'node-pty',
     ],
     alias: {
       '@shared': path.resolve(rootDir, 'src/shared'),
@@ -41,6 +42,9 @@ async function start() {
     },
   });
 
+  await fetchSpeech();
+  // The speech process and the MCP bridge have their own bundles.
+  await buildElectron();
   await ctx.rebuild();
   await ctx.watch();
 

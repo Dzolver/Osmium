@@ -103,7 +103,7 @@ If hosting **Start Sync Session (SSS)** over LAN without Cloudflare Tunnel:
 - **Over the Internet:** Click **Create 1-Click Internet Link** in the SSS panel. Osmium downloads `cloudflared-linux-amd64` (or `cloudflared-linux-arm64`) to `~/.config/osmium/bin/cloudflared` and opens a `wss://` tunnel with zero router/firewall ports required.
 
 ### Offline Voice Dictation (PipeWire / PulseAudio)
-- Ensure your desktop session has PipeWire (`pipewire-pulse`) or PulseAudio running (`pactl info`) so Chromium's microphone capture can feed audio to Osmium's local Moonshine ONNX engine.
+- Ensure your desktop session has PipeWire (`pipewire-pulse`) or PulseAudio running (`pactl info`) so Chromium's microphone capture can feed audio to Osmium's local speech engine (sherpa-onnx).
 
 ### Required Shared Libraries on Minimal Distros
 Electron on Linux requires standard GTK3/NSS/ALSA runtime libraries:

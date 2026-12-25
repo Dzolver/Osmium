@@ -22,7 +22,6 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      ONNXRUNTIME_NODE_INSTALL: skip
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -32,8 +31,32 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Speech recognition works on this platform
+        run: npm run speech:check
       - name: Build (renderer + main + MCP shim)
         run: npx vite build && node scripts/build-electron.mjs
+
+  speech-macos:
+    name: Speech check (${{ matrix.os }})
+    if: github.event_name == 'push'
+    runs-on: ${{ matrix.os }}
+    # GitHub often has no Mac free; that shouldn't fail the whole run.
+    continue-on-error: true
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run speech:check
 
   package-windows:
     name: Windows installer check
@@ -41,7 +64,6 @@ jobs:
     runs-on: windows-latest
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      ONNXRUNTIME_NODE_INSTALL: skip
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -60,6 +82,9 @@ jobs:
           if ($exe.VersionInfo.CompanyName -ne 'Soul Render Studios') { throw "CompanyName is '$($exe.VersionInfo.CompanyName)'" }
           $pty = "release/win-unpacked/resources/app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/pty.node"
           if (-not (Test-Path $pty)) { throw "Terminal native module missing: $pty" }
+          foreach ($f in 'engine/sherpa-onnx.node', 'engine/onnxruntime.dll', 'silero_vad.onnx', 'models/english/model.int8.onnx', 'NOTICES.md') {
+            if (-not (Test-Path "release/win-unpacked/resources/speech/$f")) { throw "Dictation file missing: $f" }
+          }
 
   secrets:
     name: Secret scan

@@ -1,3 +1,5 @@
+import type { SpeechModelState } from './speechModels';
+import type { NoteMargins, TextStyles } from './textStyles';
 export type FileKind = 'markdown' | 'canvas' | 'kanban' | 'attachment' | 'folder';
 
 export type AttachmentCategory = 'image' | 'audio' | 'pdf' | 'other';
@@ -544,6 +546,12 @@ export interface AppConfig {
   graphNodeHoverPreview?: boolean;
   /** Default note font id from FONT_CATALOG (Settings → General). */
   editorFont?: string;
+  /** Font, size and weight per kind of text (0.15). The font for normal text is `editorFont`. */
+  textStyles?: TextStyles;
+  /** Space around the text of notes (0.15). */
+  noteMargins?: NoteMargins;
+  /** Which speech model dictation uses (0.15); the built-in one when unset. */
+  speechModel?: string;
   updateFeedUrl?: string;
   lastSeenVersion?: string;
   /** The welcome tour was finished or skipped (0.13.2); About ▸ Take the tour replays it. */
@@ -558,10 +566,13 @@ export interface AppConfig {
 }
 
 export interface DictationEvent {
-  type: 'status' | 'interim' | 'final' | 'error';
+  /** `models`: a speech model was downloaded or removed, or a download moved on. */
+  type: 'interim' | 'final' | 'error' | 'models';
   text?: string;
-  listening?: boolean;
+  /** Seconds of silence before a final phrase; null for the first. */
+  pause?: number | null;
   message?: string;
+  models?: SpeechModelState[];
 }
 
 export interface UpdaterStatus {

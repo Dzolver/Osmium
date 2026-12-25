@@ -15,6 +15,7 @@ import {
   GitFork,
   History,
   List,
+  ListOrdered,
   Mic,
   MicOff,
   Palette,
@@ -47,6 +48,11 @@ import {
   type ChronologyIndex,
 } from '../../../shared/chronology/chronology';
 import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor';
+import { DictationBar } from '../../dictation/DictationBar';
+import { useDictation } from '../../dictation/useDictation';
+import { useSpeechModels } from '../../dictation/useSpeechModels';
+import { findSpeechModel } from '../../../shared/speechModels';
+import { StyleMenu } from './StyleMenu';
 import { NoteDetailsForm } from './NoteDetailsForm';
 import { ReadingView } from './ReadingView';
 
@@ -64,7 +70,7 @@ interface NoteWorkspaceProps {
   editorZoom: number;
   isStarred: boolean;
   scrollToLine: number | null;
-  autoStartDictation?: boolean;
+  openRecorder?: boolean;
   syncActive?: boolean;
   /** View-only collaborator: the note can't be edited. */
   readOnly?: boolean;
@@ -78,7 +84,9 @@ interface NoteWorkspaceProps {
   onLockedEditBlocked?: (lock: TextSelectionLock) => void;
   onSyncError?: (message: string) => void;
   onOpenHistory?: (path: string) => void;
-  onDictationStarted?: () => void;
+  onRecorderOpened?: () => void;
+  /** Settings → Notes. */
+  onOpenNoteSettings: () => void;
   onViewModeChange: (mode: EditorViewMode) => void;
   onZoomChange: (nextZoom: number) => void;
   onToggleStar: (path: string) => void;
@@ -103,7 +111,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   editorZoom,
   isStarred,
   scrollToLine,
-  autoStartDictation,
+  openRecorder,
   syncActive = false,
   readOnly = false,
   chronologyIndex = null,
@@ -115,7 +123,8 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   onLockedEditBlocked,
   onSyncError,
   onOpenHistory,
-  onDictationStarted,
+  onRecorderOpened,
+  onOpenNoteSettings,
   onViewModeChange,
   onZoomChange,
   onToggleStar,
@@ -131,9 +140,6 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   const [showColorMenu, setShowColorMenu] = useState(false);
   const [showTableMenu, setShowTableMenu] = useState(false);
 
-  const [dictating, setDictating] = useState(false);
-  const [dictationInterim, setDictationInterim] = useState('');
-  const [dictationStatus, setDictationStatus] = useState('');
 
   const editorHandleRef = useRef<MarkdownEditorHandle | null>(null);
   const [milestoneRequest, setMilestoneRequest] = useState<{ replaceLineFrom?: number } | null>(null);
@@ -160,217 +166,49 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
     return () => window.removeEventListener('osmium:add-milestone', onAdd);
   }, [notePath]);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const dictatingRef = useRef(false);
-  dictatingRef.current = dictating;
-  const audioCleanupRef = useRef<(() => Promise<void>) | null>(null);
-  const transcribeQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     setTitleDraft(titleFromPath);
   }, [titleFromPath, notePath]);
 
-  // Listen for local offline neural speech engine status updates
-  useEffect(() => {
-    return window.osmium.onDictationEvent((ev) => {
-      if (ev.type === 'interim') {
-        setDictationInterim(ev.text ?? '');
-      } else if (ev.type === 'status') {
-        if (ev.message) setDictationStatus(ev.message);
-      } else if (ev.type === 'error') {
-        setDictating(false);
-        setDictationStatus(ev.message ?? 'Offline dictation error');
-      }
-    });
-  }, []);
+  // Dictation (0.15). The recorder opens with a Record button; only pressing it (or Dictate) records.
+  const dictation = useDictation({
+    onInterim: (text) => editorHandleRef.current?.setDictationPreview(text || null),
+    onFinal: (text, pause) => editorHandleRef.current?.insertDictation(text, pause),
+    onStopped: () => {
+      editorHandleRef.current?.insertDictation('', Infinity);
+      editorHandleRef.current?.setDictationPreview(null);
+    },
+  });
+  const { active: speechModel } = useSpeechModels();
+  const [recorderOpen, setRecorderOpen] = useState(false);
+  const dictating = dictation.state === 'recording' || dictation.state === 'starting';
 
-  const stopDictation = async () => {
-    setDictating(false);
-    setDictationInterim('');
-    if (audioCleanupRef.current) {
-      const fn = audioCleanupRef.current;
-      audioCleanupRef.current = null;
-      await fn();
-    }
-    await window.osmium.stopDictation();
+  const startDictation = () => {
+    setRecorderOpen(true);
+    if (viewMode === 'reading' || viewMode === 'book') onViewModeChange('live');
+    editorHandleRef.current?.prepareDictation();
+    void dictation.start();
   };
-
-  const startDictation = async () => {
-    if (viewMode === 'reading' || viewMode === 'book') {
-      onViewModeChange('live');
-    }
-    setDictationStatus('Loading offline neural speech model...');
-
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
-    } catch (err) {
-      setDictating(false);
-      setDictationStatus(
-        err instanceof Error
-          ? `Microphone access failed: ${err.message}`
-          : 'No microphone detected.'
-      );
-      return;
-    }
-
-    const res = await window.osmium.startDictation();
-    if (!res.ok) {
-      stream.getTracks().forEach((t) => t.stop());
-      setDictating(false);
-      setDictationStatus(res.message || 'Offline neural speech model failed to initialize.');
-      return;
-    }
-
-    const audioCtx = new AudioContext();
-    const source = audioCtx.createMediaStreamSource(stream);
-    const processor = audioCtx.createScriptProcessor(2048, 1, 1);
-    const silentGain = audioCtx.createGain();
-    silentGain.gain.value = 0;
-
-    source.connect(processor);
-    processor.connect(silentGain);
-    silentGain.connect(audioCtx.destination);
-
-    const TARGET_RATE = 16000;
-    const preRoll: Float32Array[] = [];
-    let speechChunks: Float32Array[] = [];
-    let isSpeaking = false;
-    let silenceSamples = 0;
-    let speechSamples = 0;
-
-    const downsample16k = (input: Float32Array, inRate: number): Float32Array => {
-      if (inRate === TARGET_RATE) return new Float32Array(input);
-      const ratio = inRate / TARGET_RATE;
-      const outLen = Math.max(1, Math.round(input.length / ratio));
-      const out = new Float32Array(outLen);
-      for (let i = 0; i < outLen; i++) {
-        const start = Math.floor(i * ratio);
-        const end = Math.min(input.length, Math.floor((i + 1) * ratio));
-        let sum = 0;
-        let count = 0;
-        for (let k = start; k < end; k++) {
-          sum += input[k];
-          count++;
-        }
-        out[i] = count > 0 ? sum / count : input[Math.min(input.length - 1, start)];
-      }
-      return out;
-    };
-
-    const enqueueTranscription = (chunks: Float32Array[]) => {
-      const totalLen = chunks.reduce((acc, c) => acc + c.length, 0);
-      if (totalLen < 2400) return; // < 150ms ignore noise clicks
-      const merged = new Float32Array(totalLen);
-      let offset = 0;
-      for (const c of chunks) {
-        merged.set(c, offset);
-        offset += c.length;
-      }
-
-      transcribeQueueRef.current = transcribeQueueRef.current.then(async () => {
-        setDictationInterim('Transcribing...');
-        try {
-          const text = await window.osmium.transcribeAudio(Array.from(merged));
-          setDictationInterim('');
-          if (text && text.trim()) {
-            editorHandleRef.current?.insertTextAtCursor(text.trim());
-          }
-        } catch {
-          setDictationInterim('');
-        }
-      });
-    };
-
-    processor.onaudioprocess = (e) => {
-      if (!dictatingRef.current) return;
-      const raw = e.inputBuffer.getChannelData(0);
-      const pcm = downsample16k(raw, audioCtx.sampleRate);
-
-      let sumSq = 0;
-      for (let i = 0; i < pcm.length; i++) {
-        sumSq += pcm[i] * pcm[i];
-      }
-      const rms = Math.sqrt(sumSq / pcm.length);
-
-      if (!isSpeaking) {
-        preRoll.push(pcm);
-        if (preRoll.length > 3) preRoll.shift();
-
-        if (rms > 0.012) {
-          isSpeaking = true;
-          silenceSamples = 0;
-          speechChunks = [...preRoll];
-          speechSamples = speechChunks.reduce((a, c) => a + c.length, 0);
-          setDictationInterim('Hearing voice...');
-        }
-      } else {
-        speechChunks.push(pcm);
-        speechSamples += pcm.length;
-
-        if (rms < 0.009) {
-          silenceSamples += pcm.length;
-        } else {
-          silenceSamples = 0;
-        }
-
-        // Flush on ~420ms pause (6720 samples) or ~5.5s continuous speech (88000 samples)
-        if (silenceSamples >= 6720 || speechSamples >= 88000) {
-          const toSend = speechChunks;
-          speechChunks = [];
-          speechSamples = 0;
-          silenceSamples = 0;
-          isSpeaking = false;
-          enqueueTranscription(toSend);
-        }
-      }
-    };
-
-    audioCleanupRef.current = async () => {
-      if (speechChunks.length > 0 && speechSamples >= 2400) {
-        const remaining = speechChunks;
-        speechChunks = [];
-        enqueueTranscription(remaining);
-      }
-      processor.disconnect();
-      source.disconnect();
-      silentGain.disconnect();
-      stream.getTracks().forEach((t) => t.stop());
-      await audioCtx.close().catch(() => {});
-      await transcribeQueueRef.current;
-    };
-
-    setDictating(true);
-    setDictationStatus('Listening offline (Local Neural AI)... Speak naturally.');
-  };
-
   const toggleDictation = () => {
-    if (dictating) {
-      void stopDictation();
-    } else {
-      void startDictation();
-    }
+    if (dictating) void dictation.stop();
+    else startDictation();
   };
 
-  useEffect(() => {
-    if (autoStartDictation) {
-      onDictationStarted?.();
-      void startDictation();
-    }
-  }, [autoStartDictation]);
+  // Another note in this tab: what is still being said doesn't belong there.
+  useEffect(
+    () => () => {
+      dictation.cancel();
+      setRecorderOpen(false);
+    },
+    [notePath]
+  );
 
   useEffect(() => {
-    return () => {
-      if (dictatingRef.current) {
-        void stopDictation();
-      }
-    };
-  }, [notePath]);
+    if (!openRecorder) return;
+    onRecorderOpened?.();
+    setRecorderOpen(true);
+  }, [openRecorder]);
 
   const commitTitle = () => {
     const trimmed = titleDraft.trim();
@@ -492,14 +330,21 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
             >
               <button
                 className="icon-btn"
-                title="Toggle Bullet List (- )"
+                title="Bullet list (Ctrl+Shift+8)"
                 onClick={() => editorHandleRef.current?.toggleBulletList()}
               >
                 <List size={14} />
               </button>
               <button
                 className="icon-btn"
-                title="Toggle Checklist (- [ ])"
+                title="Numbered list (Ctrl+Shift+7). Tab nests an item, Shift+Tab moves it back"
+                onClick={() => editorHandleRef.current?.toggleNumberedList()}
+              >
+                <ListOrdered size={14} />
+              </button>
+              <button
+                className="icon-btn"
+                title="Checklist (Ctrl+Shift+9). Or type [] and a space; Ctrl+Enter checks an item"
                 onClick={() => editorHandleRef.current?.toggleTaskList()}
               >
                 <CheckSquare size={14} />
@@ -725,12 +570,16 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           <button
             className={`low-btn ${dictating ? 'danger' : ''}`}
             style={{ padding: '4px 8px', fontSize: 12 }}
-            title="Voice Dictation Mode (Ctrl+Shift+D)"
+            title={dictating ? 'Stop dictation (Ctrl+Shift+D)' : 'Start dictation (Ctrl+Shift+D)'}
             onClick={toggleDictation}
           >
             {dictating ? <MicOff size={13} /> : <Mic size={13} color="var(--accent-teal)" />}
             <span>{dictating ? 'Stop' : 'Dictate'}</span>
           </button>
+
+          {viewMode !== 'reading' && viewMode !== 'book' && !readOnly && (
+            <StyleMenu onPick={(level) => editorHandleRef.current?.setHeading(level)} onEditStyles={onOpenNoteSettings} />
+          )}
 
           {/* Per-note font */}
           <FontPicker
@@ -852,62 +701,21 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Voice Dictation Live Status Bar */}
-      {(dictating || dictationStatus) && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            padding: '6px 18px',
-            background: dictating
-              ? 'color-mix(in srgb, var(--accent-teal) 14%, var(--bg-elevated))'
-              : 'var(--bg-elevated)',
-            borderBottom: '1px solid var(--border-subtle)',
-            fontSize: 12,
+      {(recorderOpen || dictation.state !== 'idle') && !readOnly && (
+        <DictationBar
+          state={dictation.state}
+          error={dictation.error}
+          level={dictation.level}
+          seconds={dictation.seconds}
+          modelName={findSpeechModel(speechModel).name}
+          onStart={startDictation}
+          onStop={() => void dictation.stop()}
+          onClose={() => {
+            dictation.clearError();
+            setRecorderOpen(false);
           }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
-            <span
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: '50%',
-                background: dictating ? 'var(--accent-rose)' : 'var(--text-muted)',
-                flexShrink: 0,
-              }}
-            />
-            <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>
-              {dictationStatus || 'Dictation idle'}
-            </span>
-            {dictationInterim && (
-              <span
-                style={{
-                  color: 'var(--text-secondary)',
-                  fontStyle: 'italic',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                &ldquo;{dictationInterim}&rdquo;
-              </span>
-            )}
-          </div>
-          {dictating ? (
-            <button className="low-btn danger" style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => void stopDictation()}>
-              Stop Dictation
-            </button>
-          ) : (
-            <button
-              style={{ fontSize: 11, color: 'var(--text-muted)' }}
-              onClick={() => setDictationStatus('')}
-            >
-              Dismiss
-            </button>
-          )}
-        </div>
+          onOpenSettings={onOpenNoteSettings}
+        />
       )}
 
       {/* YAML Error Banner if malformed */}

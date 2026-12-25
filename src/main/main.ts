@@ -26,6 +26,8 @@ import type {
   UserProfile,
   VaultConfig,
 } from '../shared/types';
+import { cleanNoteMargins, cleanTextStyles } from '../shared/textStyles';
+import { isSpeechModelId } from '../shared/speechModels';
 import { clampUiScale } from '../shared/uiScale';
 import { DEFAULT_THEME_SETTINGS, isColorSafeTheme, resolveTheme } from '../shared/themes';
 import { createSampleWorldbuildingVault } from './services/sampleVault';
@@ -96,7 +98,7 @@ const dictationService = new DictationService((ev) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('osmium:dictationEvent', ev);
   }
-});
+}, async () => (await readAppConfig()).speechModel);
 
 /**
  * Vault snapshots go to the window as deltas: only what changed since the last one it got
@@ -248,6 +250,9 @@ async function readAppConfig(): Promise<AppConfig> {
       graphNodeHoverPreview:
         typeof parsed.graphNodeHoverPreview === 'boolean' ? parsed.graphNodeHoverPreview : true,
       editorFont: typeof parsed.editorFont === 'string' ? parsed.editorFont : undefined,
+      textStyles: cleanTextStyles(parsed.textStyles),
+      noteMargins: cleanNoteMargins(parsed.noteMargins),
+      speechModel: isSpeechModelId(parsed.speechModel) ? parsed.speechModel : undefined,
       updateFeedUrl: typeof parsed.updateFeedUrl === 'string' ? parsed.updateFeedUrl : '',
       lastSeenVersion:
         typeof parsed.lastSeenVersion === 'string' ? parsed.lastSeenVersion : undefined,
@@ -589,6 +594,9 @@ function registerIpcHandlers(): void {
         uiScale?: number;
         graphNodeHoverPreview?: boolean;
         editorFont?: string;
+        textStyles?: unknown;
+        noteMargins?: unknown;
+        speechModel?: unknown;
         updateFeedUrl?: string;
         lastSeenVersion?: string;
         tourSeen?: boolean;
@@ -613,6 +621,9 @@ function registerIpcHandlers(): void {
           ? { graphNodeHoverPreview: partial.graphNodeHoverPreview }
           : {}),
         ...(typeof partial.editorFont === 'string' ? { editorFont: partial.editorFont.slice(0, 64) } : {}),
+        ...(partial.textStyles !== undefined ? { textStyles: cleanTextStyles(partial.textStyles) } : {}),
+        ...(partial.noteMargins !== undefined ? { noteMargins: cleanNoteMargins(partial.noteMargins) } : {}),
+        ...(isSpeechModelId(partial.speechModel) ? { speechModel: partial.speechModel } : {}),
         ...(partial.updateFeedUrl !== undefined ? { updateFeedUrl: partial.updateFeedUrl } : {}),
         ...(partial.lastSeenVersion !== undefined
           ? { lastSeenVersion: partial.lastSeenVersion }
@@ -660,9 +671,11 @@ function registerIpcHandlers(): void {
   secureHandle('osmium:getUpdaterStatus', () => updaterService.getStatus());
   secureHandle('osmium:openReleasePage', () => updaterService.openReleasePage());
   secureHandle('osmium:startDictation', () => dictationService.start());
-  secureHandle('osmium:transcribeAudio', (_e, pcm16k: number[]) =>
-    dictationService.transcribeChunk(pcm16k)
-  );
+  secureHandle('osmium:dictationAudio', (_e, samples: unknown) => dictationService.audio(samples));
+  secureHandle('osmium:getSpeechModels', () => dictationService.models());
+  secureHandle('osmium:downloadSpeechModel', (_e, id: unknown) => dictationService.download(id));
+  secureHandle('osmium:cancelSpeechDownload', (_e, id: unknown) => dictationService.cancelDownload(id));
+  secureHandle('osmium:removeSpeechModel', (_e, id: unknown) => dictationService.removeModel(id));
   secureHandle('osmium:stopDictation', () => dictationService.stop());
 
   secureHandle('osmium:pickVaultFolder', async () => {
@@ -1423,7 +1436,7 @@ app.on('window-all-closed', async () => {
   await mcpIntegration.stop().catch(() => undefined);
   await syncHostService.stop();
   await syncClientService.disconnect();
-  await dictationService.stop();
+  dictationService.dispose();
   updaterService.dispose();
   await vaultService.close();
   if (process.platform !== 'darwin') app.quit();
