@@ -34,7 +34,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       matrix: ${{ steps.m.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.TAG }}
       - id: v
@@ -45,7 +45,7 @@ jobs:
             echo "Tag $TAG does not match package.json version $VERSION"; exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
           cache: npm
@@ -93,10 +93,10 @@ jobs:
       # Optional Authenticode signing for Windows (scripts/sign-windows.cjs). Empty = unsigned.
       WINDOWS_SIGN_COMMAND: ${{ secrets.WINDOWS_SIGN_COMMAND }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.TAG }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
           cache: npm
@@ -129,7 +129,7 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       ONNXRUNTIME_NODE_INSTALL: skip
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.TAG }}
           fetch-depth: 0
@@ -140,7 +140,7 @@ jobs:
             echo "$ASSETS" | grep -qx "$f" || { echo "::error::$f is missing from the draft — the Windows/Linux build did not finish"; exit 1; }
           done
           echo "$ASSETS" | grep -qx latest-mac.yml || echo "::warning::No macOS build in this release yet; add it later with a manual run (platforms: macos)."
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
           cache: npm
