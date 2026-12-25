@@ -41,9 +41,7 @@ const PERMISSIONS: Array<{ key: McpPermission; label: string; description: strin
 ];
 
 const sectionLabel: React.CSSProperties = {
-  fontSize: 11.5,
-  textTransform: 'uppercase',
-  letterSpacing: '0.05em',
+  fontSize: 12,
   color: 'var(--text-muted)',
   marginBottom: 10,
 };
@@ -128,7 +126,7 @@ export const McpPluginPanel: React.FC<{ onToast?: (msg: string) => void }> = ({ 
           </div>
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 14, fontWeight: 600 }}>Claude (MCP)</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
               Let Claude Desktop or Claude Code read and work in this vault, on this computer only.
             </div>
           </div>
@@ -254,7 +252,7 @@ export const McpPluginPanel: React.FC<{ onToast?: (msg: string) => void }> = ({ 
           <span>Recent activity</span>
         </div>
         {activity.length === 0 ? (
-          <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>Nothing yet.</div>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Nothing yet.</div>
         ) : (
           <div className="plugin-activity">
             {activity.slice(0, 40).map((a) => (

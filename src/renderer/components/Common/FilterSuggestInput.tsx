@@ -105,7 +105,7 @@ export const FilterSuggestInput: React.FC<FilterSuggestInputProps> = ({
             background: 'var(--bg-elevated)',
             border: '1px solid var(--border-strong)',
             borderRadius: 'var(--radius-md)',
-            boxShadow: '0 10px 26px rgba(10, 12, 16, 0.45)',
+            boxShadow: 'var(--shadow-float)',
             maxHeight: 220,
             overflowY: 'auto',
             padding: 4,
@@ -148,7 +148,7 @@ export const FilterSuggestInput: React.FC<FilterSuggestInputProps> = ({
                 <span>{s.label}</span>
               </span>
               {s.detail && (
-                <span style={{ fontSize: 10.5, color: 'var(--text-muted)', flexShrink: 0 }}>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>
                   {s.detail}
                 </span>
               )}

@@ -544,7 +544,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
           width: '100%',
           height: '100%',
           position: 'relative',
-          backgroundColor: 'var(--bg-primary)',
+          backgroundColor: 'var(--bg-editor)',
           backgroundImage: 'radial-gradient(var(--border-subtle) 1.1px, transparent 1.1px)',
           backgroundSize: `${GRID_SIZE * viewport.zoom}px ${GRID_SIZE * viewport.zoom}px`,
           backgroundPosition: `${viewport.x}px ${viewport.y}px`,
@@ -762,7 +762,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
                     flex: 1,
                     minHeight: 0,
                     overflow: 'hidden',
-                    borderRadius: 7,
+                    borderRadius: 'var(--radius-md)',
                     display: 'flex',
                     flexDirection: 'column',
                   }}
@@ -813,7 +813,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
                           width: '100%',
                           minHeight: 0,
                           objectFit: 'contain',
-                          borderRadius: 4,
+                          borderRadius: 'var(--radius-sm)',
                         }}
                       />
                       <div
@@ -994,7 +994,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
           padding: '6px 10px',
           background: 'color-mix(in srgb, var(--bg-elevated) 94%, transparent)',
           border: '1px solid var(--border-strong)',
-          borderRadius: 10,
+          borderRadius: 'var(--radius-lg)',
           boxShadow: eink ? 'none' : '0 10px 30px rgba(10, 12, 16, 0.5)',
         }}
       >
@@ -1081,7 +1081,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
             padding: '6px 10px',
             background: 'color-mix(in srgb, var(--bg-elevated) 94%, transparent)',
             border: '1px solid var(--border-strong)',
-            borderRadius: 8,
+            borderRadius: 'var(--radius-md)',
             fontSize: 12,
           }}
         >
@@ -1165,8 +1165,8 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
             maxHeight: 280,
             background: 'var(--bg-elevated)',
             border: '1px solid var(--border-strong)',
-            borderRadius: 8,
-            boxShadow: '0 14px 36px rgba(10, 12, 16, 0.55)',
+            borderRadius: 'var(--radius-md)',
+            boxShadow: 'var(--shadow-float)',
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',

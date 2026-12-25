@@ -40,7 +40,7 @@ Nested numbers are shown as 1. → a. → i. In the file they are ordinary Markd
 - **Space around the text:** left, right, top and bottom, and the longest line. The defaults are 32 px around and lines of up to 700 px, close to Obsidian's, with extra space at the bottom so you can scroll past the end.
 - **Text styles:** font, size, weight and slant for normal text, headings 1–6, quotes and code. Pick a bundled font or type the name of one installed on your computer. **Style** in a note's toolbar turns the current line into a heading or back.
 
-A note can still have its own font for normal text (**Font** in its toolbar), and selected words can have their own (right-click). E-ink uses one font for everything.
+A note can still have its own font for normal text (the font's name in its toolbar), and selected words can have their own (right-click). E-ink uses one font for everything.
 
 ## Dictation
 
@@ -66,7 +66,7 @@ Templates are defined in `src/shared/noteTemplates.ts`.
 ## Size
 
 - **Whole interface:** Ctrl + scroll over a sidebar, toolbar or menu, **Ctrl +** / **Ctrl −**, **Ctrl 0** to reset, or **Settings → Interface size**. 80% to 200%; the default is 115%.
-- **Note text only:** Ctrl + scroll over the note, **Ctrl Alt +** / **Ctrl Alt −**, or the buttons in the note's toolbar.
+- **Note text only:** Ctrl + scroll over the note, **Ctrl Alt +** / **Ctrl Alt −**, or **•••** in the note's toolbar.
 
 ## Color-blind friendly themes
 
@@ -75,3 +75,7 @@ Templates are defined in `src/shared/noteTemplates.ts`.
 ## Terminal
 
 **Ctrl+`** opens it on the right. Drag its top bar (or use its three position buttons) to put it on the right, on the left or below. Drag the divider to resize. The place and size are remembered on this computer.
+
+## Link previews and motion
+
+Rest the pointer on a link to see the start of the note it leads to. **Settings → Interface motion** turns off hover effects, transitions and the moving point cloud in the dictation bar; Osmium also follows the system's reduced motion setting.

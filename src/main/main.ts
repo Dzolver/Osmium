@@ -370,7 +370,7 @@ async function ensureOwnershipOnNewVault(vaultPath: string): Promise<void> {
 }
 
 /** The drawn window buttons (Windows) must match the title bar, which grows with the interface. */
-const TITLE_BAR_HEIGHT = 36;
+const TITLE_BAR_HEIGHT = 48;
 let currentUiScale = 1;
 
 function applyUiScale(win: BrowserWindow, scale: number): void {
@@ -378,7 +378,7 @@ function applyUiScale(win: BrowserWindow, scale: number): void {
   win.webContents.setZoomFactor(scale);
   if (process.platform === 'win32') {
     try {
-      win.setTitleBarOverlay({ height: Math.round(TITLE_BAR_HEIGHT * scale) - 1 });
+      win.setTitleBarOverlay({ height: Math.round(TITLE_BAR_HEIGHT * scale) });
     } catch {
       // Not available on this platform.
     }
@@ -405,10 +405,11 @@ async function createWindow(): Promise<void> {
       ? { titleBarStyle: 'default' as const }
       : {
           titleBarStyle: 'hidden' as const,
+          ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 16, y: 17 } } : {}),
           titleBarOverlay: {
             color: resolved.colors.bgPrimary,
             symbolColor: resolved.colors.textSecondary,
-            height: Math.round(TITLE_BAR_HEIGHT * uiScale) - 1,
+            height: Math.round(TITLE_BAR_HEIGHT * uiScale),
           },
         }),
     webPreferences: {
@@ -642,7 +643,7 @@ function registerIpcHandlers(): void {
             mainWindow.setTitleBarOverlay({
               color: resolved.colors.bgPrimary,
               symbolColor: resolved.colors.textSecondary,
-              height: Math.round(TITLE_BAR_HEIGHT * currentUiScale) - 1,
+              height: Math.round(TITLE_BAR_HEIGHT * currentUiScale),
             });
           } catch {
             // Ignore on platforms where titleBarOverlay is unavailable

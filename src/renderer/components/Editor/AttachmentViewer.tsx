@@ -33,9 +33,9 @@ export const AttachmentViewer: React.FC<AttachmentViewerProps> = ({ entry, onRev
           style={{
             maxWidth: '90%',
             maxHeight: '72vh',
-            borderRadius: 8,
+            borderRadius: 'var(--radius-md)',
             border: '1px solid var(--border-subtle)',
-            boxShadow: '0 12px 32px rgba(10, 12, 16, 0.45)',
+            boxShadow: 'var(--shadow-float)',
           }}
         />
       )}
@@ -52,19 +52,19 @@ export const AttachmentViewer: React.FC<AttachmentViewerProps> = ({ entry, onRev
             width: '100%',
             height: '76vh',
             border: '1px solid var(--border-subtle)',
-            borderRadius: 8,
+            borderRadius: 'var(--radius-md)',
           }}
         />
       )}
 
       {category === 'other' && (
-        <div style={{ color: 'var(--text-secondary)', fontSize: 13.5 }}>
+        <div style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
           Preview unavailable for <code>{entry.extension || 'binary'}</code> files.
         </div>
       )}
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{entry.path}</span>
+        <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{entry.path}</span>
         <button className="low-btn" onClick={() => onReveal(entry.path)}>
           <FolderSearch size={14} /> Reveal in Folder
         </button>

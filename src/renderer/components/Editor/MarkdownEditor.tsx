@@ -121,6 +121,8 @@ export interface MarkdownEditorHandle {
   insertPageBreak: () => void;
   applyTextColor: (hexColor: string) => void;
   toggleUnderline: () => void;
+  /** Link the selection, or open the list of notes to link to. */
+  insertLink: () => void;
   insertTextAtCursor: (text: string) => void;
   /** Add a dictated phrase at the cursor; '' ends the last sentence. `pause` is the silence before it. */
   insertDictation: (text: string, pause: number | null) => void;
@@ -1739,7 +1741,11 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           view.dispatch({ changes, userEvent: 'input.style' });
           view.focus();
         },
-        setDictationPreview: (text) => view.dispatch({ effects: setPreview.of(text) }),
+        setDictationPreview: (text) => {
+          // Bring the cursor into view when a phrase begins; after that, the user may scroll freely.
+          const begins = Boolean(text) && !view.dom.querySelector('.cm-dictation-preview');
+          view.dispatch({ effects: [setPreview.of(text), ...(begins ? [EditorView.scrollIntoView(view.state.selection.main.head)] : [])] });
+        },
         insertColumns: (count: 2 | 3) => {
           const pos = view.state.selection.main.head;
           const line = view.state.doc.lineAt(pos);
@@ -1784,6 +1790,16 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         },
         toggleUnderline: () => {
           wrapSelection('<u>', '</u>');
+        },
+        insertLink: () => {
+          const { from, to } = view.state.selection.main;
+          view.dispatch({
+            changes: [{ from, insert: '[[' }, { from: to, insert: ']]' }],
+            selection: { anchor: to + (from === to ? 2 : 4) },
+            scrollIntoView: true,
+          });
+          view.focus();
+          if (from === to) startCompletion(view);
         },
         prepareDictation: () => {
           if (!cursorPlaced.current) view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });

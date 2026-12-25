@@ -90,12 +90,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           )}
         </div>
 
-        <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+        <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
           {requiredMessage ||
             'Every collaborator needs a local identity profile so edits, live cursors, selection locks, and version history are clearly attributed.'}
         </div>
         {fingerprint && (
-          <div className="profile-fingerprint" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+          <div className="profile-fingerprint" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             Your key fingerprint: <span style={{ fontFamily: 'monospace' }}>{fingerprint}</span>. A Vault Master
             sees this when you ask to join.
           </div>
@@ -107,7 +107,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             alignItems: 'center',
             gap: 12,
             padding: '10px 12px',
-            borderRadius: 8,
+            borderRadius: 'var(--radius-md)',
             background: 'var(--bg-primary)',
             border: '1px solid var(--border-subtle)',
           }}
@@ -130,10 +130,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             {initials}
           </div>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+            <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>
               {displayName.trim() || 'Your Display Name'}
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
               {handle.trim() || 'name@example.com or handle'}
             </div>
           </div>

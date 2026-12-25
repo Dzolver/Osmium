@@ -90,7 +90,7 @@ export const QuickSwitcherModal: React.FC<QuickSwitcherModalProps> = ({
               background: 'transparent',
               border: 'none',
               outline: 'none',
-              fontSize: 14.5,
+              fontSize: 14,
               color: 'var(--text-primary)',
             }}
           />
@@ -124,7 +124,7 @@ export const QuickSwitcherModal: React.FC<QuickSwitcherModalProps> = ({
                 )}
                 <span style={{ fontWeight: 500 }}>{item.basename}</span>
               </span>
-              <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{item.path}</span>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{item.path}</span>
             </button>
           ))}
 

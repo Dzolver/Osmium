@@ -148,7 +148,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
         {/* Manual / Initial link entry */}
         {(!pending || pending.stage === 'error') && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
               Paste the <code style={{ color: 'var(--accent-teal)' }}>osmium://sync?...</code> invite link shared by the Vault Master.
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
@@ -180,7 +180,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
         {/* Stage 1: Profile Required */}
         {pending?.stage === 'needs-profile' && (
           <form onSubmit={handleSaveInlineProfile} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
               Set up your collaborator profile before joining <strong>{pending.vaultName}</strong> so others can identify your edits and locks.
             </div>
             <input
@@ -210,7 +210,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
           <div
             style={{
               padding: 14,
-              borderRadius: 8,
+              borderRadius: 'var(--radius-md)',
               background: 'color-mix(in srgb, var(--accent-rose) 12%, var(--bg-primary))',
               border: '1px solid color-mix(in srgb, var(--accent-rose) 40%, transparent)',
               display: 'flex',
@@ -218,10 +218,10 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
               gap: 10,
             }}
           >
-            <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 7 }}>
+            <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 7 }}>
               <Download size={16} color="var(--accent-rose)" /> Minimum Osmium Version Required (v{pending.requiredMinVersion})
             </div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
               {pending.errorMessage}
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -235,7 +235,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
         {/* Stage 3: Pick Local Destination Folder */}
         {pending?.stage === 'needs-folder' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
               Connected to <strong>{pending.vaultName}</strong> (Master: <strong>{pending.ownerName}</strong>). Choose a local folder on this machine to store your synced vault copy:
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
@@ -268,7 +268,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
             <div
               style={{
                 padding: 12,
-                borderRadius: 8,
+                borderRadius: 'var(--radius-md)',
                 background: 'color-mix(in srgb, var(--accent-amber) 12%, var(--bg-primary))',
                 border: '1px solid color-mix(in srgb, var(--accent-amber) 40%, transparent)',
                 display: 'flex',
@@ -291,7 +291,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
                 overflowY: 'auto',
                 background: 'var(--bg-primary)',
                 border: '1px solid var(--border-subtle)',
-                borderRadius: 6,
+                borderRadius: 'var(--radius-sm)',
                 padding: 8,
                 display: 'flex',
                 flexDirection: 'column',
@@ -301,7 +301,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
               {(pending.divergedFiles ?? []).slice(0, 30).map((f) => (
                 <div
                   key={f.path}
-                  style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}
+                  style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}
                 >
                   <span style={{ color: 'var(--text-primary)' }}>{f.path}</span>
                   <span style={{ color: 'var(--accent-amber)', fontSize: 11 }}>{f.status}</span>

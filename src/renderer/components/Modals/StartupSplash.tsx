@@ -132,7 +132,7 @@ export const StartupSplash: React.FC<StartupSplashProps> = ({ status, phaseText 
       <div style={{ textAlign: 'center' }}>
         <div
           style={{
-            fontSize: 22,
+            fontSize: 20,
             fontWeight: 600,
             letterSpacing: '0.14em',
             color: 'var(--text-primary)',
@@ -140,7 +140,7 @@ export const StartupSplash: React.FC<StartupSplashProps> = ({ status, phaseText 
         >
           OSMIUM
         </div>
-        <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 6 }}>{phaseText}</div>
+        <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 6 }}>{phaseText}</div>
       </div>
 
       {/* Indeterminate / Progress Loader Bar */}

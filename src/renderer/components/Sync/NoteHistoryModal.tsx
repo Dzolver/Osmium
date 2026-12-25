@@ -153,10 +153,10 @@ export const NoteHistoryModal: React.FC<NoteHistoryModalProps> = ({
                         flexShrink: 0,
                       }}
                     />
-                    <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                    <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
                       {rev.authorName}
                     </span>
-                    <span style={{ fontSize: 10.5, color: 'var(--text-muted)', marginLeft: 'auto' }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 'auto' }}>
                       {rev.deltaSummary}
                     </span>
                   </div>
@@ -234,7 +234,7 @@ export const NoteHistoryModal: React.FC<NoteHistoryModalProps> = ({
                 </div>
               </>
             ) : (
-              <div style={{ padding: 20, fontSize: 12.5, color: 'var(--text-muted)' }}>
+              <div style={{ padding: 20, fontSize: 13, color: 'var(--text-muted)' }}>
                 Select a revision to inspect changes.
               </div>
             )}

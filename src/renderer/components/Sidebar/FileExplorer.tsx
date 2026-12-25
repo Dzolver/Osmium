@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowDownUp,
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
@@ -9,16 +11,16 @@ import {
   FileMusic,
   FilePlus,
   FileText,
-  Folder,
-  FolderOpen,
   FolderPlus,
   KanbanSquare,
   LayoutGrid,
   Pencil,
+  Plus,
   Search,
   Trash2,
   FolderSearch,
 } from 'lucide-react';
+import { MenuButton, MenuItem } from '../Common/MenuButton';
 import type { SortMode, VaultEntry } from '../../../shared/types';
 import { getPosixDirname } from '../../../shared/constants';
 
@@ -36,7 +38,18 @@ interface FileExplorerProps {
   onMoveEntry: (oldPath: string, targetFolder: string) => void;
   onDeleteEntry: (entry: VaultEntry) => void;
   onRevealEntry: (entry: VaultEntry) => void;
+  /** The color a note has in the graph, for its dot in the list. */
+  noteColor?: (path: string) => string | undefined;
 }
+
+const SORTS: Array<[SortMode, string]> = [
+  ['name-asc', 'Name, A to Z'],
+  ['name-desc', 'Name, Z to A'],
+  ['modified-desc', 'Last changed first'],
+  ['modified-asc', 'Last changed last'],
+  ['created-desc', 'Newest first'],
+  ['created-asc', 'Oldest first'],
+];
 
 interface ContextMenuState {
   x: number;
@@ -136,6 +149,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   onMoveEntry,
   onDeleteEntry,
   onRevealEntry,
+  noteColor,
 }) => {
   const [filterText, setFilterText] = useState('');
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
@@ -169,30 +183,17 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       : getPosixDirname(activePath)
     : '';
 
-  const renderIcon = (entry: VaultEntry, isOpen: boolean) => {
-    if (entry.kind === 'folder') {
-      return isOpen ? (
-        <FolderOpen size={14} color="var(--text-secondary)" />
-      ) : (
-        <Folder size={14} color="var(--text-secondary)" />
-      );
+  const renderIcon = (entry: VaultEntry) => {
+    if (entry.kind === 'folder') return null;
+    if (entry.kind === 'markdown') {
+      return <span className="tree-dot" style={{ '--dot': noteColor?.(entry.path) } as React.CSSProperties} />;
     }
-    if (entry.kind === 'canvas') {
-      return <LayoutGrid size={14} color="var(--accent-amber)" />;
-    }
-    if (entry.kind === 'kanban') {
-      return <KanbanSquare size={14} color="var(--accent-plum)" />;
-    }
-    if (entry.kind === 'attachment') {
-      if (entry.attachmentCategory === 'image') {
-        return <FileImage size={14} color="var(--accent-sage)" />;
-      }
-      if (entry.attachmentCategory === 'audio') {
-        return <FileMusic size={14} color="var(--accent-plum)" />;
-      }
-      return <FileText size={14} color="var(--text-secondary)" />;
-    }
-    return <FileText size={14} color="var(--accent-blue)" />;
+    const color = 'var(--text-muted)';
+    if (entry.kind === 'canvas') return <LayoutGrid size={14} color={color} />;
+    if (entry.kind === 'kanban') return <KanbanSquare size={14} color={color} />;
+    if (entry.attachmentCategory === 'image') return <FileImage size={14} color={color} />;
+    if (entry.attachmentCategory === 'audio') return <FileMusic size={14} color={color} />;
+    return <FileText size={14} color={color} />;
   };
 
   const renderNode = (entry: VaultEntry, depth: number): React.ReactNode => {
@@ -204,7 +205,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
     return (
       <div key={entry.path}>
         <div
-          className={`tree-row ${isActive ? 'active' : ''} ${isDrop ? 'drop-target' : ''}`}
+          className={`tree-row ${isFolder ? 'folder ' : ''}${isActive ? 'active' : ''} ${isDrop ? 'drop-target' : ''}`}
           style={{ paddingLeft: `${8 + depth * 14}px` }}
           draggable
           onDragStart={(e) => {
@@ -248,10 +249,8 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             ) : (
               <ChevronRight size={13} color="var(--text-muted)" />
             )
-          ) : (
-            <span style={{ width: 13, display: 'inline-block' }} />
-          )}
-          {renderIcon(entry, isExpanded)}
+          ) : null}
+          {renderIcon(entry)}
           <span
             style={{
               overflow: 'hidden',
@@ -262,12 +261,6 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
           >
             {entry.kind === 'markdown' ? entry.basename : entry.name}
           </span>
-          {entry.kind === 'canvas' && (
-            <span style={{ fontSize: 10, color: 'var(--accent-amber)', opacity: 0.75 }}>canvas</span>
-          )}
-          {entry.kind === 'kanban' && (
-            <span style={{ fontSize: 10, color: 'var(--accent-plum)', opacity: 0.75 }}>kanban</span>
-          )}
         </div>
         {isFolder && isExpanded && entry.children && (
           <div>
@@ -304,85 +297,54 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       }}
       onClick={() => setContextMenu(null)}
     >
-      {/* Explorer Toolbar */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 4,
-          padding: '8px 8px 6px',
-          borderBottom: '1px solid var(--border-subtle)',
-        }}
-      >
-        <button className="icon-btn" title="New Note" onClick={() => onCreateNote(activeFolder)}>
-          <FilePlus size={15} />
-        </button>
-        <button
-          className="icon-btn"
-          title="New Folder"
-          onClick={() => onCreateFolder(activeFolder)}
-        >
-          <FolderPlus size={15} />
-        </button>
-        <button
-          className="icon-btn"
-          title="New Moodboard Canvas"
-          onClick={() => onCreateCanvas(activeFolder)}
-        >
-          <LayoutGrid size={15} />
-        </button>
-        <button
-          className="icon-btn"
-          title="New Kanban Board"
-          onClick={() => onCreateKanban(activeFolder)}
-        >
-          <KanbanSquare size={15} />
-        </button>
-        <div style={{ flex: 1 }} />
-        <select
-          className="low-input"
-          value={sortMode}
-          onChange={(e) => onSortChange(e.target.value as SortMode)}
-          title="Sort files"
-          style={{ padding: '2px 6px', fontSize: 11.5 }}
-        >
-          <option value="name-asc">Name A–Z</option>
-          <option value="name-desc">Name Z–A</option>
-          <option value="modified-desc">Modified ↓</option>
-          <option value="modified-asc">Modified ↑</option>
-          <option value="created-desc">Created ↓</option>
-          <option value="created-asc">Created ↑</option>
-        </select>
-        <button className="icon-btn" title="Expand all folders" onClick={expandAll}>
-          <ChevronsUpDown size={14} />
-        </button>
-        <button className="icon-btn" title="Collapse all folders" onClick={collapseAll}>
-          <ChevronsDownUp size={14} />
-        </button>
-      </div>
-
-      {/* Quick Filter */}
-      <div style={{ padding: '6px 8px' }}>
-        <div
-          style={{
-            position: 'relative',
-            display: 'flex',
-            alignItems: 'center',
-          }}
-        >
-          <Search
-            size={13}
-            color="var(--text-muted)"
-            style={{ position: 'absolute', left: 8, pointerEvents: 'none' }}
-          />
+      <div className="explorer-bar">
+        <div className="explorer-filter">
+          <Search size={14} />
           <input
             className="low-input"
+            aria-label="Filter files"
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
-            placeholder="Filter files..."
-            style={{ width: '100%', paddingLeft: 26, fontSize: 12 }}
+            placeholder="Filter files"
           />
         </div>
+        <MenuButton title="New" icon={<Plus size={17} />}>
+          {(close) => {
+            const make = (create: (dir: string) => void) => () => {
+              close();
+              create(activeFolder);
+            };
+            return (
+              <>
+                <MenuItem icon={<FilePlus size={15} />} onPick={make(onCreateNote)}>New note</MenuItem>
+                <MenuItem icon={<FolderPlus size={15} />} onPick={make(onCreateFolder)}>New folder</MenuItem>
+                <MenuItem icon={<LayoutGrid size={15} />} onPick={make(onCreateCanvas)}>New moodboard canvas</MenuItem>
+                <MenuItem icon={<KanbanSquare size={15} />} onPick={make(onCreateKanban)}>New kanban board</MenuItem>
+              </>
+            );
+          }}
+        </MenuButton>
+        <MenuButton title="Sort and folders" icon={<ArrowDownUp size={15} />} align="right">
+          {(close) => (
+            <>
+              {SORTS.map(([mode, name]) => (
+                <MenuItem
+                  key={mode}
+                  end={mode === sortMode ? <Check size={14} aria-label="In use" /> : undefined}
+                  onPick={() => {
+                    close();
+                    onSortChange(mode);
+                  }}
+                >
+                  {name}
+                </MenuItem>
+              ))}
+              <div className="menu-sep" />
+              <MenuItem icon={<ChevronsUpDown size={15} />} onPick={() => { close(); expandAll(); }}>Open all folders</MenuItem>
+              <MenuItem icon={<ChevronsDownUp size={15} />} onPick={() => { close(); collapseAll(); }}>Close all folders</MenuItem>
+            </>
+          )}
+        </MenuButton>
       </div>
 
       {/* Tree Scroll Area (also root drop zone) */}
@@ -415,7 +377,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
               padding: '24px 14px',
               textAlign: 'center',
               color: 'var(--text-muted)',
-              fontSize: 12.5,
+              fontSize: 13,
             }}
           >
             {filterText ? 'No matching files.' : 'Empty vault. Create your first note!'}

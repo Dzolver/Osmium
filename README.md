@@ -40,6 +40,16 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.16.0
+
+- **Black, White and Your Notes.** A new look, dark or light: true black or soft grey around the page, solid black or white buttons, and color kept for links and kinds of notes. It replaces the old default theme for anyone using it; the old one is still in Settings as Slate. All other themes, Frosted Glass, E-ink and the color-blind friendly themes keep working and use the new controls.
+- **A Toolbar in One Row.** The note toolbar never wraps now. Styles, lists, links, images, milestones and tables are in the row; the rest is under the ••• button, which also takes what no longer fits in a narrow window. A new button links to another note. The note's name is at the bottom left, where you can click it to rename the note.
+- **A Shorter Details Form.** The same fields take less than half the height: tags sit beside the heading, and location, group and dates share a line.
+- **A Calmer Frame.** The icon bar has only the views, voice notes, the terminal, your profile and settings. Search is at the top and opens the command palette. New notes, folders, canvases and boards are under + above the files, live sessions start with Share live, and everything else is in the command palette (Ctrl+P).
+- **See Where a Link Goes.** Rest the pointer on a link to read the start of the note it leads to, in the editor, in reading view and in the links panel. Dots in the file list show each note's color in the graph.
+- **Dictation Floats Over the Note.** The recorder is now a small bar at the bottom of the note, with a cloud of points that moves with your voice.
+- **Motion You Can Turn Off.** Menus, cards and buttons respond with short, quiet movement. Settings → Interface motion turns it off, and Osmium follows your system's reduced motion setting. E-ink never moves.
+
 ## What's new in 0.15.0
 
 - **New dictation:** a faster and more accurate engine that runs on your computer, with words appearing as you speak. English is built in; Korean, Japanese, Chinese and 25 European languages can be downloaded. Voice notes wait for you to press **Record**.
@@ -89,7 +99,7 @@ Once installed, Osmium checks GitHub for new versions and updates inside the app
 - **Gallery grid.** Images snap together in a tidy grid: drag to reshuffle, drag a corner to resize (the rest reflows), scroll down or sideways. **Ctrl+Shift+G**.
 - **Image layouts in notes.** Right-click an image: own line, full width, centred, inline, or left/right with text flowing beside it, plus sizes. New **Image** button in the note toolbar.
 - **Fonts for any text.** Select text → right-click → **Font**.
-- **Clean up empty notes** from the eraser button in the ribbon.
+- **Clean up empty notes** from the command palette (Ctrl+P).
 
 ### 0.10.0
 

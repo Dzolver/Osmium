@@ -13,7 +13,7 @@ Osmium ships these fonts inside the app, so they work offline and look the same 
 
 ## Choosing a font
 
-- **For one note:** click the font button (`T`) in the note toolbar. The choice is saved in the note's front matter as `font: <Font name>`, so it travels with the file.
+- **For one note:** click the font's name in the note toolbar. The choice is saved in the note's front matter as `font: <Font name>`, so it travels with the file.
 - **For all notes:** Settings → General → *Default note font*.
 
 You can also type the name of a font installed on your computer into the `font` property, for example `font: Segoe UI`. Only plain font names are accepted (letters, numbers, spaces and hyphens).

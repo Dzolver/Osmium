@@ -254,7 +254,7 @@ const DateRow: React.FC<{
     if (v.trim() !== value.trim()) onEdit((c) => setLifespan(c, which, v));
   };
   return (
-    <div className="nd-row">
+    <div className="nd-row" title="A year, a date such as 1350-03, or the name of an era">
       <span className="nd-label">
         <CalendarClock size={14} /> {label}
       </span>
@@ -262,7 +262,7 @@ const DateRow: React.FC<{
         <SuggestInput
           label={label}
           value={typed}
-          placeholder={fromText ? `${fromText} (from the text)` : 'Year, 1350-03 or an era'}
+          placeholder={fromText ? `${fromText} (from the text)` : 'Year or era'}
           suggestions={suggestions}
           invalid={Boolean(error)}
           describedBy={error ? errorId : undefined}
@@ -372,65 +372,74 @@ export const NoteDetailsForm: React.FC<Props> = ({ notePath, content, allTags, c
 
   return (
     <section className={`note-details ${open ? 'open' : 'closed'}`} aria-label="Note details">
-      <button className="nd-toggle" aria-expanded={open} onClick={toggle}>
-        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Details
-      </button>
-      {!open ? (
-        filled ? (
-          summary
-        ) : (
-          <button className="nd-link" onClick={toggle}>
-            <Plus size={13} /> Add tags, a place or dates
-          </button>
-        )
-      ) : (
-        <div className="nd-form">
-          <TagRow field="tag" tags={d.tag} textTags={d.textTags.filter((t) => tagFieldOf(t) === 'tag')} allTags={allTags} onEdit={onEdit} />
-          <TagRow field="location" place={d.place} tags={d.location} textTags={d.textTags.filter((t) => tagFieldOf(t) === 'location')} allTags={allTags} onEdit={onEdit} />
-          <TagRow field="group" tags={d.group} textTags={d.textTags.filter((t) => tagFieldOf(t) === 'group')} allTags={allTags} onEdit={onEdit} />
-          <DateRow which="start" value={d.start} fromText={d.textStart} index={chronologyIndex} onEdit={onEdit} />
-          <DateRow which="end" value={d.end} fromText={d.textEnd} index={chronologyIndex} onEdit={onEdit} />
-          {d.properties.map((p) => (
-            <PropertyRow key={p.key} name={p.key} text={p.text} editable={p.editable} onEdit={onEdit} onEditAsText={onEditAsText} />
-          ))}
-          <div className="nd-actions">
-            {adding === null ? (
-              <button className="nd-link" onClick={() => setAdding('')}>
-                <Plus size={13} /> Add a field
-              </button>
-            ) : (
-              <span className="nd-new">
-                <input
-                  autoFocus
-                  aria-label="Name of the new field"
-                  placeholder="Field name, then Enter"
-                  value={adding}
-                  onChange={(e) => setAdding(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) addProperty();
-                    if (e.key === 'Escape') setAdding(null);
-                  }}
-                  onBlur={addProperty}
-                />
-                {adding.trim() && (taken || !newKey) && (
-                  <small className="nd-error">{taken ? 'This note already has that field.' : 'Use letters, digits, spaces, - and _.'}</small>
-                )}
-              </span>
-            )}
-            {d.movable > 0 && (
-              <button
-                className="nd-link"
-                title="Takes #tags that stand on lines of their own out of the text and puts them in these fields. Tags inside sentences stay."
-                onClick={() => onEdit(moveTextTags)}
-              >
-                <Tag size={13} /> Move {d.movable} {d.movable === 1 ? 'tag' : 'tags'} from the text into the form
-              </button>
-            )}
-            <button className="nd-link nd-end" onClick={onEditAsText}>
-              Edit as text
+      {open ? (
+        <>
+          <div className="nd-head">
+            <button className="nd-toggle" aria-expanded onClick={toggle}>
+              <ChevronDown size={14} /> Details
             </button>
+            <TagRow field="tag" tags={d.tag} textTags={d.textTags.filter((t) => tagFieldOf(t) === 'tag')} allTags={allTags} onEdit={onEdit} />
+            <div className="nd-actions">
+              {adding === null ? (
+                <button className="nd-link" onClick={() => setAdding('')}>
+                  <Plus size={13} /> Add a field
+                </button>
+              ) : (
+                <span className="nd-new">
+                  <input
+                    autoFocus
+                    aria-label="Name of the new field"
+                    placeholder="Field name, then Enter"
+                    value={adding}
+                    onChange={(e) => setAdding(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) addProperty();
+                      if (e.key === 'Escape') setAdding(null);
+                    }}
+                    onBlur={addProperty}
+                  />
+                  {adding.trim() && (taken || !newKey) && (
+                    <small className="nd-error">{taken ? 'This note already has that field.' : 'Use letters, digits, spaces, - and _.'}</small>
+                  )}
+                </span>
+              )}
+              {d.movable > 0 && (
+                <button
+                  className="nd-link"
+                  title="Takes #tags that stand on lines of their own out of the text and puts them in these fields. Tags inside sentences stay."
+                  onClick={() => onEdit(moveTextTags)}
+                >
+                  <Tag size={13} /> Move {d.movable} {d.movable === 1 ? 'tag' : 'tags'} here
+                </button>
+              )}
+              <button className="nd-link nd-end" onClick={onEditAsText}>
+                Edit as text
+              </button>
+            </div>
           </div>
-        </div>
+          <div className="nd-form">
+            <TagRow field="location" place={d.place} tags={d.location} textTags={d.textTags.filter((t) => tagFieldOf(t) === 'location')} allTags={allTags} onEdit={onEdit} />
+            <TagRow field="group" tags={d.group} textTags={d.textTags.filter((t) => tagFieldOf(t) === 'group')} allTags={allTags} onEdit={onEdit} />
+            <DateRow which="start" value={d.start} fromText={d.textStart} index={chronologyIndex} onEdit={onEdit} />
+            <DateRow which="end" value={d.end} fromText={d.textEnd} index={chronologyIndex} onEdit={onEdit} />
+            {d.properties.map((p) => (
+              <PropertyRow key={p.key} name={p.key} text={p.text} editable={p.editable} onEdit={onEdit} onEditAsText={onEditAsText} />
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <button className="nd-toggle" aria-expanded={false} onClick={toggle}>
+            <ChevronRight size={14} /> Details
+          </button>
+          {filled ? (
+            summary
+          ) : (
+            <button className="nd-link" onClick={toggle}>
+              <Plus size={13} /> Add tags, a place or dates
+            </button>
+          )}
+        </>
       )}
     </section>
   );

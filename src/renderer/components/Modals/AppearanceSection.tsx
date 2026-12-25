@@ -9,15 +9,13 @@ interface Props {
 }
 
 const STYLES: Array<{ id: AppearanceStyle; title: string; hint: string; icon: React.ReactNode }> = [
-  { id: 'flat', title: 'Flat', hint: 'Solid, low-contrast surfaces.', icon: <Square size={15} /> },
+  { id: 'flat', title: 'Flat', hint: 'Solid surfaces.', icon: <Square size={15} /> },
   { id: 'glass', title: 'Frosted Glass', hint: 'Blurred gradient behind see-through panels.', icon: <Layers size={15} /> },
   { id: 'eink', title: 'E-ink', hint: 'Dim paper & ink, one readable font, no motion.', icon: <BookOpen size={15} /> },
 ];
 
 const label: React.CSSProperties = {
-  fontSize: 11.5,
-  textTransform: 'uppercase',
-  letterSpacing: '0.05em',
+  fontSize: 12,
   color: 'var(--text-muted)',
   marginBottom: 10,
 };
@@ -45,7 +43,7 @@ export const AppearanceSection: React.FC<Props> = ({ themeSettings, onUpdateThem
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 13 }}>
               {st.icon} {st.title}
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>{st.hint}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>{st.hint}</div>
           </button>
         ))}
       </div>
@@ -119,6 +117,15 @@ export const AppearanceSection: React.FC<Props> = ({ themeSettings, onUpdateThem
             <span className="glass-value" />
           </label>
         </div>
+      )}
+      {a.style !== 'eink' && (
+        <label className="setting-line">
+          <input type="checkbox" checked={a.motion} onChange={(e) => update({ motion: e.target.checked })} />
+          <span>
+            Interface motion
+            <small>Hover effects, transitions and moving point clouds. Also off when your system asks for reduced motion.</small>
+          </span>
+        </label>
       )}
       {a.style === 'eink' && (
         <div className="glass-controls">

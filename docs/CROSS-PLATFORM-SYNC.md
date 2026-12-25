@@ -7,7 +7,7 @@ This tutorial explains how **Windows**, **Linux**, and **macOS** machines runnin
 ## Architecture Summary
 
 1. **Master-Hosted Zero Latency:**
-   - Only the **Vault Master** (creator whose local Ed25519 profile owns `.osmium/config.json -> ownership`) can click **Start Sync Session (`SSS`)** in the left ribbon/sidebar overlay.
+   - Only the **Vault Master** (creator whose local Ed25519 profile owns `.osmium/config.json -> ownership`) can start a session, with **Share live** in the title bar.
    - All edits by the Master hit the Master's local `Y.Doc` and disk immediately (**0 ms local latency**), while Osmium's embedded `SyncHostService` broadcasts AES-256-GCM encrypted CRDT deltas and file operations to all connected peers.
 2. **Minimum Version Enforcement:**
    - During handshake, peers running older versions (`< 0.12.0`, protocol v1) receive an automatic **Upgrade Required** prompt before touching vault data.
@@ -25,7 +25,7 @@ This tutorial explains how **Windows**, **Linux**, and **macOS** machines runnin
 
 Every collaborator must configure a local profile so Osmium can identify who made each edit, live cursor, revision history entry, and selection lock:
 
-1. Click the **User Profile** icon near the bottom of the left ribbon (or follow the prompt when clicking **SSS** / opening an invite link).
+1. Click the **User Profile** icon near the bottom of the icon bar (or follow the prompt when clicking **Share live** / opening an invite link).
 2. Enter:
    - **Display Name** (e.g., `Erica Xu`)
    - **Handle / Email** (e.g., `erica@example.com`)
@@ -41,7 +41,7 @@ Every collaborator must configure a local profile so Osmium can identify who mad
 Collaborators never change the Vault Master's files directly. Everyone, the Master included, works on a **session vault**: the shared notes plus any changes made during the session.
 
 - **Live:** typing in a note that already exists in the Master's vault is saved there right away, and the Master sees it as it happens (the Master's own edits still have zero latency).
-- **Held for approval:** new notes, folders, canvases and boards, images and other files, renames, moves and deletes. Other collaborators see them immediately, but the Master's vault doesn't change until the Master approves them in **SSS → Changes to review** (the title bar shows "N to review").
+- **Held for approval:** new notes, folders, canvases and boards, images and other files, renames, moves and deletes. Other collaborators see them immediately, but the Master's vault doesn't change until the Master approves them in the session window, under **Changes to review** (the title bar shows "N to review").
 - **Approve** saves the change to the Master's vault (deletes go to the system trash). **Reject** discards it and undoes it for everyone in the session; anything that depends on it (for example a note created inside a rejected new folder) is rejected with it.
 - Held changes survive stopping the session, closing Osmium or a crash. They are stored in Osmium's own app data, not in the vault, and can be reviewed later.
 - Hidden folders (`.osmium`, `.git`, …) and notes excluded under **Fine-grained control** are never visible or writable for collaborators.
@@ -49,7 +49,7 @@ Collaborators never change the Vault Master's files directly. Everyone, the Mast
 ## Step 2: Host Starts Sync Session (SSS)
 
 1. Open your original vault on the Master machine (Windows, Linux, or macOS).
-2. Click **SSS** in the left ribbon (or **Start Sync Session (SSS)** at the bottom of the left sidebar).
+2. Click **Share live** at the top right.
 3. Choose how collaborators will reach you:
    - **Same Wi-Fi / LAN / Tailscale / ZeroTier:** Copy the **Local Network / VPN Invite Link** (`osmium://sync?...`).
    - **Different Networks / Internet (Zero Router Config):** Click **Create 1-Click Internet Link**. Osmium launches a Cloudflare Quick Tunnel (`wss://...trycloudflare.com`) and produces an Internet `osmium://sync?...` link.
@@ -97,7 +97,7 @@ Inside the **SSS** modal → **Fine-grained control**, Master can configure:
 - Notes, milestones and end dates added from the city go through the session like any other edit (new notes wait for the Master's approval).
 
 ### Edit / Version History & Restore
-- Click the **History** (clock) icon in the top-right toolbar of any note.
+- Open **•••** in a note's toolbar and choose **Version history**.
 - Inspect every recorded checkpoint with author color badge, timestamp, and `+added / -removed` line diff.
 - Click **Restore This Version** to revert the note cleanly across all connected machines.
 

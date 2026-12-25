@@ -11,17 +11,15 @@ export const TagsPanel: React.FC<TagsPanelProps> = ({ tags, onSelectTag }) => {
     <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
       <div
         style={{
-          fontSize: 11.5,
+          fontSize: 12,
           color: 'var(--text-muted)',
           padding: '4px 6px 8px',
-          textTransform: 'uppercase',
-          letterSpacing: '0.05em',
         }}
       >
         Vault Tags ({tags.length})
       </div>
       {tags.length === 0 ? (
-        <div style={{ padding: 12, color: 'var(--text-muted)', fontSize: 12.5 }}>
+        <div style={{ padding: 12, color: 'var(--text-muted)', fontSize: 13 }}>
           No tags yet. Use <code>#tag</code> or YAML <code>tags:</code> in any note.
         </div>
       ) : (

@@ -224,7 +224,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
                 fontSize: 11,
                 fontWeight: 600,
                 padding: '2px 8px',
-                borderRadius: 4,
+                borderRadius: 'var(--radius-sm)',
                 background: 'var(--bg-surface)',
                 border: '1px solid var(--border-subtle)',
                 color: 'var(--text-secondary)',
@@ -306,7 +306,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
             }}
             placeholder="Task / milestone title..."
             style={{
-              fontSize: 18,
+              fontSize: 20,
               fontWeight: 600,
               padding: '8px 10px',
               background: 'var(--bg-primary)',
@@ -315,7 +315,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
 
           {/* Basic Description */}
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
               Basic Description (Shown on Board Card)
             </span>
             <input
@@ -332,13 +332,13 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
           {/* Detailed Description with Highlight-to-Create-Note */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
                 Detailed Description (Highlight words to turn into a new linked note)
               </span>
               {selectedSnippet && (
                 <button
                   className="low-btn primary"
-                  style={{ padding: '3px 9px', fontSize: 11.5 }}
+                  style={{ padding: '3px 9px', fontSize: 12 }}
                   onClick={() => void handleCreateNoteFromDetails(selectedSnippet)}
                 >
                   <FilePlus size={12} /> Create Note &ldquo;
@@ -381,7 +381,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
           <div
             style={{
               padding: 12,
-              borderRadius: 8,
+              borderRadius: 'var(--radius-md)',
               background: 'var(--bg-primary)',
               border: '1px solid var(--border-subtle)',
               display: 'flex',
@@ -396,14 +396,14 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
                   className="low-btn"
-                  style={{ padding: '4px 9px', fontSize: 11.5 }}
+                  style={{ padding: '4px 9px', fontSize: 12 }}
                   onClick={() => setShowLinkPicker((v) => !v)}
                 >
                   <Link2 size={12} /> Link Existing
                 </button>
                 <button
                   className="low-btn primary"
-                  style={{ padding: '4px 9px', fontSize: 11.5 }}
+                  style={{ padding: '4px 9px', fontSize: 12 }}
                   onClick={() => void handleCreateNoteFromDetails()}
                 >
                   <FilePlus size={12} /> New Linked Note
@@ -415,7 +415,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
               <div
                 style={{
                   padding: 8,
-                  borderRadius: 6,
+                  borderRadius: 'var(--radius-sm)',
                   background: 'var(--bg-elevated)',
                   border: '1px solid var(--border-strong)',
                   display: 'flex',
@@ -432,7 +432,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
                 />
                 <div style={{ maxHeight: 150, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 3 }}>
                   {linkableEntries.length === 0 ? (
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', padding: 6 }}>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: 6 }}>
                       No matching notes or boards available to link.
                     </div>
                   ) : (
@@ -481,7 +481,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
                         alignItems: 'center',
                         gap: 8,
                         padding: '6px 9px',
-                        borderRadius: 6,
+                        borderRadius: 'var(--radius-sm)',
                         background: 'var(--bg-surface)',
                         border: isRenaming
                           ? '1px solid var(--accent-teal)'
@@ -510,7 +510,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
                           style={{
                             flex: 1,
                             padding: '2px 7px',
-                            fontSize: 12.5,
+                            fontSize: 13,
                           }}
                           placeholder="Name this new note..."
                         />
@@ -523,7 +523,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
                             alignItems: 'center',
                             gap: 8,
                             color: 'var(--text-primary)',
-                            fontSize: 12.5,
+                            fontSize: 13,
                             fontWeight: 500,
                             cursor: 'pointer',
                             minWidth: 0,
@@ -579,7 +579,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
           <div
             style={{
               padding: 12,
-              borderRadius: 8,
+              borderRadius: 'var(--radius-md)',
               background: 'var(--bg-primary)',
               border: '1px solid var(--border-subtle)',
               display: 'flex',
@@ -604,7 +604,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
                       display: 'flex',
                       gap: 10,
                       padding: '8px 10px',
-                      borderRadius: 6,
+                      borderRadius: 'var(--radius-sm)',
                       background: 'var(--bg-surface)',
                       border: '1px solid var(--border-subtle)',
                     }}
@@ -616,7 +616,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
                         borderRadius: '50%',
                         background: cm.authorColor,
                         color: '#fff',
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: 700,
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -629,7 +629,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
                     </span>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
                           {cm.authorName}
                         </span>
                         <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
@@ -646,7 +646,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
                       </div>
                       <div
                         style={{
-                          fontSize: 12.5,
+                          fontSize: 13,
                           color: 'var(--text-secondary)',
                           marginTop: 4,
                           whiteSpace: 'pre-wrap',

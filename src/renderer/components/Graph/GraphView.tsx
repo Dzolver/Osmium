@@ -881,7 +881,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
 
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = tc.bgPrimary;
+      ctx.fillStyle = (isLocal ? tc.bgPrimary : tc.bgEditor);
       ctx.fillRect(0, 0, width, height);
 
       ctx.translate(width / 2 + cam.x, height / 2 + cam.y);
@@ -1054,7 +1054,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
 
         traceShape(shape, node.x, node.y, r);
         if (node.kind === 'unresolved') {
-          ctx.fillStyle = tc.bgPrimary;
+          ctx.fillStyle = (isLocal ? tc.bgPrimary : tc.bgEditor);
           ctx.fill();
           ctx.shadowBlur = 0;
           ctx.setLineDash([2.5 / cam.zoom, 2.5 / cam.zoom]);
@@ -1064,7 +1064,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
           ctx.setLineDash([]);
         } else if (style === 'outline') {
           // Paper-coloured centre with a thick ink border (the E-ink look).
-          ctx.fillStyle = tc.bgPrimary;
+          ctx.fillStyle = (isLocal ? tc.bgPrimary : tc.bgEditor);
           ctx.fill();
           ctx.shadowBlur = 0;
           ctx.strokeStyle = color;
@@ -1083,7 +1083,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
           ctx.fillStyle = color;
           ctx.fill();
           ctx.shadowBlur = 0;
-          ctx.strokeStyle = tc.bgPrimary;
+          ctx.strokeStyle = (isLocal ? tc.bgPrimary : tc.bgEditor);
           ctx.lineWidth = 1.1 / cam.zoom;
           ctx.stroke();
         }
@@ -1120,7 +1120,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
             const w = ctx.measureText(node.label).width;
             const pad = 3 / cam.zoom;
             ctx.globalAlpha = 0.82 * labelAlpha * nodeT;
-            ctx.fillStyle = tc.bgPrimary;
+            ctx.fillStyle = (isLocal ? tc.bgPrimary : tc.bgEditor);
             ctx.fillRect(node.x - w / 2 - pad, ly - pad * 0.6, w + pad * 2, fontSize + pad * 1.4);
           }
           ctx.fillStyle = node.kind === 'unresolved' ? tc.textSecondary : tc.textPrimary;
@@ -1226,7 +1226,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
         flex: 1,
         minHeight: 0,
         display: 'flex',
-        background: 'var(--bg-primary)',
+        background: isLocal ? 'var(--bg-primary)' : 'var(--bg-editor)',
         overflow: 'hidden',
       }}
     >
@@ -1261,6 +1261,9 @@ export const GraphView: React.FC<GraphViewProps> = ({
             position: 'absolute',
             top: 10,
             left: 12,
+            maxWidth: `calc(100% - ${compact ? 110 : 215}px)`,
+            overflow: 'hidden',
+            whiteSpace: 'nowrap',
             display: 'flex',
             alignItems: 'center',
             gap: 8,
@@ -1273,7 +1276,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
               border: '1px solid var(--border-subtle)',
               borderRadius: 'var(--radius-sm)',
               padding: '3px 8px',
-              fontSize: 11.5,
+              fontSize: 12,
               color: 'var(--text-secondary)',
             }}
           >
@@ -1288,7 +1291,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                 border: '1px solid var(--border-strong)',
                 borderRadius: 'var(--radius-sm)',
                 padding: '3px 8px',
-                fontSize: 11.5,
+                fontSize: 12,
                 color: 'var(--text-primary)',
               }}
             >
@@ -1310,7 +1313,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
           {isLocal && onOpenFullGraph && (
             <button
               className="low-btn"
-              style={{ padding: '4px 8px', fontSize: 11.5 }}
+              style={{ padding: '4px 8px', fontSize: 12 }}
               onClick={onOpenFullGraph}
               title="Open Global Graph"
             >
@@ -1319,7 +1322,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
           )}
           <button
             className="low-btn"
-            style={{ padding: '4px 8px', fontSize: 11.5 }}
+            style={{ padding: '4px 8px', fontSize: 12 }}
             onClick={replayAnimation}
             title="Replay Creation Animation"
           >
@@ -1327,7 +1330,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
           </button>
           <button
             className="low-btn"
-            style={{ padding: '4px 8px', fontSize: 11.5 }}
+            style={{ padding: '4px 8px', fontSize: 12 }}
             onClick={recenter}
             title="Reheat & Center"
           >
@@ -1335,7 +1338,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
           </button>
           <button
             className={`low-btn ${drawerOpen ? 'primary' : ''}`}
-            style={{ padding: '4px 9px', fontSize: 11.5 }}
+            style={{ padding: '4px 9px', fontSize: 12 }}
             onClick={() => setDrawerOpen((v) => !v)}
             title="Toggle Physics & Filter Controls"
           >
@@ -1375,7 +1378,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                   border: '1px solid var(--border-strong)',
                   borderRadius: 'var(--radius-md)',
                   padding: '10px 12px',
-                  boxShadow: '0 12px 28px rgba(10, 12, 16, 0.45)',
+                  boxShadow: 'var(--shadow-float)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 6,
@@ -1397,7 +1400,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                 {hoveredNote && hoveredNote.tags.length > 0 && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                     {hoveredNote.tags.slice(0, 4).map((t) => (
-                      <span key={t} className="tag-pill" style={{ fontSize: 10.5 }}>
+                      <span key={t} className="tag-pill" style={{ fontSize: 11 }}>
                         #{t}
                       </span>
                     ))}
@@ -1412,7 +1415,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                       maxWidth: '100%',
                       maxHeight: 120,
                       objectFit: 'contain',
-                      borderRadius: 4,
+                      borderRadius: 'var(--radius-sm)',
                     }}
                   />
                 )}
@@ -1439,7 +1442,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                   </div>
                 )}
 
-                <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                   {hoveredInfo.degree} connections · Click to open
                 </div>
               </div>

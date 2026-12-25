@@ -1,16 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Columns2,
   FilePlus,
-  FileText,
-  FolderOpen,
   FolderTree,
   GitFork,
   SquareTerminal,
   Hash,
-  KanbanSquare,
-  LayoutGrid,
-  Link2,
   Mic,
   PanelLeft,
   PanelRight,
@@ -21,12 +17,11 @@ import {
   X,
   Images,
   CalendarClock,
-  Eraser,
 } from 'lucide-react';
 import { TAG_CLICK_EVENT, type TagClickDetail } from './tags/tagEvents';
 import { TagNotesPopover } from './tags/TagNotesPopover';
 import { CommandPalette } from './commands/CommandPalette';
-import type { Command } from './commands/commands';
+import { shortcutKeys, type Command } from './commands/commands';
 import { NewNoteModal } from './components/Modals/NewNoteModal';
 import { NOTE_TEMPLATES, templateContent, type TemplateId } from '../shared/noteTemplates';
 import { WelcomeTour } from './tour/WelcomeTour';
@@ -41,6 +36,11 @@ import {
 import { MIN_SYNC_APP_VERSION } from '../shared/sync/syncProtocol';
 import { DEFAULT_THEME_SETTINGS, isColorSafeTheme, resolveTheme } from '../shared/themes';
 import { DEFAULT_EDITOR_FONT_ID, resolveFont } from '../shared/fonts';
+import { NotePeek } from './components/Common/NotePeek';
+import { TabBar } from './components/Common/TabBar';
+import { Tooltips } from './components/Common/Tooltips';
+import { noteGraphColor } from '../shared/graph/noteColor';
+import { shownColor } from '../shared/colorVision';
 import { applyThemeToDocument } from './theme/applyTheme';
 import { setColorVision } from '../shared/colorVision';
 import { cleanNoteMargins, cleanTextStyles, noteMarginVars, textStyleVars } from '../shared/textStyles';
@@ -1592,6 +1592,7 @@ export const App: React.FC = () => {
         add({ id: `note.new.${t.id}`, section: 'Notes', title: `New ${t.name}…`, keywords: 'note template create', run: () => setNewNote({ folder: '', template: t.id }) });
       }
       add({ id: 'note.voice', section: 'Notes', title: 'New voice note', keywords: 'dictation record speech', run: () => void handleCreateVoiceNote() });
+      add({ id: 'note.cleanup', section: 'Notes', title: 'Clean up empty notes…', keywords: 'delete remove tidy blank', run: () => setShowCleanup(true) });
       add({ id: 'folder.new', section: 'Notes', title: 'New folder', run: () => void handleCreateFolder() });
       add({ id: 'canvas.new', section: 'Notes', title: 'New moodboard (canvas)', keywords: 'canvas board images', run: () => void handleCreateCanvas() });
       add({ id: 'kanban.new', section: 'Notes', title: 'New kanban board', keywords: 'tasks todo columns', run: () => void handleCreateKanban() });
@@ -1640,46 +1641,55 @@ export const App: React.FC = () => {
     return list;
   };
 
+  const noteCount = useMemo(() => Object.keys(snapshot?.notes ?? {}).length, [snapshot?.notes]);
+  const graphColors = snapshot?.config.graph;
+  const noteColor = useMemo(() => {
+    const seen = new WeakMap<object, string | undefined>();
+    return (path: string): string | undefined => {
+      const note = snapshot?.notes[path];
+      if (!note || !graphColors) return undefined;
+      if (!seen.has(note)) seen.set(note, noteGraphColor(note, graphColors));
+      const hex = seen.get(note);
+      return hex && shownColor(hex);
+    };
+  }, [snapshot?.notes, graphColors, resolvedTheme]);
+
   return (
     <div className="app-shell">
       {booting && <StartupSplash status={updaterStatus} phaseText={bootPhase} />}
 
       {/* Titlebar */}
       <div className="titlebar">
-        <button
-          className="icon-btn titlebar-interactive"
-          onClick={() => setLeftOpen((v) => !v)}
-          title="Toggle Left Sidebar"
-        >
-          <PanelLeft size={15} />
-        </button>
-
-        <div
-          className="titlebar-interactive"
-          onClick={() => setShowVaultPicker(true)}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 7,
-            cursor: 'pointer',
-            padding: '3px 8px',
-            borderRadius: 4,
-            fontSize: 12.5,
-            fontWeight: 600,
-            color: 'var(--text-primary)',
-          }}
-          title="Switch Vault"
-        >
-          <span
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: '50%',
-              background: 'var(--accent-teal)',
-            }}
-          />
-          <span>{snapshot ? snapshot.vaultName : 'Osmium'}</span>
+        <div className="titlebar-side">
+          <button
+            className="icon-btn titlebar-interactive"
+            onClick={() => setLeftOpen((v) => !v)}
+            title="Show or hide the files"
+            aria-label="Show or hide the files"
+          >
+            <PanelLeft size={16} />
+          </button>
+          <button className="titlebar-vault titlebar-interactive" onClick={() => setShowVaultPicker(true)} title="Switch Vault">
+            <span>{snapshot ? snapshot.vaultName : 'Osmium'}</span>
+            <ChevronDown size={14} color="var(--text-muted)" />
+          </button>
+          {toast && (
+            <div className="titlebar-toast" role="status">
+              {toast}
+            </div>
+          )}
         </div>
+        {snapshot && (
+          <button
+            className="titlebar-search titlebar-interactive"
+            aria-label="Search or run a command"
+            onClick={() => setShowPalette(true)}
+          >
+            <Search size={15} />
+            <span>Search or run a command</span>
+            <kbd>{shortcutKeys('Mod+P').join(' ')}</kbd>
+          </button>
+        )}
 
         {tagPopover && snapshot && (
           <TagNotesPopover
@@ -1731,25 +1741,8 @@ export const App: React.FC = () => {
             );
           })()}
 
-        {toast && (
-          <div
-            style={{
-              marginLeft: 12,
-              fontSize: 11.5,
-              color: 'var(--accent-teal)',
-              background: 'color-mix(in srgb, var(--accent-teal) 14%, transparent)',
-              padding: '2px 9px',
-              borderRadius: 999,
-              border: '1px solid color-mix(in srgb, var(--accent-teal) 35%, transparent)',
-            }}
-          >
-            {toast}
-          </div>
-        )}
-
+        <div className="titlebar-side end">
         <UpdatePill status={updaterStatus} onOpenDetails={() => setShowSettings(true)} />
-
-        <div style={{ flex: 1 }} />
 
         <span className="titlebar-brand" aria-label="Made by Soul Render Studios">
           Soul Render Studios
@@ -1813,155 +1806,83 @@ export const App: React.FC = () => {
           </button>
         )}
 
-        <button
-          className="icon-btn titlebar-interactive"
-          onClick={() => setShowSettings(true)}
-          title="Settings & Themes (Ctrl+,)"
-        >
-          <Settings size={15} />
-        </button>
+        {snapshot && syncState.mode === 'idle' && (
+          <button
+            className="share-btn sss-share titlebar-interactive"
+            title={
+              syncState.isMasterOfVault
+                ? 'Start a live session and get an invite link'
+                : syncState.needsOwnershipClaim
+                  ? 'Set up live sessions for this vault'
+                  : 'About live sessions for this vault'
+            }
+            onClick={() => void handleClickSSS()}
+          >
+            Share live
+          </button>
+        )}
 
         <button
           className="icon-btn titlebar-interactive"
           onClick={() => setRightOpen((v) => !v)}
-          title="Toggle Right Inspector"
+          title="Show or hide links, graph and outline"
+          aria-label="Show or hide links, graph and outline"
         >
-          <PanelRight size={15} />
+          <PanelRight size={16} />
         </button>
+        </div>
       </div>
 
       {/* Main Body */}
       <div className="workspace-body">
         {/* Left Ribbon */}
-        <div className="ribbon">
-          <button
-            className="ribbon-btn"
-            title="Quick Switcher (Ctrl+O)"
-            onClick={() => snapshot && setShowQuickSwitcher(true)}
-          >
-            <Search size={17} />
-          </button>
+        <nav className="ribbon" aria-label="Views">
           <button
             className={`ribbon-btn ${activeTab?.kind === 'graph' ? 'active' : ''}`}
-            title="Global Graph View (Ctrl+G)"
+            title="Graph (Ctrl+G)"
+            aria-label="Graph"
             onClick={() => snapshot && openGlobalGraphTab()}
           >
-            <GitFork size={17} />
-          </button>
-          <button
-            className={`ribbon-btn ${activeTab?.kind === 'gallery' ? 'active' : ''}`}
-            title="Gallery — every image in the vault (Ctrl+Shift+G)"
-            onClick={() => snapshot && openGalleryTab()}
-          >
-            <Images size={17} />
+            <GitFork size={18} />
           </button>
           <button
             className={`ribbon-btn ${activeTab?.kind === 'chronology' ? 'active' : ''}`}
-            title="Chronology — lifespans, eras and gaps (Ctrl+Shift+Y)"
+            title="Chronology and Strata (Ctrl+Shift+Y)"
+            aria-label="Chronology and Strata"
             onClick={() => snapshot && openChronologyTab()}
           >
-            <CalendarClock size={17} />
+            <CalendarClock size={18} />
           </button>
           <button
-            className={`ribbon-btn ${showCleanup ? 'active' : ''}`}
-            title="Clean up empty notes"
-            onClick={() => snapshot && setShowCleanup(true)}
+            className={`ribbon-btn ${activeTab?.kind === 'gallery' ? 'active' : ''}`}
+            title="Gallery of the vault's images (Ctrl+Shift+G)"
+            aria-label="Gallery"
+            onClick={() => snapshot && openGalleryTab()}
           >
-            <Eraser size={17} />
+            <Images size={18} />
+          </button>
+          <div className="ribbon-gap" />
+          <button
+            className="ribbon-btn"
+            title="New Voice Note"
+            aria-label="New Voice Note"
+            onClick={() => snapshot && void handleCreateVoiceNote()}
+          >
+            <Mic size={18} />
           </button>
           <button
             className={`ribbon-btn ${terminalOpen ? 'active' : ''}`}
-            title="Terminal — opens in this vault's folder (Ctrl+`)"
+            title="Terminal in this vault's folder (Ctrl+`)"
+            aria-label="Terminal"
             onClick={() => setTerminalOpen((v) => !v)}
           >
-            <SquareTerminal size={17} />
+            <SquareTerminal size={18} />
           </button>
-          <button
-            className="ribbon-btn"
-            title="New Note"
-            onClick={() => startNewNote()}
-          >
-            <FilePlus size={17} />
-          </button>
-          <button
-            className="ribbon-btn"
-            title="New Voice Dictation Note"
-            onClick={() => snapshot && void handleCreateVoiceNote()}
-          >
-            <Mic size={17} />
-          </button>
-          <button
-            className="ribbon-btn"
-            title="New Moodboard Canvas"
-            onClick={() => snapshot && handleCreateCanvas('')}
-          >
-            <LayoutGrid size={17} />
-          </button>
-          <button
-            className="ribbon-btn"
-            title="New Kanban Board"
-            onClick={() => snapshot && handleCreateKanban('')}
-          >
-            <KanbanSquare size={17} />
-          </button>
-
-          {/* Left Overlay Sync Controls (SSS) */}
-          <div
-            style={{
-              width: 24,
-              height: 1,
-              background: 'var(--border-subtle)',
-              margin: '4px 0',
-            }}
-          />
-          <button
-            className={`sss-ribbon-btn ${
-              syncState.mode === 'hosting'
-                ? 'hosting'
-                : syncState.mode === 'connected'
-                  ? 'connected'
-                  : syncState.mode === 'connecting' || syncState.mode === 'reconnecting'
-                    ? 'connecting'
-                    : syncState.mode === 'offline'
-                      ? 'offline'
-                      : syncState.mode === 'error'
-                        ? 'error'
-                        : ''
-            }`}
-            title={
-              syncState.mode === 'hosting'
-                ? `Sync Hosting (${syncState.peers.length} members) — Click for links & controls`
-                : syncState.mode === 'connected'
-                  ? `Connected to ${syncState.vaultOwnerName}'s Sync Session`
-                  : syncState.isMasterOfVault
-                    ? 'Start Sync Session (SSS)'
-                    : syncState.needsOwnershipClaim
-                      ? 'Sync Setup (Claim Vault Ownership)'
-                      : 'Shared Vault Sync Info (SSS restricted to Master)'
-            }
-            onClick={() => void handleClickSSS()}
-          >
-            SSS
-          </button>
-          <button
-            className="ribbon-btn"
-            title="Join Shared Vault via Invite Link..."
-            onClick={() => {
-              setPendingSyncLinkUrl(null);
-              setShowJoinSyncModal(true);
-            }}
-          >
-            <Link2 size={16} />
-          </button>
-
           <div style={{ flex: 1 }} />
           <button
             className="ribbon-btn"
-            title={
-              appConfig.userProfile
-                ? `Profile: ${appConfig.userProfile.displayName}`
-                : 'Set Up User Profile'
-            }
+            title={appConfig.userProfile ? `Your profile: ${appConfig.userProfile.displayName}` : 'Set up your profile'}
+            aria-label="Your profile"
             onClick={() => {
               setProfilePromptReason(undefined);
               setShowProfileModal(true);
@@ -1970,13 +1891,13 @@ export const App: React.FC = () => {
             {appConfig.userProfile ? (
               <span
                 style={{
-                  width: 22,
-                  height: 22,
+                  width: 24,
+                  height: 24,
                   borderRadius: '50%',
                   background: appConfig.userProfile.avatarColor,
                   color: '#fff',
-                  fontSize: 9.5,
-                  fontWeight: 700,
+                  fontSize: 11,
+                  fontWeight: 600,
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -1985,24 +1906,13 @@ export const App: React.FC = () => {
                 {appConfig.userProfile.initials}
               </span>
             ) : (
-              <UserCheck size={17} />
+              <UserCheck size={18} />
             )}
           </button>
-          <button
-            className="ribbon-btn"
-            title="Settings & Themes (Ctrl+,)"
-            onClick={() => setShowSettings(true)}
-          >
-            <Settings size={17} />
+          <button className="ribbon-btn" title="Settings (Ctrl+,)" aria-label="Settings" onClick={() => setShowSettings(true)}>
+            <Settings size={18} />
           </button>
-          <button
-            className="ribbon-btn"
-            title="Switch / Open Vault"
-            onClick={() => setShowVaultPicker(true)}
-          >
-            <FolderOpen size={17} />
-          </button>
-        </div>
+        </nav>
 
         {/* Left Sidebar */}
         {leftOpen && snapshot && (
@@ -2054,6 +1964,7 @@ export const App: React.FC = () => {
                   onMoveEntry={(oldP, dir) => void handleMoveEntry(oldP, dir)}
                   onDeleteEntry={(entry) => void handleDeleteEntry(entry)}
                   onRevealEntry={(entry) => void window.osmium.revealInExplorer(entry.path)}
+                  noteColor={noteColor}
                 />
               )}
 
@@ -2082,16 +1993,15 @@ export const App: React.FC = () => {
                 <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
                   <div
                     style={{
-                      fontSize: 11.5,
+                      fontSize: 12,
                       color: 'var(--text-muted)',
                       padding: '4px 6px 8px',
-                      textTransform: 'uppercase',
                     }}
                   >
                     Starred ({snapshot.config.starredPaths.length})
                   </div>
                   {snapshot.config.starredPaths.length === 0 ? (
-                    <div style={{ padding: 12, color: 'var(--text-muted)', fontSize: 12.5 }}>
+                    <div style={{ padding: 12, color: 'var(--text-muted)', fontSize: 13 }}>
                       Click the star icon on any note to bookmark it here.
                     </div>
                   ) : (
@@ -2113,57 +2023,8 @@ export const App: React.FC = () => {
                   )}
                 </div>
               )}
-              {/* Left Overlay Start Sync Session (SSS) Bar */}
-              <div
-                style={{
-                  borderTop: '1px solid var(--border-subtle)',
-                  padding: '8px 10px',
-                  background: 'var(--bg-primary)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 6,
-                }}
-              >
-                <button
-                  className={`low-btn ${syncIsLive ? 'primary' : ''}`}
-                  style={{ flex: 1, fontSize: 11.5, padding: '5px 8px' }}
-                  onClick={() => void handleClickSSS()}
-                >
-                  <span
-                    style={{
-                      width: 7,
-                      height: 7,
-                      borderRadius: '50%',
-                      background: syncIsLive
-                        ? 'var(--accent-sage)'
-                        : syncState.mode === 'connecting' || syncState.mode === 'reconnecting'
-                          ? 'var(--accent-amber)'
-                          : syncState.mode === 'offline' || syncState.mode === 'error'
-                            ? 'var(--accent-rose)'
-                            : syncState.isMasterOfVault
-                              ? 'var(--accent-teal)'
-                              : 'var(--text-muted)',
-                    }}
-                  />
-                  <span>
-                    {syncState.mode === 'hosting'
-                      ? `Sync Live (${syncState.peers.length})`
-                      : syncState.mode === 'connected'
-                        ? `Synced (${syncState.peers.length})`
-                        : syncState.mode === 'connecting'
-                          ? 'Connecting Sync...'
-                          : syncState.mode === 'offline'
-                            ? 'Sync Offline / Ended'
-                            : syncState.mode === 'error'
-                              ? 'Sync Error'
-                              : syncState.isMasterOfVault
-                                ? 'Start Sync Session (SSS)'
-                                : syncState.needsOwnershipClaim
-                                  ? 'Setup Vault Sync'
-                                  : 'Shared Vault Sync'}
-                  </span>
-                </button>
+              <div className="sidebar-foot">
+                {noteCount.toLocaleString()} {noteCount === 1 ? 'note' : 'notes'}
               </div>
             </aside>
             <div className="resize-handle" onMouseDown={(e) => startResize('left', e)} />
@@ -2189,7 +2050,7 @@ export const App: React.FC = () => {
               Open or create a local vault to begin.
             </div>
           ) : (
-            columns.map((col, colIdx) => {
+            columns.map((col) => {
               const colTab = col.tabs.find((t) => t.id === col.activeTabId) ?? null;
               const colFilePath = colTab?.kind === 'file' ? colTab.path ?? null : null;
               const colEntry = colFilePath
@@ -2201,23 +2062,14 @@ export const App: React.FC = () => {
               return (
                 <div
                   key={col.id}
+                  className={`pane-column${isFocusedCol ? ' focused' : ''}${columns.length > 1 ? ' split' : ''}`}
                   onMouseDown={() => setActiveColumnId(col.id)}
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    minHeight: 0,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    borderLeft: colIdx > 0 ? '1px solid var(--border-subtle)' : 'none',
-                    outline:
-                      columns.length > 1 && isFocusedCol
-                        ? '1px solid color-mix(in srgb, var(--accent-teal) 28%, transparent)'
-                        : 'none',
-                  }}
+                  style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}
                 >
                   {/* Column Tab Bar */}
-                  <div
-                    className="tab-bar"
+                  <div className="tab-strip">
+                  <TabBar
+                    activeId={col.activeTabId}
                     onDragOver={(e) => {
                       // Dropping past the last tab puts it at the end.
                       if (!dragTab.current || (e.target as HTMLElement).closest('.tab-item')) return;
@@ -2293,19 +2145,6 @@ export const App: React.FC = () => {
                             );
                           }}
                         >
-                          {tab.kind === 'graph' ? (
-                            <GitFork size={13} color="var(--accent-teal)" />
-                          ) : tab.kind === 'gallery' ? (
-                            <Images size={13} color="var(--accent-sage)" />
-                          ) : tab.kind === 'chronology' ? (
-                            <CalendarClock size={13} color="var(--accent-teal)" />
-                          ) : tab.path?.endsWith('.kanban') ? (
-                            <KanbanSquare size={13} color="var(--accent-plum)" />
-                          ) : tab.path?.endsWith('.canvas') ? (
-                            <LayoutGrid size={13} color="var(--accent-amber)" />
-                          ) : (
-                            <FileText size={13} color="var(--accent-blue)" />
-                          )}
                           <span className="tab-title">{tab.title}</span>
                           <span
                             className="tab-close"
@@ -2319,7 +2158,7 @@ export const App: React.FC = () => {
                         </div>
                       );
                     })}
-                    <div style={{ flex: 1 }} />
+                  </TabBar>
                     {columns.length < 3 && (
                       <button
                         className="icon-btn"
@@ -2341,6 +2180,7 @@ export const App: React.FC = () => {
                   </div>
 
                   {/* Column Active Content */}
+                  <div className="pane-sheet">
                   {!colTab ? (
                     <div
                       style={{
@@ -2543,6 +2383,7 @@ export const App: React.FC = () => {
                       onOpenLocalGraph={() => setRightOpen(true)}
                     />
                   ) : null}
+                  </div>
                 </div>
               );
             })
@@ -2593,6 +2434,9 @@ export const App: React.FC = () => {
           </>
         )}
       </div>
+
+      <Tooltips />
+      {snapshot && <NotePeek entries={snapshot.entries} notes={snapshot.notes} backlinks={snapshot.backlinksByTarget} />}
 
       {/* Modals */}
       {newNote && snapshot && (

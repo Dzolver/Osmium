@@ -72,7 +72,7 @@ Half the harbour empties.
 population:: 4000
 ```
 
-- Type `@@` at the start of an empty line, or press **Milestone** in the note toolbar, to pick a date
+- Type `@@` at the start of an empty line, or press the flag (**Milestone**) in the note toolbar, to pick a date
   (checked against your calendar) or an era. The toolbar button places the milestone in date order.
 - In live view each milestone is a **card** with its date, title and era. Drag the ⋮⋮ handle to
   reorder cards. Dates never change when you reorder: a card that ends up out of date order shows a

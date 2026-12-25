@@ -82,7 +82,7 @@ Test it:
 ```bash
 xdg-open "osmium://sync?v=1&min=0.2.0"
 ```
-*(Fallback: you can always paste any invite link directly into Osmium using the **Join Shared Vault via Invite Link** button in the left ribbon or Vault Picker.)*
+*(Fallback: you can always paste any invite link directly into Osmium using **Join a live session** in the command palette (Ctrl+P) or the vault picker.)*
 
 ---
 

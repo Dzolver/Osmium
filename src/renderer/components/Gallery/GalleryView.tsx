@@ -408,7 +408,7 @@ export const GalleryView: React.FC<Props> = ({
           <div className="gallery-empty">
             <Images size={28} />
             <div>No images yet.</div>
-            <div className="gallery-empty-hint">Paste or drop an image into a note (or use its Image button) and it appears here.</div>
+            <div className="gallery-empty-hint">Paste or drop an image into a note (or use the image button in its toolbar) and it appears here.</div>
           </div>
         )}
       </div>

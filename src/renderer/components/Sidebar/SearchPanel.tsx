@@ -76,7 +76,7 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
           </div>
         )}
         {!loading && query.trim() && hits.length === 0 && (
-          <div style={{ padding: 14, color: 'var(--text-muted)', fontSize: 12.5 }}>
+          <div style={{ padding: 14, color: 'var(--text-muted)', fontSize: 13 }}>
             No matching notes found.
           </div>
         )}
@@ -106,11 +106,11 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
                   <div
                     key={idx}
                     style={{
-                      fontSize: 11.5,
+                      fontSize: 12,
                       color: 'var(--text-secondary)',
                       background: 'var(--bg-primary)',
                       padding: '3px 6px',
-                      borderRadius: 4,
+                      borderRadius: 'var(--radius-sm)',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',

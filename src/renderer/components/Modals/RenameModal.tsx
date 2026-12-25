@@ -22,7 +22,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ entry, onClose, onConf
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" style={{ width: 440 }} onClick={(e) => e.stopPropagation()}>
         <form onSubmit={handleSubmit} style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ fontWeight: 600, fontSize: 15 }}>Rename / Move</div>
+          <div style={{ fontWeight: 600, fontSize: 14 }}>Rename / Move</div>
           <input
             className="low-input"
             autoFocus
@@ -30,7 +30,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ entry, onClose, onConf
             onChange={(e) => setNewPath(e.target.value)}
             style={{ width: '100%' }}
           />
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--text-secondary)' }}>
             <input
               type="checkbox"
               checked={updateLinks}

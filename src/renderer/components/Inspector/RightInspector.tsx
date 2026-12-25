@@ -1,11 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import {
-  ArrowLeftRight,
-  GitFork,
-  Link2,
-  ListTree,
-  PlusCircle,
-} from 'lucide-react';
 import type {
   GraphNode,
   GraphSettings,
@@ -88,21 +81,21 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
           onClick={() => setTab('links')}
           title="Backlinks & Outgoing"
         >
-          <ArrowLeftRight size={13} /> Links
+          Links
         </button>
         <button
           className={`sidebar-tab ${tab === 'local-graph' ? 'active' : ''}`}
           onClick={() => setTab('local-graph')}
           title="Local Graph"
         >
-          <GitFork size={13} /> Graph
+          Graph
         </button>
         <button
           className={`sidebar-tab ${tab === 'outline' ? 'active' : ''}`}
           onClick={() => setTab('outline')}
           title="Heading Outline"
         >
-          <ListTree size={13} /> Outline
+          Outline
         </button>
       </div>
 
@@ -124,197 +117,77 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
         />
       )}
 
-      {tab === 'links' && (
-        <div style={{ flex: 1, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {!activeNote ? (
-            <div style={{ padding: 12, color: 'var(--text-muted)', fontSize: 12.5 }}>
-              Select a Markdown note to inspect its backlinks and outgoing links.
-            </div>
-          ) : (
-            <>
-              {/* Linked Backlinks */}
-              <section>
-                <div
-                  style={{
-                    fontSize: 11,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.05em',
-                    color: 'var(--text-muted)',
-                    marginBottom: 6,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                  }}
+      {tab === 'links' &&
+        (!activeNote ? (
+          <div className="links-panel">
+            <div className="links-empty">Open a note to see what links to it.</div>
+          </div>
+        ) : (
+          <div className="links-panel">
+            <section>
+              <h3 className="links-head">
+                Backlinks <span>{backlinks.length}</span>
+              </h3>
+              {backlinks.length === 0 && <div className="links-empty">No notes link here yet.</div>}
+              {backlinks.map((bl, idx) => (
+                <button
+                  key={`${bl.sourcePath}-${bl.line}-${idx}`}
+                  className="links-item backlink-item"
+                  data-peek-path={bl.sourcePath}
+                  onClick={() => onOpenNote(bl.sourcePath, bl.line)}
                 >
-                  <span>Backlinks</span>
-                  <span>{backlinks.length}</span>
-                </div>
-                {backlinks.length === 0 ? (
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '4px 0' }}>
-                    No notes link here yet.
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {backlinks.map((bl, idx) => (
-                      <div
-                        key={`${bl.sourcePath}-${bl.line}-${idx}`}
-                        onClick={() => onOpenNote(bl.sourcePath, bl.line)}
-                        style={{
-                          padding: '7px 9px',
-                          background: 'var(--bg-surface)',
-                          border: '1px solid var(--border-subtle)',
-                          borderRadius: 'var(--radius-sm)',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <div style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--accent-teal)' }}>
-                          {bl.sourcePath.split('/').pop()?.replace(/\.md$/i, '')}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 11.5,
-                            color: 'var(--text-secondary)',
-                            marginTop: 3,
-                            lineHeight: 1.4,
-                          }}
-                        >
-                          <span style={{ color: 'var(--text-muted)', marginRight: 5 }}>L{bl.line}</span>
-                          {bl.snippet}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
+                  <b>{bl.sourcePath.split('/').pop()?.replace(/\.md$/i, '')}</b>
+                  <span>{bl.snippet}</span>
+                </button>
+              ))}
+            </section>
 
-              {/* Unlinked Mentions */}
-              <section>
-                <div
-                  style={{
-                    fontSize: 11,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.05em',
-                    color: 'var(--text-muted)',
-                    marginBottom: 6,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                  }}
+            <section>
+              <h3 className="links-head">
+                Outgoing links <span>{outgoingLinks.length}</span>
+              </h3>
+              {outgoingLinks.length === 0 && <div className="links-empty">This note links to nothing yet.</div>}
+              {outgoingLinks.map((ol, idx) => (
+                <button
+                  key={`${ol.targetPath}-${ol.line}-${idx}`}
+                  className={`links-item ${ol.isResolved ? '' : 'missing'}`}
+                  data-peek-path={ol.isResolved ? ol.targetPath : undefined}
+                  onClick={() => onNavigateLink(ol.targetName, ol.heading)}
                 >
-                  <span>Unlinked Mentions</span>
-                  <span>{unlinked.length}</span>
-                </div>
-                {unlinked.length === 0 ? (
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    No unlinked mentions found.
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {unlinked.map((u, idx) => (
-                      <div
-                        key={`${u.sourcePath}-${u.startOffset}-${idx}`}
-                        style={{
-                          padding: '7px 9px',
-                          background: 'var(--bg-primary)',
-                          border: '1px solid var(--border-subtle)',
-                          borderRadius: 'var(--radius-sm)',
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 6,
-                          }}
-                        >
-                          <span
-                            style={{ fontSize: 12.5, fontWeight: 500, cursor: 'pointer' }}
-                            onClick={() => onOpenNote(u.sourcePath, u.line)}
-                          >
-                            {u.sourceTitle}
-                          </span>
-                          <button
-                            className="low-btn"
-                            style={{ padding: '2px 7px', fontSize: 11 }}
-                            onClick={() => onLinkUnlinkedMention(u)}
-                          >
-                            <PlusCircle size={11} /> Link
-                          </button>
-                        </div>
-                        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
-                          {u.snippet}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
+                  <b>{ol.targetName}</b>
+                  <span>{ol.isResolved ? `Line ${ol.line}` : 'No such note yet. Click to create it.'}</span>
+                </button>
+              ))}
+            </section>
 
-              {/* Outgoing Links */}
-              <section>
-                <div
-                  style={{
-                    fontSize: 11,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.05em',
-                    color: 'var(--text-muted)',
-                    marginBottom: 6,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <span>Outgoing Links</span>
-                  <span>{outgoingLinks.length}</span>
+            <section>
+              <h3 className="links-head">
+                Unlinked mentions <span>{unlinked.length}</span>
+              </h3>
+              {unlinked.length === 0 && <div className="links-empty">No other note names this one without a link.</div>}
+              {unlinked.map((u, idx) => (
+                <div className="links-row" key={`${u.sourcePath}-${u.startOffset}-${idx}`}>
+                  <button className="links-item" data-peek-path={u.sourcePath} onClick={() => onOpenNote(u.sourcePath, u.line)}>
+                    <b>{u.sourceTitle}</b>
+                    <span>{u.snippet}</span>
+                  </button>
+                  <button className="low-btn" title="Turn this mention into a link" onClick={() => onLinkUnlinkedMention(u)}>
+                    Link
+                  </button>
                 </div>
-                {outgoingLinks.length === 0 ? (
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    No outgoing links in this note.
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    {outgoingLinks.map((ol, idx) => (
-                      <button
-                        key={`${ol.targetPath}-${ol.line}-${idx}`}
-                        className="tree-row"
-                        style={{ margin: 0, justifyContent: 'space-between' }}
-                        onClick={() => onNavigateLink(ol.targetName, ol.heading)}
-                      >
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                          <Link2
-                            size={12}
-                            color={ol.isResolved ? 'var(--accent-teal)' : 'var(--accent-amber)'}
-                          />
-                          <span
-                            style={{
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                              color: ol.isResolved ? 'var(--text-primary)' : 'var(--accent-amber)',
-                            }}
-                          >
-                            {ol.targetName}
-                          </span>
-                        </span>
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                          {ol.isResolved ? `L${ol.line}` : 'missing'}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </>
-          )}
-        </div>
-      )}
+              ))}
+            </section>
+          </div>
+        ))}
 
       {tab === 'outline' && (
         <div style={{ flex: 1, overflowY: 'auto', padding: 10 }}>
           {!activeNote ? (
-            <div style={{ padding: 12, color: 'var(--text-muted)', fontSize: 12.5 }}>
+            <div style={{ padding: 12, color: 'var(--text-muted)', fontSize: 13 }}>
               Open a note to view its heading outline.
             </div>
           ) : activeNote.headings.length === 0 ? (
-            <div style={{ padding: 12, color: 'var(--text-muted)', fontSize: 12.5 }}>
+            <div style={{ padding: 12, color: 'var(--text-muted)', fontSize: 13 }}>
               No headings in this note.
             </div>
           ) : (
@@ -326,11 +199,11 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   style={{
                     margin: 0,
                     paddingLeft: `${8 + (h.level - 1) * 12}px`,
-                    fontSize: 12.5,
+                    fontSize: 13,
                   }}
                   onClick={() => onOpenNote(activeNote.path, h.line)}
                 >
-                  <span style={{ color: 'var(--text-muted)', fontSize: 10.5, marginRight: 4 }}>
+                  <span style={{ color: 'var(--text-muted)', fontSize: 11, marginRight: 4 }}>
                     H{h.level}
                   </span>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

@@ -25,6 +25,13 @@ const VAR_NAMES: Record<keyof ThemeColors, string> = {
 
 const HEX = /^#[0-9a-fA-F]{3,8}$/;
 
+/** Bright enough that shadows, not lighter surfaces, have to show depth. */
+function isLight(hex: string | undefined): boolean {
+  if (!hex || !/^#[0-9a-f]{6}/i.test(hex)) return false;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 140;
+}
+
 /**
  * Apply colours + appearance (flat / frosted glass / e-ink) to the document. Used both at boot
  * (from the theme the main process passes in the URL) and whenever settings change.
@@ -46,6 +53,9 @@ export function applyThemeToDocument(
     if (typeof v === 'string' && HEX.test(v)) root.style.setProperty(cssVar, v);
   }
   root.dataset.appearance = appearance.style;
+  root.dataset.motion = appearance.motion && appearance.style !== 'eink' ? 'on' : 'off';
+  // Shadows and native controls follow how bright the page is, custom colors included.
+  root.dataset.mode = isLight(colors.bgEditor) ? 'light' : 'dark';
   root.dataset.glassAnimate = String(appearance.glassAnimate);
   const [g1, g2, g3] = appearance.glassColors;
   root.style.setProperty('--glass-1', g1);

@@ -334,7 +334,7 @@ export const GraphControls: React.FC<Props> = ({
               allTags={allTags}
               notes={notes}
               placeholder="tag:#... or folder:..."
-              style={{ padding: '2px 6px', fontSize: 11.5 }}
+              style={{ padding: '2px 6px', fontSize: 12 }}
             />
             <button
               className="icon-btn"

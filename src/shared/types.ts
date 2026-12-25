@@ -251,6 +251,8 @@ export interface AppearanceSettings {
   glassOpacity: number;
   /** Frosted glass: let the gradient drift slowly. */
   glassAnimate: boolean;
+  /** Hover effects, transitions and point clouds that move (0.16). Always off in E-ink. */
+  motion: boolean;
   /** E-ink: paper brightness 0.45 (dim) – 1 (bright white paper). */
   einkBrightness: number;
 }

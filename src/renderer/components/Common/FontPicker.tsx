@@ -9,6 +9,8 @@ interface FontPickerProps {
   defaultLabel: string;
   onChange: (font: FontOption | null) => void;
   compact?: boolean;
+  /** Shown on a compact picker while the default font is in use. */
+  compactLabel?: string;
   title?: string;
   /** Which edge of the trigger the menu aligns to. */
   align?: 'left' | 'right';
@@ -18,7 +20,7 @@ interface FontPickerProps {
 
 const ORDER: FontCategory[] = ['sans', 'serif', 'display', 'handwriting', 'mono', 'accessibility'];
 
-export const FontPicker: React.FC<FontPickerProps> = ({ value, defaultLabel, onChange, compact, title, align = 'right', allowInstalled }) => {
+export const FontPicker: React.FC<FontPickerProps> = ({ value, defaultLabel, onChange, compact, compactLabel = 'Font', title, align = 'right', allowInstalled }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const ref = useRef<HTMLDivElement>(null);
@@ -57,9 +59,9 @@ export const FontPicker: React.FC<FontPickerProps> = ({ value, defaultLabel, onC
         aria-expanded={open}
         style={compact ? { padding: '4px 8px', fontSize: 12 } : undefined}
       >
-        <Type size={13} />
+        {!compact && <Type size={13} />}
         <span style={{ fontFamily: value?.stack, maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {value ? value.family : compact ? 'Font' : defaultLabel}
+          {value ? value.family : compact ? compactLabel : defaultLabel}
         </span>
         <ChevronDown size={12} />
       </button>

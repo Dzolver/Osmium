@@ -1,9 +1,61 @@
 import type { AppearanceSettings, ThemeColors, ThemePreset, ThemeSettings } from './types';
 
 export const THEME_PRESETS: ThemePreset[] = [
+  // The default pair (0.16): true black and white, with color kept for links and kinds of notes.
+  // The first one keeps the id of the old default, so everyone who never picked a theme gets it.
   {
     id: 'osmium-slate',
-    name: 'Osmium Slate (Dark)',
+    name: 'Osmium Black (Dark)',
+    mode: 'dark',
+    colors: {
+      bgPrimary: '#000000',
+      bgEditor: '#161617',
+      bgElevated: '#1F1F21',
+      bgSurface: '#1C1C1E',
+      bgHover: '#2A2A2D',
+      bgActive: '#37373B',
+      textPrimary: '#F5F5F7',
+      textSecondary: '#A9A9AE',
+      textMuted: '#929297',
+      borderSubtle: '#2A2A2D',
+      borderStrong: '#4A4A4F',
+      accentTeal: '#9CC4EE',
+      accentBlue: '#7FA8D6',
+      accentAmber: '#E0A458',
+      accentSage: '#7FBF8E',
+      accentRose: '#EC7F8B',
+      accentPlum: '#A99BF0',
+      cursorColor: '#F5F5F7',
+    },
+  },
+  {
+    id: 'osmium-white',
+    name: 'Osmium White (Light)',
+    mode: 'light',
+    colors: {
+      bgPrimary: '#F5F5F7',
+      bgEditor: '#FFFFFF',
+      bgElevated: '#FFFFFF',
+      bgSurface: '#F2F2F4',
+      bgHover: '#E9E9EC',
+      bgActive: '#DCDCE0',
+      textPrimary: '#1D1D1F',
+      textSecondary: '#515154',
+      textMuted: '#66666B',
+      borderSubtle: '#E2E2E6',
+      borderStrong: '#BDBDC3',
+      accentTeal: '#1F5F9E',
+      accentBlue: '#3A6EA5',
+      accentAmber: '#8A5208',
+      accentSage: '#2B7345',
+      accentRose: '#B92F3E',
+      accentPlum: '#5F4BB8',
+      cursorColor: '#1D1D1F',
+    },
+  },
+  {
+    id: 'slate-classic',
+    name: 'Slate (Dark)',
     mode: 'dark',
     colors: {
       bgPrimary: '#181A1F',
@@ -305,6 +357,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   glassBlur: 36,
   glassOpacity: 0.55,
   glassAnimate: true,
+  motion: true,
   einkBrightness: 0.55, // same as EINK_DEFAULT_BRIGHTNESS (declared below)
 };
 
@@ -395,6 +448,7 @@ export function resolveAppearance(raw?: Partial<AppearanceSettings>): Appearance
     glassBlur: clampNum(raw?.glassBlur, 0, 60, DEFAULT_APPEARANCE.glassBlur),
     glassOpacity: clampNum(raw?.glassOpacity, 0.2, 0.95, DEFAULT_APPEARANCE.glassOpacity),
     glassAnimate: raw?.glassAnimate !== false,
+    motion: raw?.motion !== false,
     einkBrightness: clampNum(raw?.einkBrightness, 0.45, 1, EINK_DEFAULT_BRIGHTNESS),
   };
 }

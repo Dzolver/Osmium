@@ -26,6 +26,8 @@ const field = StateField.define<string | null>({
 });
 
 export const dictationPreview = [
+  // The recorder floats over the bottom of the note: keep the line being written above it.
+  EditorView.scrollMargins.of((view) => (view.dom.closest('.note-body')?.querySelector('.dictation-bar') ? { bottom: 92 } : null)),
   field,
   EditorView.decorations.compute([field, 'selection', 'doc'], (state) => {
     const text = state.field(field);

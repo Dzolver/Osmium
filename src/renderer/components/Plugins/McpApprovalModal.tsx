@@ -41,8 +41,8 @@ export const McpApprovalModal: React.FC<Props> = ({ request, queued, onDecide })
             <Bot size={16} />
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 600 }}>Claude wants to make a change</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>{request.summary}</div>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>Claude wants to make a change</div>
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>{request.summary}</div>
           </div>
           <span className={`mcp-perm-pill ${request.permission}`}>{PERMISSION_LABEL[request.permission] ?? request.permission}</span>
         </div>

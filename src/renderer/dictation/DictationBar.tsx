@@ -1,5 +1,6 @@
 import React from 'react';
 import { AudioLines, Loader2, Mic, Settings2, Square, X } from 'lucide-react';
+import { VoiceLevel } from './VoiceCloud';
 import type { DictationState } from './useDictation';
 
 interface Props {
@@ -16,7 +17,7 @@ interface Props {
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-/** The recorder above a note (0.15). It waits for Record; nothing is recorded before that. */
+/** The recorder, floating over the note. It waits for Record; nothing is recorded before that. */
 export const DictationBar: React.FC<Props> = ({ state, error, level, seconds, modelName, onStart, onStop, onClose, onOpenSettings }) => {
   const on = state === 'recording' || state === 'starting';
   return (
@@ -35,22 +36,22 @@ export const DictationBar: React.FC<Props> = ({ state, error, level, seconds, mo
           <span className="nd-error">{error}</span>
         ) : on ? (
           <>
-            <span className="dictation-meter" aria-hidden="true">
-              <span style={{ transform: `scaleX(${level})` }} />
-            </span>
+            <VoiceLevel level={level} />
             <span className="dictation-clock">{clock(seconds)}</span>
-            <span>Listening. Say “new line” or “new paragraph” to break the text.</span>
+            <span title="Say “new line” or “new paragraph” to break the text">Listening</span>
           </>
         ) : state === 'idle' ? (
           <>
             <AudioLines size={14} />
-            <span>Ready. Press Record and speak; your words appear at the cursor.</span>
+            <span>Press Record and speak</span>
           </>
         ) : null}
       </span>
-      <button className="nd-link" onClick={onOpenSettings} title="Choose the language and accuracy">
-        <Settings2 size={13} /> {modelName}
-      </button>
+      {!on && (
+        <button className="icon-btn" onClick={onOpenSettings} title={`${modelName}. Choose the language and accuracy`} aria-label="Dictation settings">
+          <Settings2 size={15} />
+        </button>
+      )}
       {!on && (
         <button className="icon-btn" aria-label="Close the recorder" title="Close" onClick={onClose}>
           <X size={14} />

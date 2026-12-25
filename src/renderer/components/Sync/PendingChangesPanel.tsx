@@ -147,7 +147,7 @@ export const PendingChangesPanel: React.FC<PendingChangesPanelProps> = ({
 
   if (changes.length === 0) {
     return (
-      <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12.5 }}>
+      <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
         Nothing to review. Collaborators&apos; text edits to existing notes are saved live; new
         files, images, renames, moves and deletes will wait here for you.
       </div>
@@ -156,7 +156,7 @@ export const PendingChangesPanel: React.FC<PendingChangesPanelProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+      <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
         These collaborator changes are in the session but not in your vault yet.
         {live
           ? ' Rejecting one also undoes it for everyone in the session.'
@@ -187,7 +187,7 @@ export const PendingChangesPanel: React.FC<PendingChangesPanelProps> = ({
             key={change.id}
             style={{
               padding: 10,
-              borderRadius: 8,
+              borderRadius: 'var(--radius-md)',
               border: '1px solid var(--border-subtle)',
               background: 'var(--bg-surface)',
               display: 'flex',
@@ -200,7 +200,7 @@ export const PendingChangesPanel: React.FC<PendingChangesPanelProps> = ({
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div
                   style={{
-                    fontSize: 12.5,
+                    fontSize: 13,
                     color: 'var(--text-primary)',
                     fontWeight: 600,
                     wordBreak: 'break-all',
@@ -218,7 +218,7 @@ export const PendingChangesPanel: React.FC<PendingChangesPanelProps> = ({
                     </>
                   ) : null}
                 </div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                   {change.authorName} · {timeAgo(change.at)}
                   {change.bytes !== undefined ? ` · ${formatBytes(change.bytes)}` : ''}
                   {change.kind === 'delete' ? ' · goes to your system trash' : ''}
@@ -256,7 +256,7 @@ export const PendingChangesPanel: React.FC<PendingChangesPanelProps> = ({
                 style={{
                   maxHeight: 220,
                   overflow: 'auto',
-                  borderRadius: 6,
+                  borderRadius: 'var(--radius-sm)',
                   background: 'var(--bg-primary)',
                   padding: 8,
                   fontSize: 12,

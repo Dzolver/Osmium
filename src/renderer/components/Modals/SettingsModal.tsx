@@ -230,9 +230,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <section>
             <div
               style={{
-                fontSize: 11.5,
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
+                fontSize: 12,
                 color: 'var(--text-muted)',
                 marginBottom: 10,
               }}
@@ -258,9 +256,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               <span
                 style={{
-                  fontSize: 11.5,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.05em',
+                  fontSize: 12,
                   color: 'var(--text-muted)',
                 }}
               >
@@ -269,7 +265,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {Object.keys(themeSettings.customColors ?? {}).length > 0 && (
                 <button
                   className="low-btn"
-                  style={{ padding: '3px 8px', fontSize: 11.5 }}
+                  style={{ padding: '3px 8px', fontSize: 12 }}
                   onClick={() =>
                     onUpdateTheme({
                         ...themeSettings,
@@ -295,7 +291,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     background: 'var(--bg-surface)',
                     border: '1px solid var(--border-subtle)',
                     borderRadius: 'var(--radius-sm)',
-                    fontSize: 12.5,
+                    fontSize: 13,
                   }}
                 >
                   <span>{label}</span>
@@ -335,9 +331,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <section>
             <div
               style={{
-                fontSize: 11.5,
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
+                fontSize: 12,
                 color: 'var(--text-muted)',
                 marginBottom: 8,
               }}
@@ -368,9 +362,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <section>
             <div
               style={{
-                fontSize: 11.5,
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
+                fontSize: 12,
                 color: 'var(--text-muted)',
                 marginBottom: 8,
               }}

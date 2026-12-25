@@ -1,34 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FontPicker } from '../Common/FontPicker';
 import { NOTE_FONT_PROPERTY, resolveFont, type FontOption } from '../../../shared/fonts';
 import { extractFrontmatter } from '../../../shared/parser/markdownParser';
 import { setFrontmatter } from '../../../shared/parser/frontmatterEdit';
-import {
-  AlertTriangle,
-  BookOpen,
-  BookOpenCheck,
-  CheckSquare,
-  Code2,
-  Columns2,
-  Columns3,
-  Eye,
-  GitFork,
-  History,
-  List,
-  ListOrdered,
-  Mic,
-  MicOff,
-  Palette,
-  SeparatorHorizontal,
-  Star,
-  Table,
-  Underline,
-  ZoomIn,
-  ZoomOut,
-  ImagePlus,
-  Flag,
-  CalendarClock,
-} from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import type {
   EditorViewMode,
   ParsedNote,
@@ -37,7 +11,7 @@ import type {
   UserProfile,
   VaultEntry,
 } from '../../../shared/types';
-import { getPosixDirname, GRAPH_MUTED_SWATCHES } from '../../../shared/constants';
+import { getPosixDirname } from '../../../shared/constants';
 import { BookReadingView } from './BookReadingView';
 import { MilestoneDialog } from '../Chronology/MilestoneDialog';
 import {
@@ -52,7 +26,7 @@ import { DictationBar } from '../../dictation/DictationBar';
 import { useDictation } from '../../dictation/useDictation';
 import { useSpeechModels } from '../../dictation/useSpeechModels';
 import { findSpeechModel } from '../../../shared/speechModels';
-import { StyleMenu } from './StyleMenu';
+import { NoteToolbar } from './NoteToolbar';
 import { NoteDetailsForm } from './NoteDetailsForm';
 import { ReadingView } from './ReadingView';
 
@@ -137,9 +111,6 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   const titleFromPath =
     parsedNote?.title ?? notePath.split('/').pop()?.replace(/\.md$/i, '') ?? '';
   const [titleDraft, setTitleDraft] = useState(titleFromPath);
-  const [showColorMenu, setShowColorMenu] = useState(false);
-  const [showTableMenu, setShowTableMenu] = useState(false);
-
 
   const editorHandleRef = useRef<MarkdownEditorHandle | null>(null);
   const [milestoneRequest, setMilestoneRequest] = useState<{ replaceLineFrom?: number } | null>(null);
@@ -165,7 +136,6 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
     window.addEventListener('osmium:add-milestone', onAdd);
     return () => window.removeEventListener('osmium:add-milestone', onAdd);
   }, [notePath]);
-  const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setTitleDraft(titleFromPath);
@@ -259,464 +229,36 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
         } as React.CSSProperties
       }
     >
-      {/* Note Header Bar */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '8px 18px',
-          borderBottom: '1px solid var(--border-subtle)',
-          background: 'var(--bg-editor)',
-          gap: 10,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ minWidth: 160, flex: 1 }}>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 2 }}>
-            {folder ? `${folder} / ` : 'Vault Root / '}
-            <span style={{ color: 'var(--text-secondary)' }}>{titleFromPath}.md</span>
-          </div>
-          <input
-            value={titleDraft}
-            onChange={(e) => setTitleDraft(e.target.value)}
-            onBlur={commitTitle}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                (e.target as HTMLInputElement).blur();
-              } else if (e.key === 'Escape') {
-                setTitleDraft(titleFromPath);
-                (e.target as HTMLInputElement).blur();
+      <NoteToolbar
+        editor={editorHandleRef}
+        viewMode={viewMode}
+        onViewModeChange={onViewModeChange}
+        readOnly={readOnly}
+        noteFont={noteFont}
+        defaultFont={defaultFont}
+        onNoteFont={changeNoteFont}
+        onEditStyles={onOpenNoteSettings}
+        dictating={dictating}
+        onToggleDictation={toggleDictation}
+        canAddImages={Boolean(onAddImages)}
+        onAddMilestone={chronologyIndex ? () => setMilestoneRequest({}) : undefined}
+        asOf={
+          chronologyIndex && content.includes('@@')
+            ? {
+                year: asOfYear,
+                onChange: setAsOfYear,
+                onToggle: () => setAsOfYear((v) => (v === '' ? String(lastMilestoneYear ?? 0) : '')),
               }
-            }}
-            style={{
-              width: '100%',
-              background: 'transparent',
-              border: 'none',
-              outline: 'none',
-              fontSize: 18,
-              fontWeight: 600,
-              color: 'var(--text-primary)',
-              padding: 0,
-            }}
-          />
-        </div>
-
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 5,
-            position: 'relative',
-            flexWrap: 'wrap',
-            justifyContent: 'flex-end',
-            minWidth: 0,
-            maxWidth: '100%',
-          }}
-        >
-          {/* Authoring Tools: Bullets, Underline, Color, Tables, Columns, Page Break */}
-          {viewMode !== 'reading' && viewMode !== 'book' && (
-            <div
-              style={{
-                display: 'flex',
-                background: 'var(--bg-primary)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-sm)',
-                padding: 2,
-                gap: 2,
-                marginRight: 4,
-                position: 'relative',
-              }}
-            >
-              <button
-                className="icon-btn"
-                title="Bullet list (Ctrl+Shift+8)"
-                onClick={() => editorHandleRef.current?.toggleBulletList()}
-              >
-                <List size={14} />
-              </button>
-              <button
-                className="icon-btn"
-                title="Numbered list (Ctrl+Shift+7). Tab nests an item, Shift+Tab moves it back"
-                onClick={() => editorHandleRef.current?.toggleNumberedList()}
-              >
-                <ListOrdered size={14} />
-              </button>
-              <button
-                className="icon-btn"
-                title="Checklist (Ctrl+Shift+9). Or type [] and a space; Ctrl+Enter checks an item"
-                onClick={() => editorHandleRef.current?.toggleTaskList()}
-              >
-                <CheckSquare size={14} />
-              </button>
-              <button
-                className="icon-btn"
-                title="Underline Selection"
-                onClick={() => editorHandleRef.current?.toggleUnderline()}
-              >
-                <Underline size={14} />
-              </button>
-
-              {/* Text Color Picker Popover */}
-              <div style={{ position: 'relative' }}>
-                <button
-                  className={`icon-btn ${showColorMenu ? 'active' : ''}`}
-                  title="Colored Text"
-                  onClick={() => {
-                    setShowColorMenu((v) => !v);
-                    setShowTableMenu(false);
-                  }}
-                >
-                  <Palette size={14} />
-                </button>
-                {showColorMenu && (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      top: 'calc(100% + 6px)',
-                      left: 0,
-                      zIndex: 1100,
-                      background: 'var(--bg-elevated)',
-                      border: '1px solid var(--border-strong)',
-                      borderRadius: 'var(--radius-md)',
-                      padding: 8,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      boxShadow: '0 10px 28px rgba(10, 12, 16, 0.5)',
-                    }}
-                  >
-                    {GRAPH_MUTED_SWATCHES.map((hex) => (
-                      <button
-                        key={hex}
-                        onClick={() => {
-                          editorHandleRef.current?.applyTextColor(hex);
-                          setShowColorMenu(false);
-                        }}
-                        style={{
-                          width: 18,
-                          height: 18,
-                          borderRadius: '50%',
-                          background: hex,
-                          border: '1px solid rgba(0,0,0,0.3)',
-                        }}
-                      />
-                    ))}
-                    <input
-                      type="color"
-                      title="Custom color"
-                      onChange={(e) => {
-                        editorHandleRef.current?.applyTextColor(e.target.value);
-                        setShowColorMenu(false);
-                      }}
-                      style={{
-                        width: 22,
-                        height: 22,
-                        padding: 0,
-                        border: 'none',
-                        background: 'transparent',
-                        cursor: 'pointer',
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Insert Table Picker Popover */}
-              <div style={{ position: 'relative' }}>
-                <button
-                  className={`icon-btn ${showTableMenu ? 'active' : ''}`}
-                  title="Insert Draggable Table"
-                  onClick={() => {
-                    setShowTableMenu((v) => !v);
-                    setShowColorMenu(false);
-                  }}
-                >
-                  <Table size={14} />
-                </button>
-                {showTableMenu && (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      top: 'calc(100% + 6px)',
-                      right: 0,
-                      zIndex: 1100,
-                      background: 'var(--bg-elevated)',
-                      border: '1px solid var(--border-strong)',
-                      borderRadius: 'var(--radius-md)',
-                      padding: 8,
-                      width: 170,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 4,
-                      boxShadow: '0 10px 28px rgba(10, 12, 16, 0.5)',
-                    }}
-                  >
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', padding: '0 4px' }}>
-                      Insert Table
-                    </div>
-                    {[
-                      [2, 2],
-                      [3, 3],
-                      [4, 3],
-                      [4, 4],
-                    ].map(([r, c]) => (
-                      <button
-                        key={`${r}x${c}`}
-                        className="context-menu-item"
-                        onClick={() => {
-                          editorHandleRef.current?.insertTable(r, c);
-                          setShowTableMenu(false);
-                        }}
-                      >
-                        {r} Rows × {c} Columns
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <button
-                className="icon-btn"
-                title="Insert 2 Vertical Columns"
-                onClick={() => editorHandleRef.current?.insertColumns(2)}
-              >
-                <Columns2 size={14} />
-              </button>
-              <button
-                className="icon-btn"
-                title="Insert 3 Vertical Columns"
-                onClick={() => editorHandleRef.current?.insertColumns(3)}
-              >
-                <Columns3 size={14} />
-              </button>
-              <button
-                className="icon-btn"
-                title="Insert Page Break (---pagebreak---)"
-                onClick={() => editorHandleRef.current?.insertPageBreak()}
-              >
-                <SeparatorHorizontal size={14} />
-              </button>
-            </div>
-          )}
-
-          {/* Insert image(s) from a file picker */}
-          {onAddImages && viewMode !== 'reading' && viewMode !== 'book' && (
-            <>
-              <button
-                className="low-btn"
-                style={{ padding: '4px 8px', fontSize: 12 }}
-                title="Insert image (or paste / drop one into the note). Right-click an image for layout and size."
-                onClick={() => imageInputRef.current?.click()}
-              >
-                <ImagePlus size={13} color="var(--accent-sage)" />
-                <span>Image</span>
-              </button>
-              <input
-                ref={imageInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                hidden
-                onChange={(e) => {
-                  const files = Array.from(e.target.files ?? []);
-                  e.target.value = '';
-                  if (files.length) editorHandleRef.current?.addImages(files);
-                }}
-              />
-            </>
-          )}
-
-          {/* Milestones (0.12) */}
-          {chronologyIndex && viewMode !== 'reading' && viewMode !== 'book' && (
-            <>
-              <button
-                className="low-btn"
-                style={{ padding: '4px 8px', fontSize: 12 }}
-                title="Add a dated milestone (or type @@ at the start of a line)"
-                disabled={readOnly}
-                onClick={() => setMilestoneRequest({})}
-              >
-                <Flag size={13} color="var(--accent-teal)" />
-                <span>Milestone</span>
-              </button>
-              {content.includes('@@') && (
-                <span className="as-of-control" title="Fold milestones after a year, to read the note as it stood then">
-                  <button
-                    className={`icon-btn ${asOfYear !== '' ? 'active' : ''}`}
-                    aria-label="As of a year"
-                    aria-pressed={asOfYear !== ''}
-                    title="As of: fold milestones after a year, to read the note as it stood then"
-                    onClick={() => setAsOfYear((v) => (v === '' ? String(lastMilestoneYear ?? 0) : ''))}
-                  >
-                    <CalendarClock size={14} />
-                  </button>
-                  {asOfYear !== '' && (
-                    <input
-                      className="low-input"
-                      aria-label="As of year"
-                      inputMode="numeric"
-                      style={{ width: 70, fontSize: 12, padding: '2px 6px' }}
-                      value={asOfYear}
-                      onChange={(e) => setAsOfYear(e.target.value.replace(/[^0-9]/g, ''))}
-                    />
-                  )}
-                </span>
-              )}
-            </>
-          )}
-
-          {/* Voice Dictation Toggle */}
-          <button
-            className={`low-btn ${dictating ? 'danger' : ''}`}
-            style={{ padding: '4px 8px', fontSize: 12 }}
-            title={dictating ? 'Stop dictation (Ctrl+Shift+D)' : 'Start dictation (Ctrl+Shift+D)'}
-            onClick={toggleDictation}
-          >
-            {dictating ? <MicOff size={13} /> : <Mic size={13} color="var(--accent-teal)" />}
-            <span>{dictating ? 'Stop' : 'Dictate'}</span>
-          </button>
-
-          {viewMode !== 'reading' && viewMode !== 'book' && !readOnly && (
-            <StyleMenu onPick={(level) => editorHandleRef.current?.setHeading(level)} onEditStyles={onOpenNoteSettings} />
-          )}
-
-          {/* Per-note font */}
-          <FontPicker
-            compact
-            value={noteFont}
-            defaultLabel={`Default (${defaultFont?.family ?? 'Inter'})`}
-            title="Font for this note (saved in its properties)"
-            onChange={changeNoteFont}
-          />
-
-          {/* Editor Zoom Controls */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              background: 'var(--bg-primary)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-sm)',
-              padding: 2,
-              gap: 2,
-              marginRight: 4,
-            }}
-          >
-            <button
-              className="icon-btn"
-              title="Smaller note text (Ctrl+Alt+-, or Ctrl + wheel over the note)"
-              onClick={() => adjustZoom(-0.1)}
-            >
-              <ZoomOut size={13} />
-            </button>
-            <button
-              onClick={() => onZoomChange(1)}
-              title="Reset note text size"
-              style={{
-                fontSize: 11,
-                color: 'var(--text-secondary)',
-                padding: '0 5px',
-                minWidth: 40,
-              }}
-            >
-              {Math.round(editorZoom * 100)}%
-            </button>
-            <button
-              className="icon-btn"
-              title="Bigger note text (Ctrl+Alt+=, or Ctrl + wheel over the note)"
-              onClick={() => adjustZoom(0.1)}
-            >
-              <ZoomIn size={13} />
-            </button>
-          </div>
-
-          <button
-            className="icon-btn"
-            title={isStarred ? 'Remove Star' : 'Star Note'}
-            onClick={() => onToggleStar(notePath)}
-          >
-            <Star
-              size={15}
-              color={isStarred ? 'var(--accent-amber)' : 'var(--text-secondary)'}
-              fill={isStarred ? 'var(--accent-amber)' : 'none'}
-            />
-          </button>
-
-          <button
-            className="icon-btn"
-            title="Edit / Version History"
-            onClick={() => onOpenHistory?.(notePath)}
-          >
-            <History size={15} />
-          </button>
-
-          <button
-            className="icon-btn"
-            title="Open Local Graph"
-            onClick={() => onOpenLocalGraph(notePath)}
-          >
-            <GitFork size={15} />
-          </button>
-
-          <div
-            style={{
-              display: 'flex',
-              background: 'var(--bg-primary)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-sm)',
-              padding: 2,
-              gap: 2,
-            }}
-          >
-            <button
-              className={`icon-btn ${viewMode === 'live' ? 'active' : ''}`}
-              title="Live Preview"
-              onClick={() => onViewModeChange('live')}
-            >
-              <Eye size={14} />
-            </button>
-            <button
-              className={`icon-btn ${viewMode === 'source' ? 'active' : ''}`}
-              title="Source Mode"
-              onClick={() => onViewModeChange('source')}
-            >
-              <Code2 size={14} />
-            </button>
-            <button
-              className={`icon-btn ${viewMode === 'reading' ? 'active' : ''}`}
-              title="Reading View"
-              onClick={() => onViewModeChange('reading')}
-            >
-              <BookOpen size={14} />
-            </button>
-            <button
-              className={`icon-btn ${viewMode === 'book' ? 'active' : ''}`}
-              title="Dual Page Book Reading Mode"
-              onClick={() => onViewModeChange('book')}
-            >
-              <BookOpenCheck size={14} />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {(recorderOpen || dictation.state !== 'idle') && !readOnly && (
-        <DictationBar
-          state={dictation.state}
-          error={dictation.error}
-          level={dictation.level}
-          seconds={dictation.seconds}
-          modelName={findSpeechModel(speechModel).name}
-          onStart={startDictation}
-          onStop={() => void dictation.stop()}
-          onClose={() => {
-            dictation.clearError();
-            setRecorderOpen(false);
-          }}
-          onOpenSettings={onOpenNoteSettings}
-        />
-      )}
+            : null
+        }
+        zoom={editorZoom}
+        onZoom={adjustZoom}
+        onResetZoom={() => onZoomChange(1)}
+        isStarred={isStarred}
+        onToggleStar={() => onToggleStar(notePath)}
+        onOpenHistory={() => onOpenHistory?.(notePath)}
+        onOpenLocalGraph={() => onOpenLocalGraph(notePath)}
+      />
 
       {/* YAML Error Banner if malformed */}
       {parsedNote?.frontmatterError && (
@@ -752,6 +294,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
       )}
 
       {/* Main Editor, Reading View, or Dual Page Book Mode */}
+      <div className="note-body">
       {viewMode === 'book' ? (
         <BookReadingView
           notePath={notePath}
@@ -801,6 +344,23 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           onRequestMilestone={(lineFrom) => setMilestoneRequest({ replaceLineFrom: lineFrom })}
         />
       )}
+      {(recorderOpen || dictation.state !== 'idle') && !readOnly && (
+        <DictationBar
+          state={dictation.state}
+          error={dictation.error}
+          level={dictation.level}
+          seconds={dictation.seconds}
+          modelName={findSpeechModel(speechModel).name}
+          onStart={startDictation}
+          onStop={() => void dictation.stop()}
+          onClose={() => {
+            dictation.clearError();
+            setRecorderOpen(false);
+          }}
+          onOpenSettings={onOpenNoteSettings}
+        />
+      )}
+      </div>
       {milestoneRequest && chronologyIndex && (
         <MilestoneDialog
           index={chronologyIndex}
@@ -816,29 +376,29 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
         />
       )}
 
-      {/* Footer Status Bar */}
-      <div
-        style={{
-          height: 24,
-          minHeight: 24,
-          padding: '0 14px',
-          borderTop: '1px solid var(--border-subtle)',
-          background: 'var(--bg-primary)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          fontSize: 11.5,
-          color: 'var(--text-muted)',
-          gap: 14,
-          whiteSpace: 'nowrap',
-          overflow: 'hidden',
-        }}
-      >
-        <span>
-          {parsedNote?.wordCount ?? 0} words · {parsedNote?.charCount ?? content.length} chars
-        </span>
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          Right-click selected text for Fix Grammar / Summarize · Text: {Math.round(editorZoom * 100)}%
+      <div className="note-foot">
+        {folder && <span>{folder.split('/').join(' / ')} /</span>}
+        <input
+          className="note-name"
+          aria-label="Note name"
+          title="Rename this note"
+          size={Math.max(4, titleDraft.length)}
+          readOnly={readOnly}
+          value={titleDraft}
+          onChange={(e) => setTitleDraft(e.target.value)}
+          onBlur={commitTitle}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur();
+            else if (e.key === 'Escape') {
+              setTitleDraft(titleFromPath);
+              const input = e.currentTarget;
+              requestAnimationFrame(() => input.blur());
+            }
+          }}
+        />
+        <span className="count">
+          {(parsedNote?.wordCount ?? 0).toLocaleString()} words
+          {editorZoom !== 1 && `, text at ${Math.round(editorZoom * 100)}%`}
         </span>
       </div>
     </div>

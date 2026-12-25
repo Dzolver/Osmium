@@ -104,7 +104,7 @@ export const TOUR_STEPS: TourStep[] = [
     title: 'Add milestones with @@',
     body: [
       'A line that starts with `@@` is a milestone: `@@ 1350-03-12 | The harbor burns`. The text under it belongs to it.',
-      'Type `@@` (or use the Milestone button) to pick the date. Milestones show as cards; drag them to reorder.',
+      'Type `@@` (or use the flag button) to pick the date. Milestones show as cards; drag them to reorder.',
     ],
     shot: shot('milestones'),
   },
@@ -141,7 +141,7 @@ export const TOUR_STEPS: TourStep[] = [
     id: 'sss',
     title: 'Write together, live',
     body: [
-      'Press SSS in the left ribbon to start a live session and send the invite link. You approve who joins and choose who can edit.',
+      'Press Share live at the top right to start a live session and send the invite link. You approve who joins and choose who can edit.',
       'Edits to notes are live; new files, renames and deletions wait for your approval.',
     ],
     shot: shot('sss'),

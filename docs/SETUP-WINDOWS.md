@@ -12,11 +12,11 @@ Recommended for daily use because it registers the `osmium://` deep-link handler
 1. Download or extract `Osmium-0.2.1-Setup.zip`.
 2. Run **`Osmium Setup 0.2.1.exe`**.
 3. If Windows Defender Firewall prompts when starting **SSS (Start Sync Session)** for the first time, allow **Private networks** (or **Public networks** if sharing on VPN/tunnel) so collaborators can connect to your local sync port.
-4. Set up your **Collaborator Profile** (bottom-left profile icon in the ribbon) before hosting or joining a Sync Session.
+4. Set up your **Collaborator Profile** (the profile icon at the bottom left) before hosting or joining a Sync Session.
 
 ### Option B: Portable Executable (`Osmium 0.2.1.exe`)
 Run **`Osmium 0.2.1.exe`** directly without installing.  
-*Note:* Because portable builds do not write Windows Registry protocol keys unless launched once cleanly, use the in-app **Join Shared Vault via Invite Link** button (left ribbon link icon or Vault Picker) and paste `osmium://sync?...` directly.
+*Note:* Because portable builds do not write Windows Registry protocol keys unless launched once cleanly, use **Join a live session** in the command palette (Ctrl+P) or the vault picker and paste `osmium://sync?...` directly.
 
 ### Option C: Zero-Reinstall Live Updates (`live-patch-0.2.1.zip`)
 Existing `0.1.4+` / `0.2.0` installations update automatically without rerunning an `.exe` wizard:

@@ -179,7 +179,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
         style={{
           padding: '10px 16px',
           borderBottom: '1px solid var(--border-subtle)',
-          background: 'var(--bg-primary)',
+          background: 'var(--bg-editor)',
           display: 'flex',
           alignItems: 'center',
           gap: 12,
@@ -188,10 +188,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <KanbanSquare size={17} color="var(--accent-plum)" />
-          <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
+          <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>
             {boardTitle}
           </span>
-          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             {board.columns.length} cols · {totalActiveCards} active · {board.archived.length} archived
           </span>
         </div>
@@ -202,7 +202,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
             display: 'inline-flex',
             background: 'var(--bg-surface)',
             border: '1px solid var(--border-subtle)',
-            borderRadius: 6,
+            borderRadius: 'var(--radius-sm)',
             padding: 2,
           }}
         >
@@ -281,21 +281,21 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                 display: 'inline-flex',
                 background: 'var(--bg-surface)',
                 border: '1px solid var(--border-subtle)',
-                borderRadius: 6,
+                borderRadius: 'var(--radius-sm)',
                 padding: 2,
               }}
               title="Toggle card display density"
             >
               <button
                 className={`sidebar-tab ${board.displayMode === 'simple' ? 'active' : ''}`}
-                style={{ padding: '4px 8px', fontSize: 11.5 }}
+                style={{ padding: '4px 8px', fontSize: 12 }}
                 onClick={() => commit({ ...board, displayMode: 'simple' })}
               >
                 <LayoutList size={12} /> Simple
               </button>
               <button
                 className={`sidebar-tab ${board.displayMode === 'detailed' ? 'active' : ''}`}
-                style={{ padding: '4px 8px', fontSize: 11.5 }}
+                style={{ padding: '4px 8px', fontSize: 12 }}
                 onClick={() => commit({ ...board, displayMode: 'detailed' })}
               >
                 <LayoutGrid size={12} /> Detailed
@@ -364,7 +364,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                   maxHeight: '100%',
                   display: 'flex',
                   flexDirection: 'column',
-                  borderRadius: 10,
+                  borderRadius: 'var(--radius-lg)',
                   background: 'var(--bg-elevated)',
                   border: `1px solid ${palette.border}`,
                   borderTop: `3px solid ${palette.border}`,
@@ -521,6 +521,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                       title={`Column color: ${KANBAN_CARD_COLORS[ck].label}`}
                       onClick={() => commit(updateKanbanColumnColor(board, col.id, ck))}
                       style={{
+                        padding: 0,
                         width: 10,
                         height: 10,
                         borderRadius: '50%',
@@ -602,7 +603,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                           onClick={() => setSelectedCardId(card.id)}
                           style={{
                             padding: board.displayMode === 'simple' ? '8px 10px' : '10px 11px',
-                            borderRadius: 7,
+                            borderRadius: 'var(--radius-md)',
                             background: cp.bg,
                             border: `1px solid ${cp.border}`,
                             borderLeft:
@@ -678,11 +679,11 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                     alignItems: 'center',
                                     gap: 5,
                                     padding: '3px 6px',
-                                    borderRadius: 4,
+                                    borderRadius: 'var(--radius-sm)',
                                     background: 'rgba(0,0,0,0.2)',
                                     border: '1px solid var(--border-subtle)',
                                     color: 'var(--text-primary)',
-                                    fontSize: 11.5,
+                                    fontSize: 12,
                                     textAlign: 'left',
                                     cursor: 'pointer',
                                   }}
@@ -707,7 +708,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                 </button>
                               ))}
                               {card.linkedNotes.length > 4 && (
-                                <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                                   +{card.linkedNotes.length - 4} more linked items
                                 </span>
                               )}
@@ -817,7 +818,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                 onSubmit={handleAddColumnSubmit}
                 style={{
                   padding: 10,
-                  borderRadius: 10,
+                  borderRadius: 'var(--radius-lg)',
                   background: 'var(--bg-elevated)',
                   border: '1px solid var(--border-subtle)',
                   display: 'flex',
@@ -875,7 +876,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
             <div>
-              <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
+              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>
                 Archived Tasks ({board.archived.length})
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
@@ -900,7 +901,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                 padding: 28,
                 textAlign: 'center',
                 color: 'var(--text-muted)',
-                borderRadius: 8,
+                borderRadius: 'var(--radius-md)',
                 border: '1px dashed var(--border-subtle)',
                 fontSize: 13,
               }}
@@ -910,7 +911,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
           ) : (
             <div
               style={{
-                borderRadius: 8,
+                borderRadius: 'var(--radius-md)',
                 border: '1px solid var(--border-subtle)',
                 background: 'var(--bg-elevated)',
                 overflow: 'hidden',
@@ -926,17 +927,17 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     gap: 12,
                     padding: '9px 14px',
                     borderTop: i === 0 ? 'none' : '1px solid var(--border-subtle)',
-                    fontSize: 12.5,
+                    fontSize: 13,
                   }}
                 >
-                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)', fontFamily: 'monospace' }}>
                     {new Date(entry.archivedAt).toLocaleString()}
                   </span>
                   <span
                     style={{
-                      fontSize: 11.5,
+                      fontSize: 12,
                       padding: '2px 7px',
-                      borderRadius: 4,
+                      borderRadius: 'var(--radius-sm)',
                       background: 'var(--bg-surface)',
                       color: 'var(--text-secondary)',
                       overflow: 'hidden',
@@ -951,7 +952,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                       {entry.title}
                     </div>
                     {entry.basicDescription && (
-                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                      <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                         {entry.basicDescription}
                       </div>
                     )}
@@ -962,7 +963,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                             key={lp}
                             className="tag-pill"
                             onClick={() => onOpenFile(lp)}
-                            style={{ fontSize: 10.5 }}
+                            style={{ fontSize: 11 }}
                           >
                             {renderLinkChipIcon(lp)}{' '}
                             {lp.toLowerCase().endsWith('.md')
@@ -976,7 +977,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button
                       className="low-btn"
-                      style={{ padding: '4px 8px', fontSize: 11.5 }}
+                      style={{ padding: '4px 8px', fontSize: 12 }}
                       onClick={() => commit(restoreArchivedEntry(board, entry.id))}
                     >
                       <RotateCcw size={12} /> Restore
@@ -985,7 +986,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                       className="low-btn"
                       style={{
                         padding: '4px 8px',
-                        fontSize: 11.5,
+                        fontSize: 12,
                         color: 'var(--accent-rose)',
                       }}
                       onClick={() => commit(deleteArchivedEntry(board, entry.id))}

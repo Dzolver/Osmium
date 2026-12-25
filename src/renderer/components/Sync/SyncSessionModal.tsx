@@ -174,7 +174,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
           }}
         >
           <div>
-            <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>
+            <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)' }}>
               Sync securely.
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4, lineHeight: 1.5 }}>
@@ -189,10 +189,10 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
           >
             <Users size={16} color="var(--accent-plum)" style={{ marginTop: 2, flexShrink: 0 }} />
             <div style={{ textAlign: 'left' }}>
-              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
                 Collaboration
               </div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                 Shared Vaults, invite links, live cursors &amp; Master status.
               </div>
             </div>
@@ -205,10 +205,10 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
           >
             <Lock size={16} color="var(--accent-amber)" style={{ marginTop: 2, flexShrink: 0 }} />
             <div style={{ textAlign: 'left' }}>
-              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
                 Selection Locks ({allLocks.length})
               </div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                 Active session locks preventing edits by other users.
               </div>
             </div>
@@ -225,10 +225,10 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
               style={{ marginTop: 2, flexShrink: 0 }}
             />
             <div style={{ textAlign: 'left' }}>
-              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
                 Fine-grained control
               </div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                 Decide which files &amp; preferences sync in this session.
               </div>
             </div>
@@ -242,10 +242,10 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
             >
               <ClipboardCheck size={16} color="var(--accent-amber)" style={{ marginTop: 2, flexShrink: 0 }} />
               <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
                   Changes to review ({pendingChanges.length})
                 </div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                   New files, images, renames &amp; deletes wait for your approval.
                 </div>
               </div>
@@ -263,10 +263,10 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
               style={{ marginTop: 2, flexShrink: 0 }}
             />
             <div style={{ textAlign: 'left' }}>
-              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
                 Session Audit Log
               </div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                 Inspect &amp; copy every edit, connect, and sync event.
               </div>
             </div>
@@ -311,7 +311,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                   {userProfile.initials}
                 </span>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-primary)' }}>
+                  <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)' }}>
                     {userProfile.displayName}
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{userProfile.handle}</div>
@@ -345,7 +345,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
               <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)' }}>
                 Shared vaults — {syncState.vaultName || 'No Vault'}
               </div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                 Minimum compatible Osmium version: v{syncState.minAppVersion} • E2EE AES-256-GCM
               </div>
             </div>
@@ -361,7 +361,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                 <div
                   style={{
                     padding: 12,
-                    borderRadius: 8,
+                    borderRadius: 'var(--radius-md)',
                     background: 'color-mix(in srgb, var(--accent-amber) 12%, var(--bg-primary))',
                     border: '1px solid color-mix(in srgb, var(--accent-amber) 38%, transparent)',
                     display: 'flex',
@@ -369,7 +369,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                     gap: 8,
                   }}
                 >
-                  <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
                     <Crown size={14} color="var(--accent-amber)" /> Unclaimed Legacy Vault
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
@@ -398,7 +398,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                 <div
                   style={{
                     padding: 12,
-                    borderRadius: 8,
+                    borderRadius: 'var(--radius-md)',
                     background: 'var(--bg-primary)',
                     border: '1px solid var(--border-subtle)',
                     display: 'flex',
@@ -406,7 +406,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                     gap: 8,
                   }}
                 >
-                  <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
                     <Shield size={14} color="var(--accent-blue)" /> Synced Collaborator Copy
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
@@ -428,7 +428,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                 <div
                   style={{
                     padding: 14,
-                    borderRadius: 8,
+                    borderRadius: 'var(--radius-md)',
                     background: 'var(--bg-primary)',
                     border: '1px solid var(--border-subtle)',
                     display: 'flex',
@@ -442,7 +442,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                         <Radio size={14} color={isHosting ? 'var(--accent-sage)' : 'var(--text-muted)'} />
                         {isHosting ? 'Sync Session Live (Hosting)' : 'Master Host Ready (Zero Local Latency)'}
                       </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                         {isHosting
                           ? `Listening locally on port ${syncState.port}. Your edits save with 0 ms delay and broadcast live.`
                           : 'Click Start Sync Session (SSS) to open your vault to collaborators via shareable link.'}
@@ -488,7 +488,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                           className="sync-join-request"
                           style={{
                             padding: 10,
-                            borderRadius: 8,
+                            borderRadius: 'var(--radius-md)',
                             border: '1px solid color-mix(in srgb, var(--accent-amber) 45%, transparent)',
                             background: 'color-mix(in srgb, var(--accent-amber) 10%, var(--bg-surface))',
                             display: 'flex',
@@ -496,7 +496,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                             gap: 8,
                           }}
                         >
-                          <div style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>
+                          <div style={{ fontSize: 13, color: 'var(--text-primary)' }}>
                             <strong>{req.profile.displayName}</strong>
                             {req.profile.handle ? ` (${req.profile.handle})` : ''} wants to join.
                           </div>
@@ -518,7 +518,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                       ))}
 
                       {/* Who may join, and for how long the link works (0.12) */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12, color: 'var(--text-secondary)' }}>
                         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
                           <input
                             type="checkbox"
@@ -531,7 +531,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                           Link works
                           <select
                             className="low-input"
-                            style={{ fontSize: 11.5, padding: '2px 6px' }}
+                            style={{ fontSize: 12, padding: '2px 6px' }}
                             value={inviteChoice}
                             onChange={(e) => {
                               const minutes = Number(e.target.value);
@@ -564,7 +564,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                       {/* LAN Invite Link */}
                       {syncState.lanShareUrl && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                          <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5 }}>
                             <Wifi size={12} color="var(--accent-teal)" /> Local Network / VPN Invite Link (LAN / Tailscale)
                           </div>
                           <div style={{ display: 'flex', gap: 6 }}>
@@ -589,7 +589,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                       {/* Internet Cloudflare Quick Tunnel */}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                          <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5 }}>
                             <Globe size={12} color="var(--accent-plum)" /> Internet Quick Tunnel (Cloudflare)
                           </div>
                           {syncState.tunnelStatus === 'active' ? (
@@ -613,7 +613,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                         </div>
 
                         {syncState.tunnelError && (
-                          <div style={{ fontSize: 11.5, color: 'var(--accent-rose)' }}>
+                          <div style={{ fontSize: 12, color: 'var(--accent-rose)' }}>
                             {syncState.tunnelError}
                           </div>
                         )}
@@ -647,7 +647,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                 <div
                   style={{
                     padding: 12,
-                    borderRadius: 8,
+                    borderRadius: 'var(--radius-md)',
                     background: 'color-mix(in srgb, var(--accent-teal) 12%, var(--bg-primary))',
                     border: '1px solid color-mix(in srgb, var(--accent-teal) 38%, transparent)',
                     display: 'flex',
@@ -659,7 +659,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                     <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
                       Connected to {syncState.vaultOwnerName}&rsquo;s Sync Session
                     </div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                       {syncState.myAccess === 'view'
                         ? 'View only: you can read and follow along, but not edit.'
                         : 'Live CRDT collaboration active. Changes sync automatically with Master.'}
@@ -677,7 +677,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
               {/* Collaborator Roster Card (inspired by screenshot Shared Vaults list) */}
               <div
                 style={{
-                  borderRadius: 10,
+                  borderRadius: 'var(--radius-lg)',
                   border: '1px solid var(--border-subtle)',
                   background: 'var(--bg-surface)',
                   padding: 14,
@@ -686,7 +686,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                   gap: 10,
                 }}
               >
-                <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
                   Active Session Members ({syncState.peers.length || (userProfile ? 1 : 0)})
                 </div>
 
@@ -738,7 +738,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                             <select
                               className="low-input"
-                              style={{ fontSize: 11.5, padding: '2px 6px' }}
+                              style={{ fontSize: 12, padding: '2px 6px' }}
                               value={peer.role === 'viewer' ? 'view' : 'edit'}
                               title={peer.fingerprint ? `Key ${peer.fingerprint}` : undefined}
                               onChange={(e) =>
@@ -780,11 +780,11 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
 
           {activeTab === 'locks' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                 Select text in any note and right-click → <strong>Lock Selection</strong> to prevent other users from editing those words during this session. Session Master can force-unlock any selection.
               </div>
               {allLocks.length === 0 ? (
-                <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12.5 }}>
+                <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
                   No active selection locks in this session.
                 </div>
               ) : (
@@ -796,7 +796,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                       key={lock.lockId}
                       style={{
                         padding: 10,
-                        borderRadius: 8,
+                        borderRadius: 'var(--radius-md)',
                         background: 'var(--bg-primary)',
                         border: '1px solid var(--border-subtle)',
                         display: 'flex',
@@ -809,7 +809,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                         <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)' }}>
                           {lock.notePath}
                         </div>
-                        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
                           &ldquo;{lock.snippetPreview}&rdquo;
                         </div>
                         <div style={{ fontSize: 11, color: lock.ownerColor, marginTop: 2 }}>
@@ -833,11 +833,11 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
 
           {activeTab === 'controls' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                 Configure which files, attachments, and vault settings synchronize across collaborators.
               </div>
 
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={syncAttachments}
@@ -847,7 +847,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                 <span>Sync media attachments (images, audio, PDFs)</span>
               </label>
 
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={syncPreferences}
@@ -893,7 +893,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                   </button>
                 </div>
               ) : (
-                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                   Only the Vault Master can modify shared sync controls.
                 </div>
               )}
@@ -911,12 +911,12 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                   File: <code style={{ fontSize: 11 }}>{logSnapshot?.logPath || '.osmium/sync-logs/last-session.log'}</code>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                  <button className="low-btn" style={{ padding: '4px 8px', fontSize: 11.5 }} onClick={loadAuditLog}>
+                  <button className="low-btn" style={{ padding: '4px 8px', fontSize: 12 }} onClick={loadAuditLog}>
                     <RefreshCw size={12} /> Refresh
                   </button>
                   <button
                     className="low-btn primary"
-                    style={{ padding: '4px 8px', fontSize: 11.5 }}
+                    style={{ padding: '4px 8px', fontSize: 12 }}
                     onClick={async () => {
                       const text = logSnapshot?.text || '';
                       await navigator.clipboard.writeText(text);
@@ -929,7 +929,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                   </button>
                   <button
                     className="low-btn"
-                    style={{ padding: '4px 8px', fontSize: 11.5 }}
+                    style={{ padding: '4px 8px', fontSize: 12 }}
                     onClick={() => void window.osmium.openSyncLogsFolder()}
                   >
                     <FolderOpen size={12} /> Open Folder
@@ -945,11 +945,11 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                   overflow: 'auto',
                   margin: 0,
                   padding: 10,
-                  borderRadius: 6,
+                  borderRadius: 'var(--radius-sm)',
                   background: 'var(--bg-primary)',
                   border: '1px solid var(--border-subtle)',
                   fontFamily: 'Consolas, monospace',
-                  fontSize: 11.5,
+                  fontSize: 12,
                   lineHeight: 1.5,
                   color: 'var(--text-primary)',
                   whiteSpace: 'pre-wrap',

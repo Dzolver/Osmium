@@ -63,7 +63,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ release, onClose }
               <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent-teal)' }}>
                 {item.category}
               </div>
-              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4 }}>
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
                 {item.description}
               </div>
             </div>

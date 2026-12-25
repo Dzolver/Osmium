@@ -104,6 +104,7 @@ export interface McpVaultReader {
       glassBlur?: number;
       glassOpacity?: number;
       glassAnimate?: boolean;
+      motion?: boolean;
       einkBrightness?: number;
       editorFont?: string;
     }) => Promise<{ style: string; editorFont: string }>;
@@ -1337,6 +1338,7 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
         glassBlur: z.number().min(0).max(60).optional(),
         glassOpacity: z.number().min(0.2).max(0.95).optional(),
         glassAnimate: z.boolean().optional(),
+        motion: z.boolean().optional().describe('Hover effects, transitions and moving point clouds across the app'),
         einkBrightness: z.number().min(0.45).max(1).optional(),
         editorFont: z.string().max(60).optional().describe('A bundled font id (e.g. "literata", "cinzel") or an installed font name.'),
         listFonts: z.boolean().optional(),

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Heading } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { TEXT_STYLES } from '../../../shared/textStyles';
 
 /** Paragraph styles for the lines of the selection, like in a word processor (0.15). */
@@ -28,7 +28,7 @@ export const StyleMenu: React.FC<{ onPick: (level: number) => void; onEditStyles
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => setOpen((v) => !v)}
       >
-        <Heading size={13} /> Style <ChevronDown size={12} />
+        Style <ChevronDown size={12} />
       </button>
       {open && (
         <div className="font-picker-menu style-menu" role="menu">

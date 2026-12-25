@@ -84,8 +84,6 @@ export const VaultPickerModal: React.FC<VaultPickerModalProps> = ({
             <div
               style={{
                 fontSize: 11,
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
                 color: 'var(--text-muted)',
                 marginBottom: 8,
               }}
@@ -103,7 +101,7 @@ export const VaultPickerModal: React.FC<VaultPickerModalProps> = ({
                   <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{rv.name}</span>
                   <span
                     style={{
-                      fontSize: 11.5,
+                      fontSize: 12,
                       color: 'var(--text-muted)',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',

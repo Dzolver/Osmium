@@ -156,7 +156,7 @@ await win.click('button[aria-label="Strata controls"]');
 await win.waitForSelector('.strata-controls');
 await shot('strata-controls');
 
-const sss = await win.$('button.sss-ribbon-btn');
+const sss = await win.$('button.share-btn');
 if (sss) {
   await sss.click();
   await win.waitForTimeout(800);
