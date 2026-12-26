@@ -2,9 +2,9 @@ import { isMilestoneLine, MILESTONE_RE } from '../../../shared/chronology/chrono
 import DOMPurify from 'dompurify';
 import { imagePresentation, parseImageOptions } from '../../../shared/imageLayout';
 import { resolveFont } from '../../../shared/fonts';
-import { marked } from 'marked';
+import { Marked } from 'marked';
 import { classifyAttachment, getPosixBasename, stripMdExtension } from '../../../shared/constants';
-import { extractFrontmatter, inlineTagRegex, isTagLikeColor, parseWikiLinkContent } from '../../../shared/parser/markdownParser';
+import { extractFrontmatter, inlineTagRegex, isTagLikeColor, maskCodeRegions, parseWikiLinkContent } from '../../../shared/parser/markdownParser';
 import { lifespanTagTitle } from '../../tags/tagEvents';
 import { sheetLines } from '../../../shared/sheet/links';
 import { isSheetPath } from '../../../shared/sheet/model';
@@ -31,7 +31,7 @@ export function sanitizeRenderedHtml(html: string): string {
   return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true },
     ALLOWED_URI_REGEXP: SAFE_URI,
-    ADD_ATTR: ['data-target', 'data-heading', 'data-osmium-col-placeholder', 'data-osmium-tag', 'data-sheet-path', 'data-sheet-target'],
+    ADD_ATTR: ['data-target', 'data-heading', 'data-osmium-col-placeholder', 'data-osmium-tag', 'data-sheet-path', 'data-sheet-target', 'data-code-info'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'base', 'meta', 'link'],
     FORBID_ATTR: ['srcset', 'formaction', 'action', 'ping'],
   });
@@ -64,6 +64,29 @@ export function createTargetResolver(entries: VaultEntry[]) {
   };
 }
 
+/** Like String.replace, but [[nodiscard]], #include and the like stay as they are in code. */
+function replaceOutsideCode(text: string, re: RegExp, by: string | ((...groups: string[]) => string)): string {
+  if (!/[`~]{3}|`/.test(text)) return typeof by === 'string' ? text.replace(re, by) : text.replace(re, (...m) => by(...(m as string[])));
+  const masked = maskCodeRegions(text);
+  return text.replace(re, (...m) => {
+    const full = m[0] as string;
+    const at = m.findIndex((x) => typeof x === 'number');
+    const from = m[at] as number;
+    const first = from + full.search(/\S/);
+    if (masked[first] !== text[first]) return full;
+    return typeof by === 'string' ? by : by(...(m.slice(0, at) as string[]));
+  });
+}
+
+const noteMarkdown = new Marked({
+  renderer: {
+    // Colors and line numbers are added in the page (code/mountCode.ts).
+    code({ text, lang, escaped }) {
+      return `<pre data-code-info="${escapeHtml(lang ?? '')}"><code>${escaped ? text : escapeHtml(text)}</code></pre>\n`;
+    },
+  },
+});
+
 /** A sheet link alone on its line: a place for the sheet (see mountSheetPanels), with the plain link inside. */
 function placeSheets(body: string, resolveEntry: (target: string) => VaultEntry | null): string {
   let out = '';
@@ -83,7 +106,7 @@ function renderInlineMarkdownFragment(
   resolveEntry: (target: string) => VaultEntry | null,
   notes: Record<string, ParsedNote>
 ): string {
-  let processed = placeSheets(body, resolveEntry).replace(/!\[\[([^\[\]\r\n]+?)\]\]/g, (_m, inner: string) => {
+  let processed = replaceOutsideCode(placeSheets(body, resolveEntry), /!\[\[([^\[\]\r\n]+?)\]\]/g, (_m, inner: string) => {
     const parsed = parseWikiLinkContent(inner);
     const resolved = resolveEntry(parsed.target);
 
@@ -112,7 +135,7 @@ function renderInlineMarkdownFragment(
     )}">${escapeHtml(note ? note.title : parsed.target)}</a></div><div style="color:var(--text-secondary);font-size:13px;">${snippet}</div></div>`;
   });
 
-  processed = processed.replace(/\[\[([^\[\]\r\n]+?)\]\]/g, (_m, inner: string) => {
+  processed = replaceOutsideCode(processed, /\[\[([^\[\]\r\n]+?)\]\]/g, (_m, inner: string) => {
     const parsed = parseWikiLinkContent(inner);
     const resolved = resolveEntry(parsed.target);
     const display =
@@ -123,7 +146,7 @@ function renderInlineMarkdownFragment(
     )}" data-heading="${escapeHtml(parsed.heading ?? '')}">${escapeHtml(display)}</a>`;
   });
 
-  processed = processed.replace(inlineTagRegex(), (full, prefix: string, rawTag: string) => {
+  processed = replaceOutsideCode(processed, inlineTagRegex(), (full, prefix: string, rawTag: string) => {
     const tag = rawTag.replace(/\/+$/, '');
     if (isTagLikeColor(tag)) return full;
     const life = lifespanTagTitle(tag);
@@ -132,7 +155,7 @@ function renderInlineMarkdownFragment(
     )}">#${escapeHtml(tag)}</span>${rawTag.slice(tag.length)}`;
   });
 
-  return marked.parse(processed, { gfm: true, breaks: true }) as string;
+  return noteMarkdown.parse(processed, { gfm: true, breaks: true }) as string;
 }
 
 export function renderColumnsHtml(
@@ -179,7 +202,8 @@ export function renderMarkdownToHtml(
 
   // Replace page breaks with visual page-break dividers
   const pageBreakToken = '<div class="osmium-pagebreak-divider"><span>Page Break</span></div>';
-  body = body.replace(
+  body = replaceOutsideCode(
+    body,
     /^[ \t]*(?:---pagebreak---|<!--\s*pagebreak\s*-->|\\pagebreak)[ \t]*$/gim,
     `\n\n${pageBreakToken}\n\n`
   );
@@ -189,7 +213,8 @@ export function renderMarkdownToHtml(
 
   // Split out :::columns [2|3] ... ::: blocks safely before marked runs
   const columnPlaceholders: string[] = [];
-  const withPlaceholders = body.replace(
+  const withPlaceholders = replaceOutsideCode(
+    body,
     /^:::columns(?:\s+(\d+))?[ \t]*\r?\n([\s\S]*?)^:::[ \t]*$/gm,
     (_full, countStr: string | undefined, inner: string) => {
       const count = countStr ? Number(countStr) : 2;

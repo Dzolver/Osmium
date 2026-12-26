@@ -1,6 +1,7 @@
 import { handleTagChipClick } from '../../tags/tagEvents';
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import type { ParsedNote, VaultEntry } from '../../../shared/types';
+import { mountCode } from '../../code/mountCode';
 import { mountSheetPanels } from '../../sheet/mountPanels';
 import { renderMarkdownToHtml } from './markdownRender';
 
@@ -30,6 +31,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
   const body = useRef<HTMLDivElement>(null);
   const navigate = useRef(onNavigateLink);
   navigate.current = onNavigateLink;
+  useLayoutEffect(() => mountCode(body.current!), [renderedHtml]);
   useLayoutEffect(() => mountSheetPanels(body.current!, notePath, (p) => navigate.current(p)), [renderedHtml, notePath]);
 
   return (

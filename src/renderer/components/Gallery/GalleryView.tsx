@@ -28,6 +28,7 @@ import {
 } from '../../../shared/galleryGrid';
 import type { CityTower } from '../../../shared/vaultCity';
 import { VaultCloud } from '../../start/VaultCloud';
+import { mountCode } from '../../code/mountCode';
 import { renderMarkdownToHtml } from '../Editor/markdownRender';
 
 
@@ -521,6 +522,11 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
     [note, entries, notes]
   );
 
+  const preview = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (preview.current) mountCode(preview.current);
+  });
+
   // Wheel zoom around the cursor.
   const onWheel = (e: React.WheelEvent) => {
     const stage = stageRef.current;
@@ -690,7 +696,7 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
                 ))}
               </div>
             )}
-            <div className="lb-side-preview markdown-reading" dangerouslySetInnerHTML={{ __html: previewHtml }} />
+            <div ref={preview} className="lb-side-preview markdown-reading" dangerouslySetInnerHTML={{ __html: previewHtml }} />
                         <div className="lb-side-graph">{renderLocalGraph(notePath)}</div>
           </>
         ) : (

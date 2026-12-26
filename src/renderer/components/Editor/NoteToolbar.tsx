@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  BookOpen, BookOpenCheck, CalendarClock, CheckSquare, Code2, Columns2, Columns3, Ellipsis, Flag, GitFork, History, ImagePlus, Link2,
+  BookOpen, BookOpenCheck, Braces, CalendarClock, CheckSquare, Code2, Columns2, Columns3, Ellipsis, Flag, GitFork, History, ImagePlus, Link2,
   List, ListOrdered, Mic, MicOff, PenLine, SeparatorHorizontal, Star, Table, Underline, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import type { EditorViewMode } from '../../../shared/types';
@@ -74,6 +74,7 @@ export const NoteToolbar: React.FC<Props> = (p) => {
   ];
   const insertTools = [
     { icon: <Link2 size={16} />, name: 'Link to a note', run: () => ed()?.insertLink() },
+    { icon: <Braces size={16} />, name: 'Code block', run: () => ed()?.insertCode() },
     ...(p.canAddImages ? [{ icon: <ImagePlus size={16} />, name: 'Image', run: () => files.current?.click() }] : []),
     ...(p.onAddMilestone ? [{ icon: <Flag size={16} />, name: 'Milestone', run: p.onAddMilestone }] : []),
   ];

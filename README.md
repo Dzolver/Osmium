@@ -40,6 +40,12 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.21.0
+
+- **Code blocks like in a code editor:** colors and line numbers for C++, Unreal C++, C#, Python, HLSL and more than 100 other languages, in the editor, reading view and book view.
+- **Made for Unreal:** `UCLASS`, `UPROPERTY`, their settings and engine types have their own colors, also in single functions. `BUG:` and `TODO:` stand out.
+- **Language menu, copy button** and automatic indentation. Guide: [docs/NOTES.md](docs/NOTES.md#code-blocks).
+
 ## What's new in 0.20.1
 
 - **Fixed.** The speech to text model Highest accuracy can be downloaded again. Its download was repacked by its makers, and Osmium refused the new files. The model itself is the same; copies you already have keep working.

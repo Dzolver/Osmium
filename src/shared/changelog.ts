@@ -14,6 +14,53 @@ export interface ReleaseNoteEntry {
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.21.0',
+    title: 'Code Blocks',
+    date: '2026-12-26',
+    highlights: [
+      {
+        category: 'Code colors',
+        description:
+          'New: code blocks are colored like in a code editor, for C++, Unreal C++, C#, Python, JavaScript, HLSL and more than 100 other languages. Write the language after the three backticks, such as ```cpp.',
+      },
+      {
+        category: 'Unreal C++',
+        description:
+          'New: macros (UCLASS, UPROPERTY, UE_LOG), their settings (EditAnywhere, meta) and engine types have their own colors. Single functions without their class work too. BUG: and TODO: in comments stand out.',
+      },
+      {
+        category: 'Line numbers',
+        description:
+          'New: every code block has line numbers, in the editor, reading view and book view. They are not copied with the code.',
+      },
+      {
+        category: 'Language and copy',
+        description:
+          'New: click the name on a code block to change its language. The button on the right copies the code.',
+      },
+      {
+        category: 'Writing code',
+        description:
+          'New: Code block in the note toolbar. Languages are suggested after ```, Enter adds the closing marks and keeps the indentation, and Tab indents.',
+      },
+      {
+        category: 'Themes',
+        description:
+          'Code colors are readable on every built-in theme. Color-blind themes use their own safe colors; E-ink uses bold and italic instead.',
+      },
+      {
+        category: 'Fixed',
+        description:
+          '[[ ]], #, @@ and tables inside code are no longer treated as links, tags, milestones or tables. This also fixes #include and [[nodiscard]].',
+      },
+      {
+        category: 'Claude (MCP)',
+        description:
+          'Claude now writes code into notes with its language, so that it is colored.',
+      },
+    ],
+  },
+  {
     version: '0.20.1',
     title: 'Speech Model Download Fix',
     date: '2026-12-26',

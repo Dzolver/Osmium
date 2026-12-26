@@ -6,6 +6,12 @@ import { dictationPreview, setPreview } from './dictationPreview';
 import { formEdit, hiddenProperties, hiddenUntil, textChange } from './hiddenProperties';
 import { sheetLines, sheetLink } from '../../../shared/sheet/links';
 import { isSheetPath, type SheetBook } from '../../../shared/sheet/model';
+import { fenceAt } from '../../../shared/code/fences';
+import { closeFenceKey, codeBrace, codeNewline, codeTab, codeBlocks, codeCompletions, codeLineDecorations, fencesOf, inCode, insertCodeBlock, setLanguage, type PickLanguage } from '../../code/editorCode';
+import { codeHighlighter } from '../../code/codeTags';
+import { findLanguage } from '../../code/highlight';
+import { LanguageMenu } from '../../code/LanguageMenu';
+import { mountCode } from '../../code/mountCode';
 import { mountSheetPanels, restPanel, takePanel, updatePanel } from '../../sheet/mountPanels';
 import { PasteMenu } from '../../sheet/PasteMenu';
 import { readClipboardTable, toMarkdownTable, type ClipboardTable } from '../../sheet/pasteTable';
@@ -23,9 +29,9 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
 import { yaml } from '@codemirror/lang-yaml';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { languages } from '@codemirror/language-data';
 import { searchKeymap } from '@codemirror/search';
 import {
+  Prec,
   Compartment,
   EditorSelection,
   EditorState,
@@ -125,6 +131,8 @@ export interface MarkdownEditorHandle {
   insertColumns: (count: 2 | 3) => void;
   insertTable: (rows: number, cols: number) => void;
   insertPageBreak: () => void;
+  /** Asks for the language, then adds a code block around the selection. */
+  insertCode: () => void;
   applyTextColor: (hexColor: string) => void;
   toggleUnderline: () => void;
   /** Link the selection, or open the list of notes to link to. */
@@ -190,6 +198,7 @@ interface EditorContextData {
   resolveTarget: (target: string) => VaultEntry | null;
   onNavigateLink: (target: string, heading?: string) => void;
   onSheetDefault: (path: string, n: number, target: string) => void;
+  onPickLanguage: PickLanguage;
   /** Right-click on an image in the note: show its layout menu. */
   onImageMenu: (info: ImageMenuState) => void;
 }
@@ -296,12 +305,9 @@ const osmiumHighlightStyle = HighlightStyle.define([
   { tag: lezerTags.url, color: 'var(--accent-blue)' },
   { tag: lezerTags.quote, color: 'var(--text-secondary)', fontStyle: 'italic' },
   { tag: lezerTags.monospace, color: 'var(--text-primary)', class: 'cm-osm-code' },
-  { tag: lezerTags.keyword, color: 'var(--accent-plum)' },
-  { tag: lezerTags.propertyName, color: 'var(--accent-blue)' },
-  { tag: lezerTags.string, color: 'var(--accent-sage)' },
   { tag: lezerTags.comment, color: 'var(--text-muted)' },
   { tag: lezerTags.meta, color: 'var(--text-muted)' },
-]);
+], { scope: markdownLanguage });
 
 class EmbedPreviewWidget extends WidgetType {
   constructor(
@@ -423,6 +429,7 @@ class ColumnsPreviewWidget extends WidgetType {
       this.ctxRef.current.notes
     );
 
+    mountCode(container);
     unmountSheets.set(container, mountSheetPanels(container, `${this.ctxRef.current.notePath}#columns${this.blockFrom}`, (p) => this.ctxRef.current.onNavigateLink(p)));
 
     const editBadge = document.createElement('button');
@@ -788,6 +795,7 @@ function buildBlockDecorations(
   const text = state.doc.toString();
   const sel = state.selection.main;
   const blocks: Array<{ from: number; to: number; deco: Decoration }> = [];
+  const fences = fencesOf(state);
 
   // 0. Links to sheet files, alone on their line
   const sheetCount = new Map<string, number>();
@@ -816,7 +824,7 @@ function buildBlockDecorations(
   while ((m = colRegex.exec(text)) !== null) {
     const from = m.index;
     const to = from + m[0].length;
-    if (sel.from <= to && sel.to >= from) continue;
+    if (fenceAt(fences, from) || (sel.from <= to && sel.to >= from)) continue;
     // A sheet inside columns is drawn by the columns.
     for (let i = blocks.length - 1; i >= 0; i--) if (blocks[i].from >= from && blocks[i].to <= to) blocks.splice(i, 1);
     const count = Math.max(1, Math.min(3, m[1] ? Number(m[1]) : 2));
@@ -835,6 +843,11 @@ function buildBlockDecorations(
   let ln = 1;
   while (ln <= doc.lines) {
     const lineObj = doc.line(ln);
+    const code = fences.length ? fenceAt(fences, lineObj.from) : null;
+    if (code) {
+      ln = doc.lineAt(code.to).number + 1;
+      continue;
+    }
     if (lineObj.text.trim().includes('|') && ln + 1 <= doc.lines) {
       let endLn = ln;
       while (endLn + 1 <= doc.lines && doc.line(endLn + 1).text.trim().includes('|')) {
@@ -869,7 +882,7 @@ function buildBlockDecorations(
   while ((pb = pbRegex.exec(text)) !== null) {
     const from = pb.index;
     const to = from + pb[0].length;
-    if (sel.from <= to && sel.to >= from) continue;
+    if (fenceAt(fences, from) || (sel.from <= to && sel.to >= from)) continue;
     const overlapsExisting = blocks.some((b) => from < b.to && to > b.from);
     if (!overlapsExisting) {
       blocks.push({
@@ -899,6 +912,7 @@ function buildLiveDecorations(
   const doc = view.state.doc;
   const selection = view.state.selection.main;
   const isLive = ctx.mode === 'live';
+  const fences = fencesOf(view.state);
 
   const activeLineFrom = doc.lineAt(selection.from).number;
   const activeLineTo = doc.lineAt(selection.to).number;
@@ -922,6 +936,13 @@ function buildLiveDecorations(
       const line = doc.lineAt(pos);
       const lineText = line.text;
       const lineActive = line.number >= activeLineFrom && line.number <= activeLineTo;
+      const fence = fences.length && line.number > yamlEndLine ? fenceAt(fences, line.from) : null;
+      if (fence) {
+        decos.push(...codeLineDecorations(view.state, line, fence, isLive, ctx.onPickLanguage));
+        if (line.to >= doc.length) break;
+        pos = line.to + 1;
+        continue;
+      }
 
       if (line.number > yamlEndLine) {
         const hMatch = /^(#{1,6})(\s+)(.+)$/.exec(lineText);
@@ -1070,10 +1091,15 @@ function buildLiveDecorations(
           }
         }
 
+        /** `[[not a link]]`, `#not-a-tag` */
+        const quoted = lineText.includes('`') ? [...lineText.matchAll(/`[^`\n]+`/g)].map((q) => [q.index, q.index + q[0].length]) : [];
+        const inQuotes = (at: number) => quoted.some(([a, b]) => at >= a && at < b);
+
         // [[wikilinks]] and ![[embeds]]
         const wikiRegex = /(!)?\[\[([^\[\]\r\n]+?)\]\]/g;
         let wm: RegExpExecArray | null;
         while ((wm = wikiRegex.exec(lineText)) !== null) {
+          if (inQuotes(wm.index)) continue;
           const isEmbed = Boolean(wm[1]);
           const absStart = line.from + wm.index;
           const absEnd = absStart + wm[0].length;
@@ -1174,7 +1200,7 @@ function buildLiveDecorations(
         let tm: RegExpExecArray | null;
         while ((tm = tagRegex.exec(lineText)) !== null) {
           const tag = tm[2].replace(/\/+$/, '');
-          if (isTagLikeColor(tag)) continue;
+          if (isTagLikeColor(tag) || inQuotes(tm.index + tm[1].length)) continue;
           const absStart = line.from + tm.index + tm[1].length;
           const absEnd = absStart + 1 + tag.length;
           const life = lifespanTagTitle(tag);
@@ -1272,6 +1298,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   const addSheetRef = useRef(onAddSheet);
   addSheetRef.current = onAddSheet;
   const addSheetsRef = useRef<((view: EditorView, pos: number, sources: Array<SheetBook | File>) => void) | null>(null);
+  const [languageMenu, setLanguageMenu] = useState<{ x: number; y: number; from: number | null } | null>(null);
   const [tablePaste, setTablePaste] = useState<{ x: number; y: number; table: ClipboardTable; plain: string } | null>(null);
   latestZoomDelta.current = onZoomDelta;
 
@@ -1340,6 +1367,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     resolveTarget,
     onNavigateLink,
     onSheetDefault: () => undefined,
+    onPickLanguage: () => undefined,
     onImageMenu: () => undefined,
   });
 
@@ -1351,6 +1379,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     notePath,
     resolveTarget,
     onNavigateLink,
+    onPickLanguage: (at, from) => setLanguageMenu({ ...at, from }),
     onSheetDefault: (path, n, target) => viewRef.current && setSheetDefault(viewRef.current, resolveTarget, path, n, target),
     onImageMenu: (info) => {
       setSelectionMenu(null);
@@ -1377,6 +1406,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     if (!hostRef.current) return;
 
     const wikiCompletionSource = (context: CompletionContext) => {
+      const code = codeCompletions(context);
+      if (code !== 'pass') return code;
       const line = context.state.doc.lineAt(context.pos);
       const before = line.text.slice(0, context.pos - line.from);
 
@@ -1572,7 +1603,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 
     const domHandlers = EditorView.domEventHandlers({
       paste: (event, view) => {
-        if (view.state.readOnly) return false;
+        // Into code goes only text.
+        if (view.state.readOnly || inCode(view.state, view.state.selection.main.head)) return false;
         const sheets = sheetFiles(event.clipboardData?.files);
         if (sheets.length && addSheetRef.current) {
           event.preventDefault();
@@ -1818,10 +1850,14 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         EditorView.lineWrapping,
         markdown({
           base: markdownLanguage,
-          codeLanguages: languages,
+          codeLanguages: findLanguage,
         }),
         yaml(),
         syntaxHighlighting(osmiumHighlightStyle),
+        syntaxHighlighting(codeHighlighter),
+        codeBlocks,
+        Prec.high(keymap.of([closeFenceKey, codeNewline, codeTab])),
+        codeBrace,
         autocompletion({
           override: [wikiCompletionSource],
           activateOnTyping: true,
@@ -1927,6 +1963,11 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             selection: EditorSelection.cursor(insertPos + prefix.length + 2),
           });
           view.focus();
+        },
+        insertCode: () => {
+          const at = view.coordsAtPos(view.state.selection.main.head);
+          const inside = fenceAt(fencesOf(view.state), view.state.selection.main.head);
+          setLanguageMenu({ x: at?.left ?? 240, y: (at?.bottom ?? 200) + 6, from: inside?.from ?? null });
         },
         insertPageBreak: () => {
           const pos = view.state.selection.main.head;
@@ -2340,6 +2381,24 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       />
 
       {/* Selection Right-Click Menu (appears when 1+ chars selected & right-clicked) */}
+      {languageMenu && (
+        <LanguageMenu
+          x={languageMenu.x}
+          y={languageMenu.y}
+          onClose={() => {
+            setLanguageMenu(null);
+            viewRef.current?.focus();
+          }}
+          onPick={(info) => {
+            const view = viewRef.current;
+            setLanguageMenu(null);
+            if (!view) return;
+            if (languageMenu.from === null) insertCodeBlock(view, info);
+            else setLanguage(view, languageMenu.from, info);
+            view.focus();
+          }}
+        />
+      )}
       {tablePaste && (
         <PasteMenu
           x={tablePaste.x}

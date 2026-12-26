@@ -3,6 +3,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './styles/theme.css';
 import './styles/ui.css';
+import './styles/code.css';
 import './fonts/loadFonts';
 import { App } from './App';
 import { applyBootTheme } from './theme/applyTheme';

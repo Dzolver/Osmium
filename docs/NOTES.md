@@ -42,6 +42,27 @@ Nested numbers are shown as 1. → a. → i. In the file they are ordinary Markd
 
 A note can still have its own font for normal text (the font's name in its toolbar), and selected words can have their own (right-click). E-ink uses one font for everything.
 
+## Code blocks
+
+Write three backticks and a language on a line of their own, then the code, then three backticks again. **Code block** in a note's toolbar does it for you, also around selected lines.
+
+~~~markdown
+```cpp
+UPROPERTY(EditAnywhere, Category = "Light")
+float Oil = 12.5f; // TODO: read from the save
+```
+~~~
+
+- **Language:** names are suggested after the backticks. Click the name on a block to change it. Short forms such as `py`, `cs`, `ts` and `h` work.
+- **C++ and Unreal C++:** both are written `cpp`. When a note has Unreal code in it, its C++ blocks are called Unreal C++; `cpp unreal` sets it by hand. Other apps still read this as C++. `usf` and `ush` are HLSL.
+- **Line numbers** start at 1 in every block and are never copied. In the editor long lines wrap; in reading and book view you scroll sideways.
+- **Typing:** Enter behind the opening line adds the closing backticks. Inside code, Enter keeps the indentation and goes one step in after an opening bracket, Tab adds a step, and a closing brace moves back out.
+- **Inside code** nothing is a link, tag, milestone or table.
+- **Source mode** shows the file as it is, with colors.
+- Blocks of more than 300,000 characters are shown without colors in reading and book view.
+
+Colors follow the theme. Font and size are under **Settings → Notes → Text styles → Code**.
+
 ## Dictation
 
 Press **Dictate** (Ctrl+Shift+D), or make a **voice note** and press **Record**. Words appear greyed at the cursor while you speak and become text when you pause. Say "new line" or "new paragraph" to break the text.

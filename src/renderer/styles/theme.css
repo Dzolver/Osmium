@@ -517,19 +517,6 @@ input[type='range'] {
   color: var(--text-primary);
 }
 
-.markdown-reading pre {
-  background: var(--bg-primary);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 12px 14px;
-  overflow-x: auto;
-}
-
-.markdown-reading pre code {
-  background: transparent;
-  padding: 0;
-}
-
 .markdown-reading table {
   border-collapse: collapse;
   width: 100%;

@@ -2,6 +2,17 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.21.0 — Code Blocks (2026-12-26)
+
+- **Code colors:** New: code blocks are colored like in a code editor, for C++, Unreal C++, C#, Python, JavaScript, HLSL and more than 100 other languages. Write the language after the three backticks, such as ` ```cpp `.
+- **Unreal C++:** New: macros (UCLASS, UPROPERTY, UE_LOG), their settings (EditAnywhere, meta) and engine types have their own colors. Single functions without their class work too. BUG: and TODO: in comments stand out.
+- **Line numbers:** New: every code block has line numbers, in the editor, reading view and book view. They are not copied with the code.
+- **Language and copy:** New: click the name on a code block to change its language. The button on the right copies the code.
+- **Writing code:** New: Code block in the note toolbar. Languages are suggested after the backticks, Enter adds the closing marks and keeps the indentation, and Tab indents.
+- **Themes:** Code colors are readable on every built-in theme. Color-blind themes use their own safe colors; E-ink uses bold and italic instead.
+- **Fixed:** `[[ ]]`, `#`, `@@` and tables inside code are no longer treated as links, tags, milestones or tables. This also fixes `#include` and `[[nodiscard]]`.
+- **Claude (MCP):** Claude now writes code into notes with its language, so that it is colored.
+
 ## 0.20.1 — Speech Model Download Fix (2026-12-26)
 
 - **Fixed:** The speech to text model Highest accuracy can be downloaded again. Its download was repacked by its makers, and Osmium refused the new files. The model itself is the same; copies you already have keep working.

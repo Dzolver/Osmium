@@ -1,0 +1,297 @@
+/*
+ * Code blocks (0.21). Dark and light pages have their own set of colors; every color keeps a contrast of at least 4.5
+ * on every built-in theme (tests/code.test.ts). Color-blind themes use their own safe accents, E-ink uses weight and slant.
+ */
+:root {
+  --code-bg: color-mix(in srgb, var(--text-primary) 4%, var(--bg-editor));
+  --code-num: color-mix(in srgb, var(--text-primary) 68%, var(--bg-editor));
+  --code-key: #c9a2f5;
+  --code-type: #63d1c0;
+  --code-fn: #ecd38b;
+  --code-str: #f0a988;
+  --code-esc: #f7cf9e;
+  --code-digit: #b9dba4;
+  --code-const: #8cc4ff;
+  --code-com: #93ad8a;
+  --code-macro: #f29bc0;
+  --code-attr: #a9c1f5;
+  --code-prop: #a5d8f3;
+  --code-op: color-mix(in srgb, var(--text-primary) 78%, var(--bg-editor));
+}
+html[data-mode='light'] {
+  --code-num: color-mix(in srgb, var(--text-primary) 84%, var(--bg-editor));
+  --code-op: color-mix(in srgb, var(--text-primary) 90%, var(--bg-editor));
+  --code-key: #7b2bb8;
+  --code-type: #0a6159;
+  --code-fn: #704800;
+  --code-str: #9c3110;
+  --code-esc: #7d4300;
+  --code-digit: #2c6114;
+  --code-const: #0b4fa3;
+  --code-com: #486343;
+  --code-macro: #a31759;
+  --code-attr: #3f4da8;
+  --code-prop: #17557c;
+}
+html[data-color-vision] {
+  --code-key: var(--accent-plum);
+  --code-type: var(--accent-teal);
+  --code-fn: var(--accent-amber);
+  --code-str: var(--accent-sage);
+  --code-esc: var(--accent-sage);
+  --code-digit: var(--accent-rose);
+  --code-const: var(--accent-rose);
+  --code-com: var(--text-muted);
+  --code-macro: var(--accent-blue);
+  --code-attr: var(--accent-blue);
+  --code-prop: var(--text-primary);
+  --code-ins: var(--accent-teal);
+  --code-del: var(--accent-rose);
+}
+html[data-appearance='eink'] {
+  --code-key: var(--text-primary);
+  --code-type: var(--text-primary);
+  --code-fn: var(--text-primary);
+  --code-str: var(--text-primary);
+  --code-esc: var(--text-primary);
+  --code-digit: var(--text-primary);
+  --code-const: var(--text-primary);
+  --code-com: var(--text-secondary);
+  --code-macro: var(--text-primary);
+  --code-attr: var(--text-primary);
+  --code-prop: var(--text-primary);
+  --code-ins: var(--text-primary);
+  --code-del: var(--text-primary);
+}
+
+.hl-key { color: var(--code-key); }
+.hl-type { color: var(--code-type); }
+.hl-fn { color: var(--code-fn); }
+.hl-str { color: var(--code-str); }
+.hl-esc { color: var(--code-esc); }
+.hl-num { color: var(--code-digit); }
+.hl-const { color: var(--code-const); }
+.hl-com { color: var(--code-com); font-style: italic; }
+.hl-macro { color: var(--code-macro); }
+.hl-attr { color: var(--code-attr); }
+.hl-tag { color: var(--code-key); }
+.hl-prop { color: var(--code-prop); }
+.hl-op { color: var(--code-op); }
+.hl-ins { color: var(--code-ins, var(--code-digit)); }
+.hl-del { color: var(--code-del, var(--code-str)); }
+.hl-strong { font-weight: 700; }
+.hl-mark {
+  padding: 0 3px;
+  font-weight: 700;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--accent-amber) 32%, transparent);
+  border-radius: 3px;
+}
+html:is([data-color-vision], [data-appearance='eink']) :is(.hl-key, .hl-macro) {
+  font-weight: 700;
+}
+html[data-appearance='eink'] .hl-mark {
+  background: none;
+  text-decoration: underline;
+}
+
+.code-lang {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  font: 500 12px/1.4 var(--font-ui, Inter, system-ui, sans-serif);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--code-num);
+  background: none;
+  border: 0;
+}
+button.code-lang {
+  margin-left: -6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+button.code-lang:hover {
+  color: var(--text-primary);
+  background: var(--fill-1);
+}
+.code-copy {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  color: var(--code-num);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.code-copy:hover {
+  color: var(--text-primary);
+  background: var(--fill-1);
+}
+.code-copy:focus-visible,
+button.code-lang:focus-visible {
+  outline: 2px solid var(--accent-teal);
+  outline-offset: -1px;
+}
+
+/* Reading, book and gallery */
+.markdown-reading .code-box {
+  min-width: 0;
+  margin: 1em 0;
+  overflow: hidden;
+  background: var(--code-bg);
+  border-radius: var(--radius-md);
+}
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 6px 1px 14px;
+}
+.markdown-reading pre.code-block {
+  margin: 0;
+  padding: 4px 0 12px;
+  overflow-x: auto;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+.markdown-reading pre.code-block:focus-visible {
+  outline: 2px solid var(--accent-teal);
+  outline-offset: -2px;
+}
+.markdown-reading pre.code-block > code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0;
+  line-height: 1.55;
+  tab-size: 4;
+  font-variant-ligatures: none;
+  background: none;
+}
+.code-line {
+  display: block;
+  padding-right: 16px;
+}
+.code-text {
+  display: inline-block;
+}
+.code-line::before {
+  content: attr(data-n);
+  position: sticky;
+  left: 0;
+  display: inline-block;
+  box-sizing: border-box;
+  width: calc(var(--digits, 2) * 1ch + 30px);
+  margin-right: 0;
+  padding-right: 16px;
+  text-align: right;
+  font-style: normal;
+  color: var(--code-num);
+  background: var(--code-bg);
+}
+
+/* The note editor */
+.cm-content .cm-code-line,
+.cm-content .cm-code-source {
+  font-family: var(--ts-code-font, var(--font-mono));
+  font-size: var(--ts-code-size, 0.88em);
+  font-weight: var(--ts-code-weight, 400);
+  font-style: var(--ts-code-style, normal);
+  line-height: 1.55;
+  tab-size: 4;
+  font-variant-ligatures: none;
+}
+html[data-appearance='eink'] .cm-content :is(.cm-code-line, .cm-code-source) {
+  font-family: var(--font-mono);
+}
+.cm-content :is(.cm-code-line, .cm-code-source) .cm-osm-code {
+  font-size: 1em;
+}
+.cm-content .cm-code-line {
+  position: relative;
+  padding-right: 14px;
+  background: var(--code-bg);
+}
+.cm-content .cm-code-head {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  height: 40px;
+  padding: 3px 6px 0 14px;
+  /* Room above the box; a margin would confuse the editor's line heights. */
+  border-top: 8px solid transparent;
+  background-clip: padding-box;
+  color: var(--code-num);
+  border-radius: var(--radius-md) var(--radius-md) 0 0 / calc(var(--radius-md) + 8px) calc(var(--radius-md) + 8px) 0 0;
+}
+.cm-code-head > .code-copy {
+  margin-left: auto;
+}
+.cm-content .cm-code-row {
+  padding-left: calc(var(--digits, 2) * 1ch + 30px);
+}
+.cm-code-row::before {
+  content: attr(data-n);
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: calc(var(--digits, 2) * 1ch + 30px);
+  padding-right: 16px;
+  text-align: right;
+  font-style: normal;
+  color: var(--code-num);
+  user-select: none;
+  pointer-events: none;
+}
+.cm-content .cm-code-foot {
+  padding-left: 14px;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--code-num);
+}
+.cm-content :is(.cm-code-foot, .cm-code-last) {
+  padding-bottom: 2px;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+
+.code-menu {
+  width: 240px;
+}
+.code-menu > input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-primary);
+  background: var(--fill-1);
+  border: 0;
+  border-radius: 7px;
+  outline: none;
+}
+.code-menu-list {
+  max-height: 270px;
+  margin-top: 4px;
+  overflow-y: auto;
+}
+.code-menu .context-menu-item.is-on {
+  background: var(--fill-1);
+}
+.code-menu .context-menu-item:hover:not(.is-on) {
+  background: none;
+}
+.code-menu-none {
+  margin: 0;
+  padding: 10px;
+  font-size: 13px;
+  color: var(--code-num);
+}

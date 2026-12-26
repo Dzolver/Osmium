@@ -6,6 +6,7 @@
  * out-of-order card offers a suggested date, and "As of" folds every milestone after a date.
  * Source mode shows the raw text with the same card borders.
  */
+import { inCode } from '../../code/editorCode';
 import {
   RangeSetBuilder,
   StateEffect,
@@ -283,7 +284,7 @@ export function milestoneCards(ctxRef: { current: MilestoneContext }): Extension
   });
   const trigger = EditorView.inputHandler.of((view, from, to, text) => {
     // "@@" typed at the start of an empty line opens the date picker.
-    if (text !== '@' || ctxRef.current.readOnly || !ctxRef.current.onRequestMilestone) return false;
+    if (text !== '@' || ctxRef.current.readOnly || inCode(view.state, from) || !ctxRef.current.onRequestMilestone) return false;
     const line = view.state.doc.lineAt(from);
     if (line.text === '@' && from === line.from + 1 && to === from) {
       const lineFrom = line.from;

@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ParsedNote, VaultEntry } from '../../../shared/types';
 import { paginateMarkdownNote } from './bookPagination';
 import { sheetLines } from '../../../shared/sheet/links';
+import { mountCode } from '../../code/mountCode';
 import { mountSheetPanels } from '../../sheet/mountPanels';
 import { createTargetResolver, renderMarkdownToHtml } from './markdownRender';
 
@@ -70,6 +71,7 @@ export const BookReadingView: React.FC<BookReadingViewProps> = ({
   );
 
   const spread = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => mountCode(spread.current!), [leftHtml, rightHtml]);
   const latest = useRef({ onNavigateLink, entries });
   latest.current = { onNavigateLink, entries };
   useLayoutEffect(() => {
