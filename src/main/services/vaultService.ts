@@ -698,6 +698,14 @@ export class VaultService {
                   dirty = true;
                 }
               }
+              // Notes in the middle of a note map.
+              if (Array.isArray(node.files)) {
+                node.files = node.files.map((f) => {
+                  const next = typeof f === 'string' ? mappingMap.get(normalizeVaultPath(f).toLowerCase()) : undefined;
+                  if (next) dirty = true;
+                  return next ?? f;
+                });
+              }
             }
             if (dirty) {
               this.markInternalWrite(entry.path);

@@ -33,6 +33,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       matrix: ${{ steps.m.outputs.matrix }}
+      macos: ${{ steps.m.outputs.macos }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -66,12 +67,12 @@ jobs:
           node -e '
             const all = [
               { key: "windows", os: "windows-latest", name: "Windows", args: "--win nsis portable --x64" },
-              { key: "macos", os: "macos-latest", name: "macOS", args: "--mac dmg zip --x64 --arm64" },
               { key: "linux", os: "ubuntu-latest", name: "Linux", args: "--linux AppImage deb --x64" },
             ];
             const want = process.env.PLATFORMS.toLowerCase().split(",").map((p) => p.trim());
             const pick = all.filter((p) => want.includes(p.key));
             console.log("matrix=" + JSON.stringify({ include: pick.length ? pick : [{ key: "none" }] }));
+            console.log("macos=" + want.includes("macos"));
           ' >> "$GITHUB_OUTPUT"
 
   build:
@@ -79,9 +80,6 @@ jobs:
     needs: draft
     if: ${{ !contains(needs.draft.outputs.matrix, '"none"') }}
     runs-on: ${{ matrix.os }}
-    # GitHub sometimes has no macOS runners free; Windows + Linux still publish and the release notes
-    # show "Mac coming soon". Add the Mac build later with a manual run (platforms: macos).
-    continue-on-error: ${{ matrix.key == 'macos' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.draft.outputs.matrix) }}
@@ -106,20 +104,86 @@ jobs:
           if [ "$(gh release view "$TAG" --json isDraft -q .isDraft)" = "true" ]; then
             npx electron-builder ${{ matrix.args }} --publish always
           else
-            # electron-builder won't add files to a published release (e.g. a macOS build added
-            # after Windows + Linux went out), so build locally and upload the files ourselves.
+            # electron-builder won't add files to a published release, so build locally and upload
+            # the files ourselves.
             npx electron-builder ${{ matrix.args }} --publish never
             shopt -s nullglob
-            FILES=(release/*.exe release/*.dmg release/*.zip release/*.AppImage release/*.deb release/*.blockmap release/latest*.yml)
+            FILES=(release/*.exe release/*.AppImage release/*.deb release/*.blockmap release/latest*.yml)
             ls release/latest*.yml >/dev/null || { echo "::error::No update metadata (latest*.yml) was produced"; exit 1; }
             gh release upload "$TAG" "${FILES[@]}" --clobber
           fi
 
+  # The Mac apps (Apple and Intel) are built on GitHub's Intel Macs: the Apple ones ("macos-latest")
+  # often have no machine free, and the job is then cancelled after 15 minutes. If the Intel ones
+  # fail too, macos-retry tries an Apple one. Windows and Linux don't wait for either.
+  macos:
+    name: Build macOS
+    needs: draft
+    if: ${{ needs.draft.outputs.macos == 'true' }}
+    runs-on: macos-15-intel
+    continue-on-error: true
+    timeout-minutes: 60
+    outputs:
+      done: ${{ steps.up.outputs.done }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx electron-builder --mac dmg zip --x64 --arm64 --publish never
+      - name: Check the apps
+        run: if [ -f scripts/check-mac-app.mjs ]; then node scripts/check-mac-app.mjs; fi
+      - id: up
+        name: Upload
+        run: |
+          ls release/latest-mac.yml >/dev/null || { echo "::error::No update metadata (latest-mac.yml) was produced"; exit 1; }
+          gh release upload "$TAG" release/*.dmg release/*.zip release/*.blockmap release/latest-mac.yml --clobber
+          echo "done=true" >> "$GITHUB_OUTPUT"
+
+  macos-retry:
+    name: Build macOS (second try)
+    needs: [draft, macos]
+    if: ${{ !cancelled() && needs.draft.outputs.macos == 'true' && needs.macos.outputs.done != 'true' }}
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    outputs:
+      done: ${{ steps.up.outputs.done }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx electron-builder --mac dmg zip --x64 --arm64 --publish never
+      - name: Check the apps
+        run: if [ -f scripts/check-mac-app.mjs ]; then node scripts/check-mac-app.mjs; fi
+      - id: up
+        name: Upload
+        run: |
+          ls release/latest-mac.yml >/dev/null || { echo "::error::No update metadata (latest-mac.yml) was produced"; exit 1; }
+          gh release upload "$TAG" release/*.dmg release/*.zip release/*.blockmap release/latest-mac.yml --clobber
+          echo "done=true" >> "$GITHUB_OUTPUT"
+
   finalize:
     name: Sign live patch, attach .mcpb, publish
     needs: [draft, build]
-    # Runs even if a build job failed or was cancelled (GitHub often has no macOS runners free):
-    # the first step below insists that the Windows and Linux builds are in the draft.
+    # The first step below insists that the Windows and Linux builds are in the draft.
     if: ${{ !cancelled() && needs.draft.result == 'success' }}
     runs-on: ubuntu-latest
     env:
@@ -136,7 +200,7 @@ jobs:
           for f in latest.yml latest-linux.yml; do
             echo "$ASSETS" | grep -qx "$f" || { echo "::error::$f is missing from the draft — the Windows/Linux build did not finish"; exit 1; }
           done
-          echo "$ASSETS" | grep -qx latest-mac.yml || echo "::warning::No macOS build in this release yet; add it later with a manual run (platforms: macos)."
+          echo "$ASSETS" | grep -qx latest-mac.yml || echo "The macOS build isn't there yet; it is added to the release when it finishes."
       - uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -187,3 +251,31 @@ jobs:
           fi
           gh release upload "$TAG" "${FILES[@]}" --clobber
           gh release edit "$TAG" --draft=false --latest
+
+  # The Mac build usually finishes after the release is out: list its files in the notes then.
+  notes:
+    name: List the Mac files
+    needs: [draft, finalize, macos, macos-retry]
+    if: ${{ !cancelled() && needs.finalize.result == 'success' && needs.draft.outputs.macos == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: git show ${{ github.sha }}:scripts/release-notes.mjs > scripts/release-notes.mjs
+      - run: |
+          if gh release view "$TAG" --json assets -q '.assets[].name' | grep -q '\.dmg$'; then
+            node scripts/release-notes.mjs "${{ needs.draft.outputs.version }}" > notes.md
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            echo "::error::No Mac build was made. Run this workflow again with platforms: macos."; exit 1
+          fi

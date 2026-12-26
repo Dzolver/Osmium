@@ -78,6 +78,10 @@ export interface OsmiumAPI {
   pickImageFiles: () => Promise<string[]>;
   /** Save image bytes (compressed in the window) to the attachments folder; returns its vault path. */
   saveImageAttachment: (bytes: Uint8Array, notePath: string | null) => Promise<{ path: string; snapshot: VaultSnapshot }>;
+  /** Ask where to save a picture (PNG) or PDF made in the window. False when cancelled. */
+  saveExport: (name: string, bytes: Uint8Array) => Promise<boolean>;
+  /** Put a PNG on the clipboard. */
+  copyPicture: (png: Uint8Array) => Promise<void>;
   /** Permanently delete an image that no note uses any more. */
   deleteImagePermanently: (relPath: string) => Promise<VaultSnapshot>;
   openVault: (vaultPath: string) => Promise<VaultSnapshot>;

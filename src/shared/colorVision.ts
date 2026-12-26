@@ -32,6 +32,15 @@ export function setColorVision(vision: ThemePreset['colorVision'] | null, mode: 
     : null;
 }
 
+/** Card and arrow colors are saved by name; each has its counterpart among the graph's swatches. */
+const CARD_SWATCH: Record<string, number> = { teal: 0, blue: 1, amber: 2, sage: 3, rose: 4, plum: 5 };
+
+/** The safe color for a card color, or null while no color-blind safe theme is on. */
+export function safeCardColor(name: string): string | null {
+  const i = CARD_SWATCH[name];
+  return (i !== undefined && active?.get(GRAPH_MUTED_SWATCHES[i].toLowerCase())) || null;
+}
+
 /** The color to draw for a saved color. */
 export function shownColor(hex: string): string {
   return active?.get(hex.toLowerCase()) ?? hex;

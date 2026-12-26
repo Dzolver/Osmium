@@ -40,6 +40,17 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.19.0
+
+- **Moodboard: adding.** Right-click for a searchable list, hold right-click and press a key, or press the key alone. New: flowchart shapes, sticky notes, text, frames and 5 templates. Click a dot on a card to add the next one, already connected.
+- **Moodboard: arrows.** Arrows now use right angles, go around cards and have larger heads. You can color, label, dash, thicken, curve or straighten them. Press Delete to remove one. Arrows on existing boards change too.
+- **Moodboard: editing.** New: drag a box to select several items, align, space or tidy them, undo and redo, copy and paste, and set font, size, style and alignment. Dragging empty space now selects; drag with the right button to move the board.
+- **Moodboard: notes.** New: note map cards show the notes linked with one or more notes; click the graph to open it. A text card can be turned into a note.
+- **Moodboard: sharing.** New: present frames one by one, and save the board as a PNG or PDF. In a live session you see other people's pointers and selections.
+- **Fixed.** A board that was open ignored changes made by other people or by Claude, and could overwrite them. Changes are now combined.
+- **Update message.** New: a message at the bottom right when an update is available, with Update now and Later. Later hides it for a day.
+- **Mac and Claude (MCP).** Mac builds are back for Apple and Intel chips; Mac updates open the download page. Claude's tools now cover the new moodboard, kanban columns and archive, note templates, themes, text styles and opening views.
+
 ## What's new in 0.18.0
 
 - **A Lighter Kanban Board.** Columns and cards are redrawn without the boxes and rows of buttons. A card shows its color, summary, linked notes and comments, and lifts when you point at it. Drag one and a gap opens where it will land. Column colors, moving, archiving and deleting are under ••• at the top of each column.
@@ -143,7 +154,7 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 - **Local-first vaults** — a vault is just a folder. File tree with drag-and-drop, rename with automatic `[[wikilink]]` / canvas / kanban link rewriting, safe trash deletion, live filesystem watching.
 - **CodeMirror 6 editor** — Live Preview, Source, Reading and two-page Book modes; tables with drag-to-reorder rows/columns; page breaks (`---pagebreak---`); columns (`:::columns 2`); colored text; Fix Grammar / Summarize context actions.
 - **Relationship graph** — fluid force-directed graph with global and local views, hover previews, `folder:` / `path:` / `tag:` / `prop:` filters, colour groups (or colour by folder), node shapes and styles, opacity, curved links, link pulses, physics presets, pinning, minimap and saved views.
-- **Moodboard canvas** (`.canvas`) — infinite pan/zoom board with text, image and linked-note cards and labelled edges; drag a connector into empty space to create a connected card.
+- **Moodboard** (`.canvas`) — cards, flowchart shapes, sticky notes, frames, images, notes and note maps, joined by arrows. Right-click to add; templates to start from; present the frames or save a PNG or PDF. See [docs/MOODBOARD.md](docs/MOODBOARD.md).
 - **Images & Gallery** — paste, drop or pick images for notes (compressed automatically); lay them out full width, centred, inline or floated with text beside them; browse them all in a snapped, resizable, reorderable grid with a focus view, magnifier and the note beside each image.
 - **Typography** — 22 bundled fonts per note, and any selected text can have its own font.
 - **Vault cleanup** — find and trash accidental empty notes.

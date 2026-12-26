@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { SAFE_SWATCHES, setColorVision, shownColor } from '../src/shared/colorVision';
+import { safeCardColor, SAFE_SWATCHES, setColorVision, shownColor } from '../src/shared/colorVision';
 import { GRAPH_MUTED_SWATCHES } from '../src/shared/constants';
 import { contrastRatio, isColorSafeTheme, THEME_PRESETS } from '../src/shared/themes';
 
@@ -69,5 +69,14 @@ describe('color-blind safe themes (0.14)', () => {
     expect(isColorSafeTheme({ presetId: 'colorblind-red-green-dark', customColors: {} })).toBe(true);
     expect(isColorSafeTheme({ presetId: 'osmium-slate', customColors: {} })).toBe(false);
     expect(isColorSafeTheme(undefined)).toBe(false);
+  });
+
+  it('cards and arrows take safe colors too, a different one for each name', () => {
+    expect(safeCardColor('rose')).toBeNull();
+    setColorVision('red-green', 'light');
+    const names = ['teal', 'blue', 'amber', 'sage', 'rose', 'plum'];
+    expect(new Set(names.map(safeCardColor)).size).toBe(6);
+    expect(names.every((n) => SAFE_SWATCHES['red-green'].light.includes(safeCardColor(n)!))).toBe(true);
+    expect(safeCardColor('default')).toBeNull();
   });
 });

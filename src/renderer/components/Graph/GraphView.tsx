@@ -71,6 +71,8 @@ interface GraphViewProps {
   themeColors: ThemeColors;
   hoverPreviewEnabled?: boolean;
   isLocal?: boolean;
+  /** Local graph around several notes at once (a note map). */
+  localCenters?: string[];
   compact?: boolean;
   refreshToken: number;
   onUpdateSettings: (next: GraphSettings) => void;
@@ -131,6 +133,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
   themeColors,
   hoverPreviewEnabled = true,
   isLocal = false,
+  localCenters,
   compact = false,
   refreshToken,
   onUpdateSettings,
@@ -140,7 +143,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const [drawerOpen, setDrawerOpen] = useState(!compact);
+  const [drawerOpen, setDrawerOpen] = useState(!compact && !localCenters);
   const [graphData, setGraphData] = useState<{
     nodes: GraphNode[];
     edges: GraphEdge[];
@@ -206,8 +209,14 @@ export const GraphView: React.FC<GraphViewProps> = ({
       return;
     }
 
-    window.osmium
-      .getGraphData(settingsRawRef.current, center)
+    const centers = isLocal && localCenters?.length ? localCenters : [center];
+    Promise.all(centers.map((c) => window.osmium.getGraphData(settingsRawRef.current, c)))
+      .then((all) => {
+        if (all.length === 1) return all[0];
+        const nodes = new Map(all.flatMap((g) => g.nodes).map((n) => [n.id, n]));
+        const edges = new Map(all.flatMap((g) => g.edges).map((e) => [e.id, e]));
+        return { nodes: [...nodes.values()], edges: [...edges.values()] };
+      })
       .then((res) => {
         if (!cancelled) setGraphData(res);
       })
@@ -220,7 +229,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
     };
     // Only filters/groups change which nodes exist; look & physics settings don't need a refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataKey, activeNotePath, isLocal, refreshToken]);
+  }, [dataKey, activeNotePath, isLocal, localCenters, refreshToken]);
 
   // Build or update the force simulation (creation animation + buoyant physics)
   useEffect(() => {

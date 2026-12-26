@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, net, protocol, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, nativeImage, net, protocol, shell } from 'electron';
 import {
   confirmUpdateFeedChange,
   installWebContentsGuards,
@@ -522,6 +522,9 @@ const mcpIntegration = setupMcpIntegration({
     await writeVaultFile(relPath, content, true);
   },
   appVersion: () => getRunningAppVersion(),
+  applyUiScale: (scale) => {
+    if (mainWindow) applyUiScale(mainWindow, scale);
+  },
 });
 
 function registerIpcHandlers(): void {
@@ -894,6 +897,31 @@ function registerIpcHandlers(): void {
   guardedHandle('osmium:saveImageAttachment', (_e, bytes: unknown, notePath: unknown) =>
     saveImageAttachment(bytes, notePath)
   );
+
+  // Pictures and PDFs made in the window. The person picks the place; only these two kinds are written.
+  const MAX_EXPORT_BYTES = 200 * 1024 * 1024;
+  const startsWith = (b: Uint8Array, sig: number[]) => sig.every((v, i) => b[i] === v);
+  const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  secureHandle('osmium:saveExport', async (_e, name: unknown, bytes: unknown): Promise<boolean> => {
+    if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > MAX_EXPORT_BYTES) throw new Error('Nothing to save.');
+    const ext = startsWith(bytes, PNG_SIGNATURE) ? 'png' : startsWith(bytes, [0x25, 0x50, 0x44, 0x46, 0x2d]) ? 'pdf' : null;
+    if (!ext) throw new Error('Only pictures and PDFs can be saved.');
+    const base = (typeof name === 'string' ? name : '').replace(/\.[a-z]+$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim().slice(0, 100) || 'Moodboard';
+    const options = {
+      title: ext === 'pdf' ? 'Save PDF' : 'Save picture',
+      defaultPath: `${base}.${ext}`,
+      filters: [{ name: ext === 'pdf' ? 'PDF' : 'PNG picture', extensions: [ext] }],
+    };
+    const res = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);
+    if (res.canceled || !res.filePath) return false;
+    const target = path.extname(res.filePath).toLowerCase() === `.${ext}` ? res.filePath : `${res.filePath}.${ext}`;
+    await fs.writeFile(target, bytes);
+    return true;
+  });
+  secureHandle('osmium:copyPicture', (_e, png: unknown): void => {
+    if (!(png instanceof Uint8Array) || png.length > MAX_EXPORT_BYTES || !startsWith(png, PNG_SIGNATURE)) throw new Error('No picture to copy.');
+    clipboard.writeImage(nativeImage.createFromBuffer(Buffer.from(png)));
+  });
 
   /**
    * Permanently delete an image — only when it is an image file that no note embeds or links any

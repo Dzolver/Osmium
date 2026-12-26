@@ -19,6 +19,13 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
   addKanbanColumn,
+  archiveAllCardsInColumn,
+  deleteArchivedEntry,
+  deleteKanbanCard,
+  deleteKanbanColumn,
+  reorderKanbanColumns,
+  restoreArchivedEntry,
+  updateKanbanColumnColor,
   addKanbanCard,
   addKanbanComment,
   archiveKanbanCard,
@@ -51,7 +58,12 @@ import {
 } from '../../shared/graph/graphSettings';
 import { FONT_CATALOG } from '../../shared/fonts';
 import { findEmptyNotes } from '../../shared/emptyNotes';
-import { findFreeSpot, placeAtConnectorEnd } from '../../shared/canvasLayout';
+import { templateContent, type TemplateId } from '../../shared/noteTemplates';
+import { THEME_PRESETS } from '../../shared/themes';
+import { findFreeSpot } from '../../shared/canvasLayout';
+import { boundsOf, commitCanvas, emptyCanvas, framesInOrder, isInside, parseCanvas, serializeCanvas, tidyCanvas } from '../../shared/canvas/canvasDoc';
+import { buildTemplate, newElement } from '../../shared/canvas/canvasElements';
+import { facingSide, OPPOSITE } from '../../shared/canvas/canvasRoute';
 import type {
   CanvasDocument,
   CanvasEdge,
@@ -107,7 +119,11 @@ export interface McpVaultReader {
       motion?: boolean;
       einkBrightness?: number;
       editorFont?: string;
-    }) => Promise<{ style: string; editorFont: string }>;
+      theme?: string;
+      uiScale?: number;
+      textStyles?: Record<string, { font?: string; size?: number; weight?: number; italic?: boolean; spacing?: number }>;
+      noteMargins?: { left?: number; right?: number; top?: number; bottom?: number; width?: number };
+    }) => Promise<{ style: string; editorFont: string; theme?: string; uiScale?: number }>;
   };
 }
 
@@ -628,13 +644,17 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Create note',
       description:
-        'Create a new note. Folders are created as needed. Use [[links]] to connect it to existing notes and frontmatter for properties.',
+        'Create a new note. Folders are created as needed. Use [[links]] to connect it to existing notes and frontmatter for properties. ' +
+        '`template` starts from one of the forms Osmium offers for new notes (title, headings and tag); fill it in with osmium_replace_section.',
       inputSchema: {
         path: z.string().describe('e.g. "Characters/Aria Stormwind.md" (".md" added if missing)'),
-        content: z.string().default(''),
+        content: z.string().default('').describe('The whole note. Leave out when using a template.'),
+        template: z.enum(['profile', 'design-document', 'literature-event', 'coding-specification', 'light-novel-chapter']).optional(),
       },
     },
-    guarded(async ({ path, content }: { path: string; content: string }) => {
+    guarded(async ({ path, content: given, template }: { path: string; content: string; template?: TemplateId }) => {
+      if (template && given.trim()) return fail('Give either `content` or `template`, not both.');
+      const content = template ? templateContent(template, ensureMd(path).split('/').pop()!.slice(0, -3)) : given;
       const p = ensureMd(path);
       if (snap().entries.some((e) => e.path.toLowerCase() === p.toLowerCase())) {
         return fail(`"${p}" already exists. Use osmium_write_note or osmium_edit_note to change it.`);
@@ -857,106 +877,214 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
     })
   );
 
+  const side = z.enum(['top', 'right', 'bottom', 'left']);
+  const boardColor = z.string().regex(/^(default|teal|blue|amber|sage|rose|plum|#[0-9a-fA-F]{6})$/).describe('default, teal, blue, amber, sage, rose, plum or #rrggbb');
+  const cardLook = {
+    text: z.string().max(100_000).optional(),
+    shape: z.enum(['card', 'step', 'decision', 'pill', 'ellipse', 'sticky', 'plain']).optional().describe('For text: step, decision and pill make flowcharts; sticky is a sticky note; plain is text without a box.'),
+    style: z.object({
+      font: z.string().max(60).optional(), size: z.number().min(8).max(160).optional(),
+      bold: z.boolean().optional(), italic: z.boolean().optional(), strike: z.boolean().optional(),
+      align: z.enum(['left', 'center', 'right', 'justify']).optional(), valign: z.enum(['top', 'middle', 'bottom']).optional(),
+    }).optional().describe('Text style; font is a bundled font id or an installed font.'),
+    label: z.string().max(500).optional().describe('Name of a group (frame).'),
+    file: z.string().optional().describe('Vault path of a note (type file) or image (type image).'),
+    files: z.array(z.string()).min(1).max(50).optional().describe('Notes in the middle of a map.'),
+    color: boardColor.optional(),
+  };
+  const arrowLook = {
+    label: z.string().max(500).optional(), color: boardColor.optional(), dash: z.boolean().optional(), thick: z.boolean().optional(),
+    path: z.enum(['elbow', 'straight', 'curve']).optional().describe('elbow (right angles) unless set'),
+    fromEnd: z.enum(['none', 'arrow']).optional(), toEnd: z.enum(['none', 'arrow']).optional().describe('arrow unless set'),
+    fromSide: side.optional(), toSide: side.optional(),
+  };
+  type BoardNodeInput = Partial<CanvasNode> & { connectFrom?: string; edgeLabel?: string; near?: string; inFrame?: string };
+  type BoardEdgeInput = Omit<Partial<CanvasEdge>, 'path'> & { path?: 'elbow' | 'straight' | 'curve' };
+
   server.registerTool(
     'osmium_canvas',
     {
-      title: 'Edit moodboard canvas',
+      title: 'Edit moodboard',
       description:
-        'Read or modify a .canvas moodboard: add text/file/image cards and labeled edges, update, move, resize or remove items. ' +
-        'Coordinates are canvas pixels; leave x/y out and Osmium places the card in a free spot (next to `connectFrom`/`near` if given) ' +
-        'so cards never stack. `connectFrom` also draws a connector from that card to the new one.',
+        'Read or change a .canvas moodboard: cards, flowchart shapes, sticky notes, text, frames (type group), notes, note maps ' +
+        '(type map: a small graph of the notes linked with `files`) and images, joined by arrows. ' +
+        'Leave x/y out and Osmium finds a free spot (next to `connectFrom`/`near`, or inside `inFrame`), so cards never stack; ' +
+        '`connectFrom` also draws the arrow. For a flowchart or diagram, add everything with connectFrom/addEdges and set `tidy` to ' +
+        'arrange it. `template` starts from a ready-made layout. Frames are the pages when the board is presented or saved as a PDF.',
       inputSchema: {
         path: z.string(),
         op: z.enum(['read', 'create', 'edit']),
+        template: z.enum(['flowchart', 'mindmap', 'storyboard', 'relations', 'compare']).optional(),
         addNodes: z
           .array(z.object({
-            id: z.string().optional(), type: z.enum(['text', 'file', 'image']), x: z.number().optional(), y: z.number().optional(),
-            width: z.number().optional(), height: z.number().optional(), text: z.string().optional(),
-            file: z.string().optional(), color: z.string().optional(),
-            connectFrom: z.string().optional().describe('Id of an existing card to connect from (and place next to).'),
+            id: z.string().min(1).max(100).optional(), type: z.enum(['text', 'file', 'image', 'group', 'map']),
+            x: z.number().optional(), y: z.number().optional(),
+            width: z.number().min(24).max(20_000).optional(), height: z.number().min(24).max(20_000).optional(),
+            ...cardLook,
+            connectFrom: z.string().optional().describe('Id of a card to draw an arrow from (and place this one next to).'),
             edgeLabel: z.string().optional(),
-            near: z.string().optional().describe('Id of a card to place the new card near.'),
+            near: z.string().optional().describe('Id of a card to place this one near.'),
+            inFrame: z.string().optional().describe('Id of a frame to place this one in; the frame grows if needed.'),
           }))
+          .max(500)
           .optional(),
-        addEdges: z
+        addEdges: z.array(z.object({ id: z.string().min(1).max(100).optional(), fromNode: z.string(), toNode: z.string(), ...arrowLook })).max(1000).optional(),
+        updateNodes: z
           .array(z.object({
-            fromNode: z.string(), toNode: z.string(), label: z.string().optional(),
-            fromSide: z.enum(['top', 'right', 'bottom', 'left']).optional(), toSide: z.enum(['top', 'right', 'bottom', 'left']).optional(),
-            color: z.string().optional(),
+            id: z.string(), x: z.number().optional(), y: z.number().optional(),
+            width: z.number().min(24).max(20_000).optional(), height: z.number().min(24).max(20_000).optional(), ...cardLook,
           }))
-          .optional(),
-        updateNodes: z.array(z.object({ id: z.string(), x: z.number().optional(), y: z.number().optional(), width: z.number().min(80).optional(), height: z.number().min(60).optional(), text: z.string().optional(), color: z.string().optional() })).optional(),
-        removeIds: z.array(z.string()).optional(),
+          .optional()
+          .describe('Only the given fields change; style fields are added to the style there is.'),
+        updateEdges: z.array(z.object({ id: z.string(), ...arrowLook })).optional(),
+        removeIds: z.array(z.string()).optional().describe('Items or arrows. Arrows of a removed item go too.'),
+        tidy: z
+          .object({ direction: z.enum(['right', 'down']).default('right'), ids: z.array(z.string()).optional() })
+          .optional()
+          .describe('Arrange as a flow that follows the arrows: all items outside frames, or only `ids`.'),
       },
     },
     guarded(async (a: {
-      path: string; op: 'read' | 'create' | 'edit';
-      addNodes?: Array<Partial<CanvasNode> & { type: CanvasNode['type']; connectFrom?: string; edgeLabel?: string; near?: string }>;
-      addEdges?: Array<Partial<CanvasEdge> & { fromNode: string; toNode: string }>;
-      updateNodes?: Array<Partial<CanvasNode> & { id: string }>;
-      removeIds?: string[];
+      path: string; op: 'read' | 'create' | 'edit'; template?: string;
+      addNodes?: BoardNodeInput[]; addEdges?: BoardEdgeInput[];
+      updateNodes?: Array<Partial<CanvasNode> & { id: string }>; updateEdges?: Array<BoardEdgeInput & { id: string }>;
+      removeIds?: string[]; tidy?: { direction?: 'right' | 'down'; ids?: string[] };
     }) => {
       const p = /\.canvas$/i.test(a.path) ? normPath(a.path) : `${normPath(a.path)}.canvas`;
       const exists = snap().entries.some((e) => e.path.toLowerCase() === p.toLowerCase());
       if (a.op === 'read') {
         runtime.ensureAllowed('read');
-        return text(clip(await reader.readFile(resolveNotePath(p))));
+        const doc = parseCanvas(await reader.readFile(resolveNotePath(p)));
+        if (!doc) return fail(`${p} can't be read as a moodboard.`);
+        const bare = <T extends { mod?: number }>({ mod: _mod, ...i }: T) => i;
+        return text({ nodes: doc.nodes.map(bare), edges: doc.edges.map(bare), frames: framesInOrder(doc.nodes).map((f) => ({ id: f.id, label: f.label ?? '' })) });
       }
       if (a.op === 'create' && exists) return fail(`${p} already exists; use op=edit.`);
       if (a.op === 'edit' && !exists) return fail(`${p} doesn't exist; use op=create.`);
-      const base: CanvasDocument = exists ? safeJson<CanvasDocument>(await reader.readFile(resolveNotePath(p)), { nodes: [], edges: [] }) : { nodes: [], edges: [] };
-      base.nodes ??= [];
-      base.edges ??= [];
-      const rid = () => Math.random().toString(36).slice(2, 10);
-      const rects = () => base.nodes.map((n) => ({ x: n.x, y: n.y, width: n.width, height: n.height }));
-      const autoEdges: CanvasEdge[] = [];
+      const current = exists ? parseCanvas(await reader.readFile(resolveNotePath(p))) : emptyCanvas();
+      // Never write over a file that isn't understood.
+      if (!current) return fail(`${p} can't be read as a moodboard, so it was left alone.`);
+      const rid = () => crypto.randomUUID().slice(0, 13);
+      const board: CanvasDocument = { ...current, nodes: [...current.nodes], edges: [...current.edges] };
+      const at = (id: string, what: string) => {
+        const i = board.nodes.findIndex((n) => n.id === id);
+        if (i < 0) throw new McpPolicyError(`${what}: no item with id ${id} on this board.`);
+        return i;
+      };
+      const vaultFile = (f: string) => {
+        const n = normPath(f);
+        return snap().entries.find((e) => e.path.toLowerCase() === n.toLowerCase())?.path ?? n;
+      };
+      const noteFile = (f: string) => resolveNotePath(f);
+      const look = (n: Partial<CanvasNode>, was?: CanvasNode): Partial<CanvasNode> => ({
+        ...(n.text !== undefined ? { text: n.text } : {}),
+        ...(n.label !== undefined ? { label: n.label } : {}),
+        ...(n.shape !== undefined ? { shape: n.shape === 'card' ? undefined : n.shape } : {}),
+        ...(n.style !== undefined ? { style: { ...was?.style, ...n.style } } : {}),
+        ...(n.file !== undefined ? { file: vaultFile(n.file) } : {}),
+        ...(n.files !== undefined ? { files: n.files.map(noteFile) } : {}),
+        ...(n.color !== undefined ? { color: n.color === 'default' ? undefined : n.color } : {}),
+      });
+      const arrow = (e: BoardEdgeInput): Partial<CanvasEdge> => {
+        const { path, color, fromEnd, ...rest } = e;
+        return {
+          ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)),
+          ...(path !== undefined ? { path: path === 'elbow' ? undefined : path } : {}),
+          ...(color !== undefined ? { color: color === 'default' ? undefined : color } : {}),
+          ...(fromEnd !== undefined ? { fromEnd: fromEnd === 'none' ? undefined : fromEnd } : {}),
+        };
+      };
+      const made: string[] = [];
+
+      if (a.template) {
+        const t = buildTemplate(a.template, rid);
+        const below = boundsOf(board.nodes);
+        const dx = below?.x ?? 0;
+        const dy = below ? below.y + below.height + 120 : 0;
+        board.nodes.push(...t.nodes.map((n) => ({ ...n, x: n.x + dx, y: n.y + dy })));
+        board.edges.push(...t.edges);
+        made.push(...t.nodes.map((n) => n.id));
+      }
       for (const n of a.addNodes ?? []) {
-        const w = n.width ?? 260;
-        const h = n.height ?? (n.type === 'image' ? 210 : 160);
+        if (n.id && board.nodes.some((b) => b.id === n.id)) throw new McpPolicyError(`There is already an item with id ${n.id}.`);
+        if (n.type === 'map' && !n.files?.length) throw new McpPolicyError('A note map needs `files`.');
+        if ((n.type === 'file' || n.type === 'image') && !n.file) throw new McpPolicyError(`An item of type ${n.type} needs \`file\`.`);
+        const base = newElement(n.type === 'text' ? n.shape ?? 'card' : n.type!, n.id ?? rid(), 0, 0);
+        const w = n.width ?? base.width;
+        // Room for the text that is given: about 20 px for each line.
+        const lines = (n.text ?? '').split('\n').reduce((t, l) => t + 1 + Math.floor((l.length * (n.style?.size ?? 14) * 0.52) / Math.max(40, w - (n.shape === 'decision' ? w * 0.44 : 28))), 0);
+        const h = n.height ?? Math.max(base.height, n.type === 'text' ? Math.ceil((lines * (n.style?.size ?? 14) * 1.45 + (n.shape === 'decision' ? 68 : 26)) / 12) * 12 : 0);
+        const from = n.connectFrom ? board.nodes[at(n.connectFrom, 'connectFrom')] : undefined;
+        const near = n.near ? board.nodes[at(n.near, 'near')] : from;
         let x = n.x;
         let y = n.y;
-        const from = n.connectFrom ? base.nodes.find((b) => b.id === n.connectFrom) : undefined;
-        if (n.connectFrom && !from) throw new McpPolicyError(`connectFrom: no card with id ${n.connectFrom}.`);
-        const near = n.near ? base.nodes.find((b) => b.id === n.near) : from;
-        if (x === undefined || y === undefined) {
+        if (n.inFrame && (x === undefined || y === undefined)) {
+          const i = at(n.inFrame, 'inFrame');
+          const f = board.nodes[i];
+          if (f.type !== 'group') throw new McpPolicyError(`inFrame: ${n.inFrame} is not a frame.`);
+          const inside = board.nodes.filter((b) => b.type !== 'group' && isInside(b, f));
+          // The first free place in rows from the top left; below the last one when there is none.
+          const spots: Array<{ x: number; y: number }> = [];
+          for (let sy = f.y + 24; sy + h <= f.y + f.height - 24; sy += 24) for (let sx = f.x + 24; sx + w <= f.x + f.width - 24; sx += 24) spots.push({ x: sx, y: sy });
+          const spot = spots.find((s) => !inside.some((b) => s.x < b.x + b.width + 24 && s.x + w + 24 > b.x && s.y < b.y + b.height + 24 && s.y + h + 24 > b.y))
+            ?? { x: f.x + 24, y: Math.max(f.y + 24, ...inside.map((b) => b.y + b.height + 24)) };
+          ({ x, y } = spot);
+          board.nodes[i] = { ...f, width: Math.max(f.width, x - f.x + w + 24), height: Math.max(f.height, y - f.y + h + 24) };
+        } else if (x === undefined || y === undefined) {
           // Free spot to the right of the anchor card, or around the middle of the existing cards.
-          const cx = near ? near.x + near.width + 140 + w / 2 : base.nodes.length ? base.nodes.reduce((t, b) => t + b.x + b.width / 2, 0) / base.nodes.length : 0;
-          const cy = near ? near.y + near.height / 2 : base.nodes.length ? base.nodes.reduce((t, b) => t + b.y + b.height / 2, 0) / base.nodes.length : 0;
-          const spot = findFreeSpot(rects(), cx, cy, w, h);
+          const all = board.nodes;
+          const cx = near ? near.x + near.width + 120 + w / 2 : all.length ? all.reduce((t, b) => t + b.x + b.width / 2, 0) / all.length : 0;
+          const cy = near ? near.y + near.height / 2 : all.length ? all.reduce((t, b) => t + b.y + b.height / 2, 0) / all.length : 0;
+          const spot = findFreeSpot(n.type === 'group' ? all : all.filter((b) => b.type !== 'group' || (near !== undefined && !isInside(near, b))), cx, cy, w, h);
           x = x ?? spot.x;
           y = y ?? spot.y;
         }
-        const id = n.id ?? rid();
-        base.nodes.push({ id, type: n.type, x, y, width: w, height: h,
-          ...(n.text !== undefined ? { text: n.text } : {}), ...(n.file ? { file: normPath(n.file) } : {}), ...(n.color ? { color: n.color } : {}) });
+        const node = { ...base, x, y, width: w, height: h, ...look(n) } as CanvasNode;
+        board.nodes.push(node);
+        made.push(node.id);
         if (from) {
-          const start = { x: from.x + from.width, y: from.y + from.height / 2 };
-          const side = placeAtConnectorEnd(start, { x, y: y + h / 2 }, w, h).side;
-          autoEdges.push({ id: rid(), fromNode: from.id, toNode: id, fromSide: 'right', toSide: side, toEnd: 'arrow', ...(n.edgeLabel ? { label: n.edgeLabel } : {}) });
+          // From the side that faces the new card.
+          const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+          const toSide = facingSide(start, { x: x + w / 2, y: y + h / 2 });
+          board.edges.push({ id: rid(), fromNode: from.id, toNode: node.id, fromSide: OPPOSITE[toSide], toSide, toEnd: 'arrow', ...(n.edgeLabel ? { label: n.edgeLabel } : {}) });
         }
       }
-      base.edges.push(...autoEdges);
       for (const u of a.updateNodes ?? []) {
-        const n = base.nodes.find((x) => x.id === u.id);
-        if (!n) throw new McpPolicyError(`Canvas node ${u.id} not found.`);
-        Object.assign(n, Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined)));
+        const i = at(u.id, 'updateNodes');
+        const was = board.nodes[i];
+        const spot = Object.fromEntries((['x', 'y', 'width', 'height'] as const).filter((k) => u[k] !== undefined).map((k) => [k, u[k]]));
+        board.nodes[i] = { ...was, ...spot, ...look(u, was) };
       }
-      const ids = new Set(base.nodes.map((n) => n.id));
       for (const e of a.addEdges ?? []) {
-        if (!ids.has(e.fromNode) || !ids.has(e.toNode)) throw new McpPolicyError(`Edge refers to unknown node (${e.fromNode} → ${e.toNode}).`);
-        base.edges.push({ id: rid(), fromNode: e.fromNode, toNode: e.toNode, fromSide: e.fromSide ?? 'right', toSide: e.toSide ?? 'left', toEnd: 'arrow',
-          ...(e.label ? { label: e.label } : {}), ...(e.color ? { color: e.color } : {}) });
+        const from = board.nodes[at(e.fromNode!, 'addEdges')];
+        const to = board.nodes[at(e.toNode!, 'addEdges')];
+        if (e.id && board.edges.some((x) => x.id === e.id)) throw new McpPolicyError(`There is already an arrow with id ${e.id}.`);
+        const mid = (n: CanvasNode) => ({ x: n.x + n.width / 2, y: n.y + n.height / 2 });
+        const toSide = facingSide(mid(from), mid(to));
+        board.edges.push({ id: rid(), fromSide: OPPOSITE[toSide], toSide, toEnd: 'arrow', ...arrow(e), fromNode: from.id, toNode: to.id });
+      }
+      for (const u of a.updateEdges ?? []) {
+        const i = board.edges.findIndex((e) => e.id === u.id);
+        if (i < 0) throw new McpPolicyError(`updateEdges: no arrow with id ${u.id} on this board.`);
+        board.edges[i] = { ...board.edges[i], ...arrow(u) };
       }
       if (a.removeIds?.length) {
         const rm = new Set(a.removeIds);
-        base.nodes = base.nodes.filter((n) => !rm.has(n.id));
-        base.edges = base.edges.filter((e) => !rm.has(e.id) && !rm.has(e.fromNode) && !rm.has(e.toNode));
+        board.nodes = board.nodes.filter((n) => !rm.has(n.id));
+        board.edges = board.edges.filter((e) => !rm.has(e.id) && !rm.has(e.fromNode) && !rm.has(e.toNode));
       }
+      let done = board;
+      if (a.tidy) {
+        const frames = board.nodes.filter((n) => n.type === 'group');
+        const ids = a.tidy.ids ?? board.nodes.filter((n) => !frames.some((f) => isInside(n, f))).map((n) => n.id);
+        done = tidyCanvas(board, new Set(ids), a.tidy.direction ?? 'right');
+      }
+      // Each change is marked, so a board that is open (also at a collaborator's) takes it over.
+      const next = serializeCanvas(commitCanvas(current, done));
       const res = await runtime.changeFile({
-        clientId: client(), tool: 'osmium_canvas', summary: `${a.op === 'create' ? 'Create' : 'Edit'} canvas ${p}`, path: exists ? resolveNotePath(p) : p,
-        next: JSON.stringify(base, null, 2),
+        clientId: client(), tool: 'osmium_canvas', summary: `${a.op === 'create' ? 'Create' : 'Edit'} moodboard ${p}`, path: exists ? resolveNotePath(p) : p, next,
       });
-      return res.applied ? text(res.message) : fail(res.message);
+      return res.applied ? text(made.length ? { message: res.message, added: made } : res.message) : fail(res.message);
     })
   );
 
@@ -965,10 +1093,12 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Kanban board',
       description:
-        'Read or update a .kanban board: add/rename columns, add/update/move/archive cards, comment on cards.',
+        'Read or update a .kanban board: add, rename, color, move or delete columns; add, update, move, archive, restore or delete cards; ' +
+        'comment on cards. Deleting needs the delete permission; prefer archiving. op=read lists the archive with archived=true.',
       inputSchema: {
         path: z.string(),
-        op: z.enum(['read', 'create', 'add_column', 'rename_column', 'add_card', 'update_card', 'move_card', 'archive_card', 'comment']),
+        op: z.enum(['read', 'create', 'add_column', 'rename_column', 'add_card', 'update_card', 'move_card', 'archive_card', 'comment',
+          'color_column', 'move_column', 'delete_column', 'archive_column_cards', 'restore_card', 'delete_card']),
         columnId: z.string().optional(),
         cardId: z.string().optional(),
         title: z.string().optional(),
@@ -976,13 +1106,14 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
         detailedDescription: z.string().optional(),
         color: z.enum(['default', 'teal', 'blue', 'amber', 'sage', 'rose', 'plum']).optional(),
         linkedNotes: z.array(z.string()).optional(),
-        targetIndex: z.number().int().min(0).optional(),
+        targetIndex: z.number().int().min(0).optional().describe('Place in the column (move_card) or among the columns (move_column), from 0.'),
         text: z.string().optional(),
+        archived: z.boolean().optional().describe('op=read: also list archived cards.'),
       },
     },
     guarded(async (a: {
       path: string; op: string; columnId?: string; cardId?: string; title?: string; basicDescription?: string;
-      detailedDescription?: string; color?: KanbanCardColor; linkedNotes?: string[]; targetIndex?: number; text?: string;
+      detailedDescription?: string; color?: KanbanCardColor; linkedNotes?: string[]; targetIndex?: number; text?: string; archived?: boolean;
     }) => {
       const p = /\.kanban$/i.test(a.path) ? normPath(a.path) : `${normPath(a.path)}.kanban`;
       const exists = snap().entries.some((e) => e.path.toLowerCase() === p.toLowerCase());
@@ -990,8 +1121,10 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
         runtime.ensureAllowed('read');
         const doc = parseKanbanDocument(await reader.readFile(resolveNotePath(p)));
         return text({
-          columns: doc.columns.map((c) => ({ id: c.id, title: c.title, cards: c.cards.map((k) => ({ id: k.id, title: k.title, basicDescription: k.basicDescription, color: k.color, linkedNotes: k.linkedNotes, comments: k.comments.length })) })),
-          archived: doc.archived.length,
+          columns: doc.columns.map((c) => ({ id: c.id, title: c.title, color: c.color, cards: c.cards.map((k) => ({ id: k.id, title: k.title, basicDescription: k.basicDescription, color: k.color, linkedNotes: k.linkedNotes, comments: k.comments.length })) })),
+          archived: a.archived
+            ? doc.archived.map((k) => ({ id: k.id, title: k.title, fromColumn: k.originalColumnTitle, archivedAt: new Date(k.archivedAt).toISOString() }))
+            : doc.archived.length,
         });
       }
       if (a.op === 'create') {
@@ -1006,9 +1139,30 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
         if (!v) throw new McpPolicyError(`"${n}" is required for op=${a.op}.`);
         return v;
       };
+      if (a.op === 'delete_column' || a.op === 'delete_card') runtime.ensureAllowed('destructive');
       return change('osmium_kanban', real, `Kanban ${a.op} in ${real}`, (raw) => {
         let doc: KanbanBoardDocument = parseKanbanDocument(raw);
+        const column = () => {
+          const i = doc.columns.findIndex((c) => c.id === need(a.columnId, 'columnId'));
+          if (i < 0) throw new McpPolicyError(`No column with id ${a.columnId} on this board.`);
+          return i;
+        };
+        const card = () => {
+          const id = need(a.cardId, 'cardId');
+          if (!doc.columns.some((c) => c.cards.some((k) => k.id === id)) && !doc.archived.some((k) => k.id === id)) throw new McpPolicyError(`No card with id ${id} on this board.`);
+          return id;
+        };
         switch (a.op) {
+          case 'color_column': column(); doc = updateKanbanColumnColor(doc, a.columnId!, a.color ?? 'default'); break;
+          case 'move_column': {
+            if (a.targetIndex === undefined) throw new McpPolicyError('"targetIndex" is required for op=move_column.');
+            doc = reorderKanbanColumns(doc, column(), Math.min(a.targetIndex, doc.columns.length - 1));
+            break;
+          }
+          case 'delete_column': column(); doc = deleteKanbanColumn(doc, a.columnId!); break;
+          case 'archive_column_cards': column(); doc = archiveAllCardsInColumn(doc, a.columnId!); break;
+          case 'restore_card': doc = restoreArchivedEntry(doc, card(), a.columnId); break;
+          case 'delete_card': { const id = card(); doc = deleteArchivedEntry(deleteKanbanCard(doc, id), id); break; }
           case 'add_column': doc = addKanbanColumn(doc, need(a.title, 'title'), a.color); break;
           case 'rename_column': doc = renameKanbanColumn(doc, need(a.columnId, 'columnId'), need(a.title, 'title')); break;
           case 'add_card': doc = addKanbanCard(doc, need(a.columnId, 'columnId'), { title: need(a.title, 'title'), basicDescription: a.basicDescription, detailedDescription: a.detailedDescription, color: a.color, linkedNotes: a.linkedNotes }).doc; break;
@@ -1120,6 +1274,23 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
       await runtime.ui({ kind: 'openNote', path: p });
       runtime.note('osmium_open', 'ui', `Opened ${p}`, p);
       return text(`Opened ${p} in Osmium.`);
+    })
+  );
+
+  server.registerTool(
+    'osmium_open_view',
+    {
+      title: 'Open a view',
+      description:
+        'Open one of the main views for the user: chronology (timeline list), strata (the 3D city of notes over time), graph, gallery, ' +
+        'or start (the start screen with recent notes and other vaults).',
+      inputSchema: { view: z.enum(['chronology', 'strata', 'graph', 'gallery', 'start']) },
+    },
+    guarded(async ({ view }: { view: 'chronology' | 'strata' | 'graph' | 'gallery' | 'start' }) => {
+      runtime.ensureAllowed('ui');
+      await runtime.ui({ kind: 'openView', view });
+      runtime.note('osmium_open_view', 'ui', `Opened ${view}`);
+      return text(`${view} is open.`);
     })
   );
 
@@ -1331,7 +1502,9 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
       description:
         'Switch Osmium between Flat, Frosted Glass (blurred gradient behind the side panels: 3 colours, blur 0–60, opacity 0.2–0.95, motion) ' +
         'and E-ink (dim paper, brightness 0.45–1), and set the default note font. A single note can use its own font by setting its ' +
-        '"font" property with osmium_set_properties. Call with listFonts=true to see the bundled fonts.',
+        '"font" property with osmium_set_properties. Also: the color theme (color-blind safe ones included), the size of the interface, ' +
+        'the font, size and weight of each kind of text, and the space around notes. ' +
+        'Call with listFonts=true for the bundled fonts, listThemes=true for the themes.',
       inputSchema: {
         style: z.enum(['flat', 'glass', 'eink']).optional(),
         glassColors: z.array(hex).length(3).describe('Exactly three gradient colours, e.g. ["#1d2b3a", "#3a1d2b", "#2b3a1d"]').optional(),
@@ -1342,19 +1515,38 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
         einkBrightness: z.number().min(0.45).max(1).optional(),
         editorFont: z.string().max(60).optional().describe('A bundled font id (e.g. "literata", "cinzel") or an installed font name.'),
         listFonts: z.boolean().optional(),
+        theme: z.enum(THEME_PRESETS.map((t) => t.id) as [string, ...string[]]).optional().describe('A color theme; it replaces custom colors.'),
+        listThemes: z.boolean().optional(),
+        uiScale: z.number().min(0.8).max(2).optional().describe('Size of the whole interface; 1.15 is normal.'),
+        textStyles: z
+          .record(
+            z.enum(['body', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'quote', 'code']),
+            z.object({
+              font: z.string().max(60).optional(), size: z.number().min(8).max(72).optional(), weight: z.number().int().min(300).max(700).optional(),
+              italic: z.boolean().optional(), spacing: z.number().min(1).max(3).optional(),
+            })
+          )
+          .optional()
+          .describe('Per kind of text; only the given fields change. The font of normal text is editorFont.'),
+        noteMargins: z
+          .object({ left: z.number(), right: z.number(), top: z.number(), bottom: z.number(), width: z.number() })
+          .partial()
+          .optional()
+          .describe('Space around the text of notes in px; width is the widest a line gets (0 = no limit).'),
       },
     },
-    guarded(async (a: Record<string, unknown> & { listFonts?: boolean }) => {
-      const { listFonts, ...patch } = a;
+    guarded(async (a: Record<string, unknown> & { listFonts?: boolean; listThemes?: boolean }) => {
+      const { listFonts, listThemes, ...patch } = a;
+      const themes = listThemes ? THEME_PRESETS.map((t) => ({ id: t.id, name: t.name })) : undefined;
       const fonts = listFonts ? FONT_CATALOG.map((f) => ({ id: f.id, name: f.label, category: f.category })) : undefined;
       if (Object.keys(patch).length === 0) {
         runtime.ensureAllowed('read');
-        return text({ fonts: fonts ?? FONT_CATALOG.map((f) => f.id) });
+        return text({ ...(fonts || !themes ? { fonts: fonts ?? FONT_CATALOG.map((f) => f.id) } : {}), ...(themes ? { themes } : {}) });
       }
       runtime.ensureAllowed('ui');
       const res = await reader.ops.setAppearance(patch as Parameters<McpVaultReader['ops']['setAppearance']>[0]);
       runtime.note('osmium_appearance', 'ui', `Appearance: ${Object.keys(patch).join(', ')}`);
-      return text({ ...res, ...(fonts ? { fonts } : {}) });
+      return text({ ...res, ...(fonts ? { fonts } : {}), ...(themes ? { themes } : {}) });
     })
   );
 
@@ -1862,14 +2054,6 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
   );
 }
 
-function safeJson<T>(raw: string, fallback: T): T {
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
 export const OSMIUM_MCP_INSTRUCTIONS = [
   'You are connected to Osmium, a local-first Markdown world-building app (similar to Obsidian).',
   'Start with osmium_vault_info, then osmium_search / osmium_read_note. Notes link with [[Title]]; keep links',
@@ -1881,16 +2065,19 @@ export const OSMIUM_MCP_INSTRUCTIONS = [
   'images with the notes that use them and can show one to the user; osmium_remove_image removes, moves or deletes one.',
   'Graph: osmium_graph_settings reads/changes colour groups, look (shapes, opacity, labels, curved links, pulse), physics',
   'presets and saved views; changes appear live. osmium_appearance switches Flat / Frosted Glass / E-ink and the default',
-  'font; a single note can use its own font via osmium_set_properties({ font: "Cinzel" }). On canvases, leave x/y out',
-  'and use connectFrom to grow a connected mind-map without overlapping cards. Image embeds take layout options in',
+  'font; a single note can use its own font via osmium_set_properties({ font: "Cinzel" }). On moodboards (.canvas), leave x/y',
+  'out and use connectFrom; shapes step/decision/pill make flowcharts, type group is a frame (a page when presenting), type map is a',
+  'live graph of chosen notes, and tidy arranges it all. Image embeds take layout options in',
   'their alias: ![[img.webp|right 320]] floats right with text beside it (also left, center, full, inline, a width',
   'in px or %). Give a piece of text its own font with <span data-font="cinzel">text</span> (a bundled font id or an',
   'installed font name). osmium_find_empty_notes lists notes with no text, for cleaning up the vault.',
+  'Tags: #name in the text or tags: in frontmatter; #group/Name and #location/Name put a note in a group or place, and',
+  '#start/<date> and #end/<date> give it a lifespan. Milestones use @@, never #. Checklists are "- [ ] item" and "- [x] done".',
   'Chronology: notes can have a lifespan (start:/end: properties, a date like 1200, 1200-03, 1200-03-14 or an era name) and',
   'dated milestones written as "@@ <date or era> | <title>" lines with text below. Eras are notes tagged era (start/end, optional',
   'parent); events are notes tagged event; a metric is declared by a note tagged metric, and recorded in a milestone as',
   '"name:: 4000" or "name:: [[Note]]" (never free text). Start with osmium_chronology_summary (compact), find hollow periods',
-  'with osmium_find_gaps, and ask the user short, specific questions about them before writing milestones yourself.',
+  'with osmium_find_gaps, osmium_open_view opens Chronology or the Strata city, and ask the user short, specific questions about them before writing milestones yourself.',
 ].join(' ');
 
 export function createOsmiumMcpServer(

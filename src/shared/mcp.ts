@@ -102,6 +102,7 @@ export type McpUiCommand =
   | { kind: 'insertAtCursor'; text: string }
   | { kind: 'toast'; message: string }
   | { kind: 'openGallery'; focusPath?: string | null }
+  | { kind: 'openView'; view: 'chronology' | 'strata' | 'graph' | 'gallery' | 'start' }
   /** Compress image bytes in the window (WebP, balanced); returns { base64, ext }. */
   | { kind: 'prepareImage'; base64: string };
 

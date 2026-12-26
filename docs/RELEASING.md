@@ -20,7 +20,7 @@ Paste the printed public key into `LIVE_PATCH_PUBLIC_KEY_PEM` in `src/main/liveP
 
 ## Cutting a release
 
-1. Bump `version` in `package.json` and add an entry at the top of `src/shared/changelog.ts` (shown in-app as "What's New"); mirror it in `CHANGELOG.md`.
+1. Bump `version` in `package.json` and add an entry at the top of `src/shared/changelog.ts` (shown in-app as "What's New"); mirror it in `CHANGELOG.md`. Write it for users: say directly what is new, changed or fixed and where to find it, without a story. At most 8 entries of about 250 characters.
 2. `npm run typecheck && npm test && npm run secrets:scan`
 3. Commit, then tag and push:
    ```bash
@@ -49,15 +49,17 @@ Installs **older than 0.10.0** don't read `minInstallerVersion`, so they would s
 - **platforms**: `windows,macos,linux`, a subset, or `none` (only sign/attach and publish what the draft already has).
 - **live patch**: see above.
 
-When GitHub has no macOS runners free, the tag run still publishes Windows + Linux: the publish step runs even if the macOS job fails or is cancelled (it only requires the Windows and Linux builds), and the notes show "Mac coming soon". Add the Mac build later with a manual run (`platforms: macos`, live patch unticked). Later, run it again with `platforms: macos` and the live patch unticked. Builds for an already-published release are uploaded to it directly.
+The Mac apps for Apple and Intel chips are both built on GitHub's Intel Macs (`macos-15-intel`). Apple ones (`macos-latest`) often have no machine free, and GitHub cancels such a job after 15 minutes; they are only the second try. Windows and Linux are published without waiting for the Mac build. It is added to the release when it finishes, and the notes are updated. If both tries fail, run the workflow again with `platforms: macos` and the live patch unticked.
+
+The Mac apps are signed ad hoc (`"identity": "-"`), which Apple chips need to run them. Without a paid Apple Developer ID, macOS still asks people to confirm the first start, and the app can't replace itself, so **Update** opens the download page on a Mac. `npm run check:mac` checks both apps and starts one; CI runs it on every push to `main`.
 
 ## What clients do
 
-From 0.10.0, **Settings → Updates → Check for updates** (and a quiet check at start-up and every 6 hours) asks the GitHub API for the latest release of `Dzolver/Osmium`. It shows the release's *What's new* bullets and a title-bar button. Nothing downloads until the user clicks **Update**:
+From 0.10.0, **Settings → Updates → Check for updates** (and a quiet check at start-up and every 6 hours) asks the GitHub API for the latest release of `Dzolver/Osmium`. It shows the release's *What's new* bullets and a title-bar button, and a message at the bottom right with **Update now** and **Later** (quiet for a day). Nothing downloads until the user clicks **Update**:
 
 - **Live patch** (small, no reinstall): when the release has a signed `live-patch.json` and the install meets its `minInstallerVersion`. Verified against the embedded public key, downloaded with progress, applied on restart.
-- **Full installer** (electron-updater, `latest*.yml`): otherwise, on the Windows installer, macOS and AppImage. Downloaded inside the app with progress; installed on restart.
-- **Download page**: the portable `.exe`, `.deb` installs, or a release with no build for that platform yet.
+- **Full installer** (electron-updater, `latest*.yml`): otherwise, on the Windows installer and AppImage. Downloaded inside the app with progress; installed on restart.
+- **Download page**: the Mac, the portable `.exe`, `.deb` installs, or a release with no build for that platform yet.
 
 Installs from 0.8.0 to 0.9.x use the older updater: live patch first, otherwise electron-updater in the background. Installs older than 0.8.0 lack the signature-verifying bootstrap, so they always get the full installer.
 

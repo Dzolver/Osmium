@@ -1,11 +1,14 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isMac } from '../../commands/commands';
 
 const DELAY = 380;
 
 /** "Open the graph (Ctrl+G)" → the text and its shortcut. */
-export function splitTip(title: string): { text: string; keys: string | null } {
+export function splitTip(title: string, mac = isMac()): { text: string; keys: string | null } {
   const m = /^(.*\S)\s*\(((?:Ctrl|Cmd|Shift|Alt|F\d+|⌘|⌥|⇧)[^()]{0,24})\)$/s.exec(title.trim());
-  return m ? { text: m[1], keys: m[2] } : { text: title.trim(), keys: null };
+  // The terminal's Ctrl+` is Ctrl on a Mac too.
+  const keys = m && mac && !m[2].includes('`') ? m[2].replace(/Ctrl\+/g, '⌘').replace(/Shift\+/g, '⇧').replace(/Alt\+/g, '⌥') : m?.[2];
+  return m ? { text: m[1], keys: keys! } : { text: title.trim(), keys: null };
 }
 
 /**

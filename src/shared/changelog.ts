@@ -8,7 +8,58 @@ export interface ReleaseNoteEntry {
   }>;
 }
 
+/**
+ * Newest first. Say directly what changed ("New: …", "Fixed: …", what moved where), without a story.
+ * At most 8 entries of about 250 characters: the update window shows no more.
+ */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
+  {
+    version: '0.19.0',
+    title: 'Moodboard',
+    date: '2026-12-26',
+    highlights: [
+      {
+        category: 'Moodboard: adding',
+        description:
+          'Right-click for a searchable list, hold right-click and press a key, or press the key alone. New: flowchart shapes, sticky notes, text, frames and 5 templates. Click a dot on a card to add the next one, already connected.',
+      },
+      {
+        category: 'Moodboard: arrows',
+        description:
+          'Arrows now use right angles, go around cards and have larger heads. You can color, label, dash, thicken, curve or straighten them. Press Delete to remove one. Arrows on existing boards change too.',
+      },
+      {
+        category: 'Moodboard: editing',
+        description:
+          'New: drag a box to select several items, align, space or tidy them, undo and redo, copy and paste, and set font, size, style and alignment. Dragging empty space now selects; drag with the right button to move the board.',
+      },
+      {
+        category: 'Moodboard: notes',
+        description:
+          'New: note map cards show the notes linked with one or more notes; click the graph to open it. A text card can be turned into a note.',
+      },
+      {
+        category: 'Moodboard: sharing',
+        description:
+          'New: present frames one by one, and save the board as a PNG or PDF. In a live session you see other people\'s pointers and selections.',
+      },
+      {
+        category: 'Fixed',
+        description:
+          'A board that was open ignored changes made by other people or by Claude, and could overwrite them. Changes are now combined.',
+      },
+      {
+        category: 'Update message',
+        description:
+          'New: a message at the bottom right when an update is available, with Update now and Later. Later hides it for a day.',
+      },
+      {
+        category: 'Mac and Claude (MCP)',
+        description:
+          'Mac builds are back for Apple and Intel chips; Mac updates open the download page. Claude\'s tools now cover the new moodboard, kanban columns and archive, note templates, themes, text styles and opening views.',
+      },
+    ],
+  },
   {
     version: '0.18.0',
     title: 'Board and Gallery',

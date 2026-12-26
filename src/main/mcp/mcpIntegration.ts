@@ -22,6 +22,8 @@ import type { AppConfig, GraphSettings } from '../../shared/types';
 import { MAX_IMAGE_BYTES, sniffImageType } from '../../shared/images';
 import { resolveAppearance } from '../../shared/themes';
 import { resolveFont } from '../../shared/fonts';
+import { cleanNoteMargins, cleanTextStyles, type TextStyleId } from '../../shared/textStyles';
+import { clampUiScale } from '../../shared/uiScale';
 import { getRevisionContent, listNoteRevisions } from '../services/syncHistoryService';
 import type { VaultService } from '../services/vaultService';
 import { invokeInternal, secureHandle } from '../security';
@@ -38,6 +40,8 @@ export interface McpIntegrationDeps {
   /** Sync-aware write attributed to Claude in note history. */
   writeVaultFileAsClaude: (relPath: string, content: string) => Promise<void>;
   appVersion: () => string;
+  /** Resize the open window's interface. */
+  applyUiScale?: (scale: number) => void;
 }
 
 /** A font name/id as stored in settings (catalog id, or a plain system font name). */
@@ -208,16 +212,27 @@ export function setupMcpIntegration(deps: McpIntegrationDeps) {
       setAppearance: async (patch) => {
         const cfg = await deps.readAppConfig();
         const theme = cfg.theme ?? ({} as NonNullable<AppConfig['theme']>);
-        const { editorFont, ...appearancePatch } = patch;
+        const { editorFont, theme: presetId, uiScale, textStyles, noteMargins, ...appearancePatch } = patch;
         const appearance = resolveAppearance({ ...resolveAppearance(theme.appearance), ...appearancePatch });
         const next: AppConfig = {
           ...cfg,
-          theme: { ...theme, appearance },
+          theme: { ...theme, ...(presetId ? { presetId, customColors: {} } : {}), appearance },
+          ...(uiScale !== undefined ? { uiScale: clampUiScale(uiScale) } : {}),
+          ...(textStyles
+            ? {
+                textStyles: cleanTextStyles({
+                  ...cfg.textStyles,
+                  ...Object.fromEntries(Object.entries(textStyles).map(([k, v]) => [k, { ...cfg.textStyles?.[k as TextStyleId], ...v }])),
+                }),
+              }
+            : {}),
+          ...(noteMargins ? { noteMargins: cleanNoteMargins({ ...cleanNoteMargins(cfg.noteMargins), ...noteMargins }) } : {}),
           ...(editorFont !== undefined ? { editorFont: fontSettingValue(editorFont) ?? cfg.editorFont } : {}),
         };
         await deps.writeAppConfig(next);
         send('osmium:appConfigChanged', next);
-        return { style: appearance.style, editorFont: next.editorFont ?? 'inter' };
+        if (uiScale !== undefined) deps.applyUiScale?.(next.uiScale ?? uiScale);
+        return { style: appearance.style, editorFont: next.editorFont ?? 'inter', theme: next.theme?.presetId, uiScale: next.uiScale };
       },
       saveGraphSettings: async (graph: GraphSettings) => {
         const cfg = deps.vaultService.getConfig();

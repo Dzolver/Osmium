@@ -11,7 +11,7 @@ const formatBytes = (n?: number) => {
 const METHOD_NOTE: Record<NonNullable<UpdaterStatus['method']>, string> = {
   patch: 'Small update — installs in a few seconds, no reinstall.',
   installer: 'Full update — Osmium downloads the new version and installs it when it restarts.',
-  manual: 'This copy of Osmium can’t update itself (portable or .deb version, or no build for your system yet). Download the new version from GitHub.',
+  manual: 'This copy of Osmium can’t update itself (Mac, portable or .deb version). Download the new version from GitHub and install it over this one.',
 };
 
 const timeAgo = (t?: number) => {

@@ -25,6 +25,8 @@ export interface InstallContext {
   isPortable: boolean;
   /** The installed shell is new enough to verify signed live patches. */
   installerSecure: boolean;
+  /** The Mac app carries an Apple Developer ID signature (needed to replace itself). */
+  macSigned?: boolean;
   /** Version of the installed app shell (not counting live patches). */
   installerVersion: string;
 }
@@ -106,8 +108,10 @@ export function installerMetadataFor(platform: string): string | null {
 /**
  * Decide how this install can update to `release`:
  *  - patch: a signed live patch is attached and this install can verify it (fast, no reinstall)
- *  - installer: download the full installer in the app (Windows setup, macOS, AppImage)
- *  - manual: open the release page (portable exe, .deb, or no build for this platform yet)
+ *  - installer: download the full installer in the app (Windows setup, AppImage)
+ *  - manual: open the release page (Mac, portable exe, .deb, or no build for this platform yet).
+ *    macOS only lets an app replace itself when it is signed with an Apple Developer ID, which
+ *    Osmium isn't, so a Mac update is downloaded and dragged into Applications.
  * `minInstallerVersion` comes from the release's live-patch.json when known.
  */
 export function chooseUpdateMethod(
@@ -122,7 +126,7 @@ export function chooseUpdateMethod(
   const meta = installerMetadataFor(ctx.platform);
   const canSelfInstall =
     (ctx.platform === 'win32' && !ctx.isPortable) ||
-    ctx.platform === 'darwin' ||
+    (ctx.platform === 'darwin' && ctx.macSigned === true) ||
     (ctx.platform === 'linux' && ctx.isAppImage);
   if (meta && canSelfInstall && release.assets.includes(meta)) return 'installer';
   return 'manual';

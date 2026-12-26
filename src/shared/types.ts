@@ -614,9 +614,24 @@ export interface VaultSnapshot {
 export type CanvasSide = 'top' | 'right' | 'bottom' | 'left';
 export type CanvasEdgeEnd = 'none' | 'arrow';
 
+/** How a text card is drawn. Unknown to older versions, which show a plain card. */
+export type CanvasShape = 'card' | 'step' | 'decision' | 'pill' | 'ellipse' | 'sticky' | 'plain';
+
+export interface CanvasTextStyle {
+  /** A bundled font id or the name of an installed font. */
+  font?: string;
+  size?: number;
+  bold?: boolean;
+  italic?: boolean;
+  strike?: boolean;
+  align?: 'left' | 'center' | 'right' | 'justify';
+  valign?: 'top' | 'middle' | 'bottom';
+}
+
 export interface CanvasNode {
   id: string;
-  type: 'text' | 'file' | 'image';
+  /** `group` is a frame; `map` shows the notes linked with `files`. */
+  type: 'text' | 'file' | 'image' | 'group' | 'map';
   x: number;
   y: number;
   width: number;
@@ -625,6 +640,14 @@ export interface CanvasNode {
   text?: string;
   file?: string;
   subpath?: string;
+  shape?: CanvasShape;
+  style?: CanvasTextStyle;
+  /** Name of a frame. */
+  label?: string;
+  /** Notes in the middle of a note map. */
+  files?: string[];
+  /** When this item last changed; the newer copy wins when two people edit at once. */
+  mod?: number;
 }
 
 export interface CanvasEdge {
@@ -637,11 +660,19 @@ export interface CanvasEdge {
   toEnd?: CanvasEdgeEnd;
   color?: string;
   label?: string;
+  /** Right angles unless set. */
+  path?: 'straight' | 'curve';
+  dash?: boolean;
+  thick?: boolean;
+  mod?: number;
 }
 
 export interface CanvasDocument {
   nodes: CanvasNode[];
   edges: CanvasEdge[];
+  /** Ids of deleted items and when, so a copy that arrives late doesn't bring them back. */
+  gone?: Record<string, number>;
+  /** Written by versions before 0.19; the view is now kept per person. */
   viewport?: {
     x: number;
     y: number;

@@ -47,7 +47,7 @@ lines.push(`| 🪟 **Windows** 10 or 11 | ${link(`Osmium-Setup-${version}.exe`)}
 lines.push(`| 🪟 Windows, without installing | ${link(`Osmium-${version}-portable.exe`)} — runs straight from a folder or USB stick |`);
 if (withoutMac) {
   lines.push(
-    `| 🍎 **Mac** | Coming soon — the Mac build will be added to this page shortly. Until then, keep using your current version or get it from the [previous releases](https://github.com/${repo}/releases) |`
+    `| 🍎 **Mac** | Being built — it is added to this page when it is ready. Until then, keep using your current version or get it from the [previous releases](https://github.com/${repo}/releases) |`
   );
 } else {
   lines.push(`| 🍎 **Mac with Apple chip** (M1, M2, M3, M4…) | ${link(`Osmium-${version}-mac-arm64.dmg`)} |`);
@@ -60,7 +60,7 @@ if (!withoutMac) {
   lines.push('**Not sure which Mac you have?** Click the Apple menu → *About This Mac*. If it says **Chip: Apple M…**, choose *Apple chip*; if it says **Processor: Intel**, choose *Intel*.');
   lines.push('');
 }
-lines.push('**Already using Osmium?** You don’t need to download anything — Osmium updates itself and will ask you to restart.');
+lines.push('**Already using Osmium?** On Windows and with the Linux AppImage you don’t need to download anything: choose **Update now** in Osmium. On a Mac, download the new version and replace the old one in *Applications*.');
 lines.push('');
 if (entry) {
   lines.push("## ✨ What's new");

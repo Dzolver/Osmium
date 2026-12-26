@@ -1,16 +1,18 @@
 import React from 'react';
 import { FileText, KanbanSquare, LayoutGrid } from 'lucide-react';
 import { getPosixBasename, KANBAN_CARD_COLORS, stripMdExtension } from '../../../shared/constants';
-import { shownColor } from '../../../shared/colorVision';
+import { safeCardColor } from '../../../shared/colorVision';
 import type { KanbanCardColor } from '../../../shared/types';
 
 export const COLOR_KEYS = Object.keys(KANBAN_CARD_COLORS) as KanbanCardColor[];
 
 /** `--card` for the styles. Without a color it is reset, so a card doesn't take its column's. */
 export function cardTint(color: KanbanCardColor): React.CSSProperties {
+  const safe = safeCardColor(color);
+  if (safe) return { '--card': safe } as React.CSSProperties;
   const hex = color !== 'default' ? KANBAN_CARD_COLORS[color]?.border : undefined;
   // The stored colors are quiet border shades: move them a little toward the text to stand out.
-  return { '--card': hex ? `color-mix(in oklab, ${shownColor(hex)} var(--card-strength), var(--text-primary))` : 'initial' } as React.CSSProperties;
+  return { '--card': hex ? `color-mix(in oklab, ${hex} var(--card-strength), var(--text-primary))` : 'initial' } as React.CSSProperties;
 }
 
 export function linkName(path: string): string {

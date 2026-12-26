@@ -230,6 +230,88 @@ describe('Osmium MCP bridge (end-to-end)', () => {
     await client.close();
   }, 30_000);
 
+  it('0.19: moodboards with shapes, frames, note maps, arrows and tidying', async () => {
+    const client = await connect();
+    const call = (args: Record<string, unknown>) => client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/Flow', ...args } });
+    let r = await call({
+      op: 'create',
+      addNodes: [
+        { id: 's', type: 'text', shape: 'pill', text: 'Start', color: 'sage' },
+        { id: 'q', type: 'text', shape: 'decision', text: 'Ready?', connectFrom: 's', style: { bold: true, align: 'center' } },
+        { id: 'y', type: 'text', shape: 'step', text: 'Go', connectFrom: 'q', edgeLabel: 'Yes' },
+        { id: 'n', type: 'text', shape: 'step', text: 'Wait', connectFrom: 'q', edgeLabel: 'No' },
+        { id: 'f', type: 'group', label: 'Cast', x: 0, y: 900 },
+        { id: 'm', type: 'map', files: ['Iron Pact'], inFrame: 'f' },
+        { id: 'big', type: 'text', text: 'x', width: 700, inFrame: 'f' },
+      ],
+      addEdges: [{ id: 'back', fromNode: 'n', toNode: 'q', path: 'curve', dash: true, color: 'rose' }],
+      tidy: { direction: 'right' },
+    });
+    expect(r.isError, textOf(r)).toBeFalsy();
+    const read = async () => JSON.parse(await vault.readFile('Maps/Flow.canvas'));
+    let d = await read();
+    const at = (id: string) => d.nodes.find((n: { id: string }) => n.id === id);
+    expect(at('s').x).toBeLessThan(at('q').x);
+    expect(at('q').x).toBeLessThan(at('y').x);
+    expect(at('m').files).toEqual(['Iron Pact.md']);
+    const f = at('f');
+    for (const id of ['m', 'big']) {
+      expect(at(id).y).toBeGreaterThan(f.y);
+      expect(at(id).x + at(id).width).toBeLessThanOrEqual(f.x + f.width);
+      expect(at(id).y + at(id).height).toBeLessThanOrEqual(f.y + f.height);
+    }
+    expect(d.edges.find((e: { id: string }) => e.id === 'back')).toMatchObject({ path: 'curve', dash: true, color: 'rose' });
+
+    r = await call({ op: 'edit', updateNodes: [{ id: 'q', style: { size: 20 }, color: 'amber' }], updateEdges: [{ id: 'back', path: 'elbow', label: 'again' }], removeIds: ['y'] });
+    expect(r.isError, textOf(r)).toBeFalsy();
+    d = await read();
+    expect(at('q')).toMatchObject({ style: { bold: true, size: 20 }, color: 'amber', text: 'Ready?' });
+    expect(d.edges.find((e: { id: string }) => e.id === 'back').path).toBeUndefined();
+    expect(d.edges.some((e: { toNode: string }) => e.toNode === 'y')).toBe(false);
+    expect(d.gone.y).toBeGreaterThan(0); // an open board removes it too
+    const seen = JSON.parse(textOf(await call({ op: 'read' })));
+    expect(seen.frames).toEqual([{ id: 'f', label: 'Cast' }]);
+    expect(JSON.stringify(seen)).not.toContain('"mod"');
+
+    r = await call({ op: 'edit', addNodes: [{ type: 'map', files: ['No Such Note'] }] });
+    expect(r.isError).toBe(true);
+    r = await call({ op: 'edit', addNodes: [{ id: 'q', type: 'text' }] });
+    expect(r.isError).toBe(true);
+    // A damaged board is left alone.
+    await vault.writeFile('Maps/Broken.canvas', '{"nodes": [');
+    r = await call({ path: 'Maps/Broken', op: 'edit', addNodes: [{ type: 'text', text: 'x' }] });
+    expect(r.isError).toBe(true);
+    expect(await vault.readFile('Maps/Broken.canvas')).toBe('{"nodes": [');
+    r = await client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/Mind2', op: 'create', template: 'mindmap' } });
+    expect(JSON.parse(await vault.readFile('Maps/Mind2.canvas')).nodes.length).toBe(7);
+    await client.close();
+  }, 30_000);
+
+  it('0.19: kanban columns and archive, note templates', async () => {
+    const client = await connect();
+    const k = (args: Record<string, unknown>) => client.callTool({ name: 'osmium_kanban', arguments: { path: 'Tasks', ...args } });
+    await k({ op: 'create' });
+    const read = async () => JSON.parse(textOf(await k({ op: 'read', archived: true })));
+    let b = await read();
+    const [first, second] = b.columns.map((c: { id: string }) => c.id);
+    await k({ op: 'add_card', columnId: first, title: 'One' });
+    await k({ op: 'color_column', columnId: first, color: 'rose' });
+    await k({ op: 'move_column', columnId: first, targetIndex: 1 });
+    await k({ op: 'archive_column_cards', columnId: first });
+    b = await read();
+    expect(b.columns[1]).toMatchObject({ id: first, color: 'rose', cards: [] });
+    expect(b.archived[0]).toMatchObject({ title: 'One' });
+    await k({ op: 'restore_card', cardId: b.archived[0].id, columnId: second });
+    b = await read();
+    expect(b.columns[0].cards[0].title).toBe('One');
+    expect((await k({ op: 'delete_card', cardId: 'nope' })).isError).toBe(true);
+    const n = await client.callTool({ name: 'osmium_create_note', arguments: { path: 'People/Bren', template: 'profile' } });
+    expect(n.isError).toBeFalsy();
+    expect(await vault.readFile('People/Bren.md')).toMatch(/# Bren/);
+    expect((await client.callTool({ name: 'osmium_create_note', arguments: { path: 'X', template: 'profile', content: 'y' } })).isError).toBe(true);
+    await client.close();
+  }, 30_000);
+
   it('0.10: graph groups & views, images in notes, gallery, canvas auto-placement', async () => {
     const client = await connect();
     const tools = (await client.listTools()).tools.map((t) => t.name);

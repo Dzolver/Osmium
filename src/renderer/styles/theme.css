@@ -2184,50 +2184,8 @@ html[data-appearance='glass'] .graph-controls {
   color: var(--text-muted);
 }
 
-/* ---------- Canvas cards (0.10) ---------- */
-.canvas-card-text {
-  flex: 1;
-  width: 100%;
-  padding: 12px;
-  font-size: 13px;
-  line-height: 1.55;
-  color: inherit;
-  color: var(--text-primary);
-  white-space: pre-wrap;
-  overflow: hidden;
-  font-family: inherit;
-  user-select: none;
-}
-textarea.canvas-card-text {
-  user-select: text;
-  cursor: text;
-}
-.canvas-card-placeholder {
-  color: var(--text-muted);
-  font-style: italic;
-}
-.canvas-connect-menu {
-  z-index: 50;
-  min-width: 230px;
-}
-.canvas-connect-menu .context-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .context-menu-item.muted {
   color: var(--text-muted);
-}
-.canvas-connect-search {
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 240px;
-}
-.canvas-connect-results {
-  max-height: 220px;
-  overflow-y: auto;
 }
 .ellipsis {
   overflow: hidden;

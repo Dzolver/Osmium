@@ -1,6 +1,6 @@
 {
   "name": "osmium",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "Local-first desktop Markdown knowledge and world-building workspace",
   "license": "AGPL-3.0-only",
   "author": {
@@ -36,7 +36,8 @@
     "secrets:scan": "node scripts/scan-secrets.mjs",
     "bench:strata": "esbuild scripts/bench/strataBench.ts --bundle --platform=node --format=esm --outfile=.bench/strataBench.mjs --log-level=warning && node --max-old-space-size=8000 .bench/strataBench.mjs",
     "speech": "node scripts/fetch-speech.mjs",
-    "speech:check": "node scripts/check-speech.mjs"
+    "speech:check": "node scripts/check-speech.mjs",
+    "check:mac": "node scripts/check-mac-app.mjs"
   },
   "build": {
     "npmRebuild": false,
@@ -192,7 +193,10 @@
       ],
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Osmium turns your speech into text on this Mac when you press Record."
-      }
+      },
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
     },
     "publish": [
       {

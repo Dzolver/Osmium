@@ -2,6 +2,17 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.19.0 — Moodboard (2026-12-26)
+
+- **Moodboard: adding:** Right-click for a searchable list, hold right-click and press a key, or press the key alone. New: flowchart shapes, sticky notes, text, frames and 5 templates. Click a dot on a card to add the next one, already connected.
+- **Moodboard: arrows:** Arrows now use right angles, go around cards and have larger heads. You can color, label, dash, thicken, curve or straighten them. Press Delete to remove one. Arrows on existing boards change too.
+- **Moodboard: editing:** New: drag a box to select several items, align, space or tidy them, undo and redo, copy and paste, and set font, size, style and alignment. Dragging empty space now selects; drag with the right button to move the board.
+- **Moodboard: notes:** New: note map cards show the notes linked with one or more notes; click the graph to open it. A text card can be turned into a note.
+- **Moodboard: sharing:** New: present frames one by one, and save the board as a PNG or PDF. In a live session you see other people's pointers and selections.
+- **Fixed:** A board that was open ignored changes made by other people or by Claude, and could overwrite them. Changes are now combined.
+- **Update message:** New: a message at the bottom right when an update is available, with Update now and Later. Later hides it for a day.
+- **Mac and Claude (MCP):** Mac builds are back for Apple and Intel chips; Mac updates open the download page. Claude's tools now cover the new moodboard, kanban columns and archive, note templates, themes, text styles and opening views.
+
 ## 0.18.0 — Board and Gallery (2026-12-26)
 
 - **A Lighter Kanban Board:** Columns and cards are redrawn without the boxes and rows of buttons. A card shows its color, summary, linked notes and comments, and lifts when you point at it. Drag one and a gap opens where it will land. Column colors, moving, archiving and deleting are under ••• at the top of each column.

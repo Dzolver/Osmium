@@ -1,1201 +1,1496 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, Grid3x3, Maximize, Minus, MonitorPlay, Plus, Redo2, Undo2, X } from 'lucide-react';
+import { classifyAttachment, getPosixBasename } from '../../../shared/constants';
 import {
-  ArrowRight,
-  ExternalLink,
-  FileText,
-  Grid,
-  ImagePlus,
-  Minus,
-  Plus,
-  RotateCcw,
-  StickyNote,
-  Trash2,
-} from 'lucide-react';
-import { CANVAS_CARD_COLORS, classifyAttachment } from '../../../shared/constants';
-import { findFreeSpot, placeAtConnectorEnd } from '../../../shared/canvasLayout';
-import { useAppearance } from '../../theme/useAppearance';
+  applyCanvasPatch, boundsOf, canvasPatch, CANVAS_GRID, cleanCanvasEdge, cleanCanvasNode, commitCanvas, copyItems, emptyCanvas, framesInOrder,
+  isInside, mergeCanvas, parseCanvas, patchIsEmpty, sameCanvas, serializeCanvas, snapTo, tidyCanvas, type Box, type CanvasPatch,
+} from '../../../shared/canvas/canvasDoc';
+import { dist, EdgeRouter, facingSide, nearestSide, OPPOSITE, portOf, routeElbow, SIDE_DIR, type Pt } from '../../../shared/canvas/canvasRoute';
+import { buildTemplate, CANVAS_ELEMENTS, CANVAS_TEMPLATES, canvasElement, newElement, type CanvasElementId } from '../../../shared/canvas/canvasElements';
 import type {
-  CanvasDocument,
-  CanvasEdge,
-  CanvasNode,
-  CanvasSide,
-  ParsedNote,
-  VaultEntry,
+  CanvasDocument, CanvasEdge, CanvasNode, CanvasShape, CanvasSide, CanvasTextStyle, ParsedNote, UserProfile, VaultEntry, VaultSnapshot,
 } from '../../../shared/types';
+import { isMac } from '../../commands/commands';
+import { linkName } from '../Kanban/kanbanParts';
+import { MenuButton, MenuItem } from '../Common/MenuButton';
+import { BoardCard, type CardActions } from './BoardCard';
+import { BoardEdge, BoardLabel, DraftEdge } from './BoardEdges';
+import { newId } from './boardLook';
+import { BoardMenu, type BoardMenuState } from './BoardMenu';
+import { BoardToolbar, type ArrangeKind } from './BoardToolbar';
+import { useBoardPeers } from './boardPeers';
+import { boardPdf, boardPng } from './exportBoard';
 
 interface MoodboardCanvasProps {
   canvasPath: string;
   rawContent: string;
   entries: VaultEntry[];
   notes: Record<string, ParsedNote>;
-  onSaveCanvas: (nextJson: string) => void;
+  backlinks: VaultSnapshot['backlinksByTarget'];
+  /** A live session is on. */
+  live: boolean;
+  readOnly: boolean;
+  profile: UserProfile | null;
+  /** Write the board to its file now. */
+  onSave: (json: string) => Promise<void>;
   onImportImage: (absPath: string) => Promise<string | null>;
+  onPasteImages: (files: File[]) => Promise<string[]>;
+  onCreateNote: (title: string, text: string) => Promise<string>;
   onOpenNote: (path: string) => void;
+  onToast: (message: string) => void;
+  renderGraph: (files: string[]) => React.ReactNode;
 }
 
-const GRID_SIZE = 24;
+interface View {
+  x: number;
+  y: number;
+  zoom: number;
+}
+type Client = { clientX: number; clientY: number };
 
-function parseCanvas(raw: string): CanvasDocument {
+const SAVE_AFTER = 300;
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 3;
+const CLIP_TYPE = 'application/x-osmium-board';
+const NO_IDS: ReadonlySet<string> = new Set();
+const mod = (e: { ctrlKey: boolean; metaKey: boolean }) => e.ctrlKey || e.metaKey;
+
+/** Boards that still have something to write (see flushBoards). */
+const waiting = new Set<() => Promise<void>>();
+/** Write every open board now, e.g. before a live session starts. */
+export const flushBoards = () => Promise.all([...waiting].map((f) => f())).then(() => undefined);
+
+const viewKey = (path: string) => `osmium.board.view:${path}`;
+function savedView(path: string): View | null {
   try {
-    const parsed = JSON.parse(raw) as Partial<CanvasDocument>;
-    return {
-      nodes: Array.isArray(parsed.nodes) ? parsed.nodes : [],
-      edges: Array.isArray(parsed.edges) ? parsed.edges : [],
-      viewport: parsed.viewport ?? { x: 80, y: 80, zoom: 1 },
-    };
+    const v = JSON.parse(localStorage.getItem(viewKey(path)) ?? 'null') as View | null;
+    return v && [v.x, v.y, v.zoom].every(Number.isFinite) && v.zoom >= MIN_ZOOM && v.zoom <= MAX_ZOOM ? v : null;
   } catch {
-    return { nodes: [], edges: [], viewport: { x: 80, y: 80, zoom: 1 } };
+    return null;
   }
 }
 
-function getPortPosition(node: CanvasNode, side: CanvasSide): { x: number; y: number } {
-  switch (side) {
-    case 'top':
-      return { x: node.x + node.width / 2, y: node.y };
-    case 'right':
-      return { x: node.x + node.width, y: node.y + node.height / 2 };
-    case 'bottom':
-      return { x: node.x + node.width / 2, y: node.y + node.height };
-    case 'left':
-      return { x: node.x, y: node.y + node.height / 2 };
-  }
+/** Follow the pointer until it is released. */
+function track(onMove: (e: PointerEvent) => void, onUp?: (e: PointerEvent) => void): void {
+  const up = (e: PointerEvent) => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    onUp?.(e);
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
 }
 
-export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = ({
-  canvasPath,
-  rawContent,
-  entries,
-  notes,
-  onSaveCanvas,
-  onImportImage,
-  onOpenNote,
-}) => {
-  const initialDoc = useMemo(() => parseCanvas(rawContent), [canvasPath]);
-  const [doc, setDoc] = useState<CanvasDocument>(initialDoc);
-  const [snapToGrid, setSnapToGrid] = useState(true);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const [showNotePicker, setShowNotePicker] = useState(false);
-  const [noteQuery, setNoteQuery] = useState('');
-  /** Text card being edited (double-click); otherwise the whole card drags. */
-  const [editingId, setEditingId] = useState<string | null>(null);
-  /** A connector dropped on empty space: offer what to create there. */
-  const [pendingConnect, setPendingConnect] = useState<{
-    fromNodeId: string;
-    fromSide: CanvasSide;
-    wx: number;
-    wy: number;
-    sx: number;
-    sy: number;
-    mode: 'menu' | 'note';
-  } | null>(null);
-  const [connectQuery, setConnectQuery] = useState('');
-  const eink = useAppearance() === 'eink';
+export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
+  const { canvasPath, rawContent, entries, notes, backlinks, live, readOnly, profile } = props;
+  const propsRef = useRef(props);
+  propsRef.current = props;
 
-  // Pending edge drag state
-  const [connectingFrom, setConnectingFrom] = useState<{
-    nodeId: string;
-    side: CanvasSide;
-    mouseWorldX: number;
-    mouseWorldY: number;
-  } | null>(null);
+  const [doc, setDocState] = useState<CanvasDocument>(() => parseCanvas(rawContent) ?? emptyCanvas());
+  const [damaged, setDamaged] = useState(() => parseCanvas(rawContent) === null);
+  const [view, setViewState] = useState<View>(() => savedView(canvasPath) ?? { x: 60, y: 60, zoom: 1 });
+  const [selected, setSelectedState] = useState<ReadonlySet<string>>(NO_IDS);
+  const [editing, setEditingState] = useState<string | null>(null);
+  const [menu, setMenuState] = useState<(BoardMenuState & { at: Pt; from?: { node: string; side: CanvasSide }; edit?: string }) | null>(null);
+  const [draft, setDraft] = useState<{ points: Pt[]; target: string | null } | null>(null);
+  const [guides, setGuides] = useState<Array<{ x?: number; y?: number; from: number; to: number }>>([]);
+  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [snapOn, setSnapOn] = useState(true);
+  const [openMap, setOpenMap] = useState<string[] | null>(null);
+  const [slide, setSlide] = useState<number | null>(null);
+  const [glide, setGlide] = useState(false);
+  const [size, setSize] = useState({ w: 1200, h: 800 });
+  const [canUndo, setCanUndo] = useState({ undo: false, redo: false });
 
+  const root = useRef<HTMLDivElement>(null);
+  const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  stageRef.current = stage;
+
+  // The newest values, for handlers that outlive a render.
   const docRef = useRef(doc);
-  docRef.current = doc;
-  const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
-
-  useEffect(() => {
-    setDoc(parseCanvas(rawContent));
-    setSelectedNodeId(null);
-    setSelectedEdgeId(null);
-  }, [canvasPath]);
-
-  const scheduleSave = (nextDoc: CanvasDocument) => {
-    setDoc(nextDoc);
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
-      onSaveCanvas(JSON.stringify(nextDoc, null, 2));
-    }, 240);
-  };
-
-  const snap = (v: number) => (snapToGrid ? Math.round(v / GRID_SIZE) * GRID_SIZE : v);
-
-  const viewport = doc.viewport ?? { x: 80, y: 80, zoom: 1 };
-
-  const screenToWorld = (clientX: number, clientY: number) => {
-    const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect) return { x: 0, y: 0 };
-    return {
-      x: (clientX - rect.left - viewport.x) / viewport.zoom,
-      y: (clientY - rect.top - viewport.y) / viewport.zoom,
-    };
-  };
-
-  /** A free spot near the middle of the view, so new cards never stack on top of each other. */
-  const spotNearCenter = (w: number, h: number, extra: CanvasNode[] = []) => {
-    const center = screenToWorld(
-      (stageRef.current?.getBoundingClientRect().left ?? 0) + (stageRef.current?.clientWidth ?? 800) / 2,
-      (stageRef.current?.getBoundingClientRect().top ?? 0) + (stageRef.current?.clientHeight ?? 600) / 2
-    );
-    return findFreeSpot([...docRef.current.nodes, ...extra], center.x, center.y, w, h, GRID_SIZE);
-  };
-
-  // Panning background
-  const handleStageMouseDown = (e: React.MouseEvent) => {
-    if (e.target !== stageRef.current && !(e.target as HTMLElement).dataset.canvasBg) {
-      return;
-    }
-    setSelectedNodeId(null);
-    setSelectedEdgeId(null);
-    setEditingId(null);
-    setPendingConnect(null);
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const origX = viewport.x;
-    const origY = viewport.y;
-
-    const onMove = (ev: MouseEvent) => {
-      const nextViewport = {
-        ...viewport,
-        x: origX + (ev.clientX - startX),
-        y: origY + (ev.clientY - startY),
-      };
-      scheduleSave({ ...docRef.current, viewport: nextViewport });
-    };
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
-
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const factor = e.deltaY < 0 ? 1.09 : 0.92;
-    const nextZoom = Math.min(2.5, Math.max(0.25, viewport.zoom * factor));
-    const wx = (sx - viewport.x) / viewport.zoom;
-    const wy = (sy - viewport.y) / viewport.zoom;
-
-    scheduleSave({
-      ...doc,
-      viewport: {
-        zoom: nextZoom,
-        x: sx - wx * nextZoom,
-        y: sy - wy * nextZoom,
-      },
-    });
-  };
-
-  const startDragNode = (e: React.MouseEvent, node: CanvasNode) => {
-    if ((e.target as HTMLElement).closest('textarea, input, button, [data-port]')) {
-      return;
-    }
-    e.stopPropagation();
-    setSelectedNodeId(node.id);
-    setSelectedEdgeId(null);
-
-    const startWorld = screenToWorld(e.clientX, e.clientY);
-    const origX = node.x;
-    const origY = node.y;
-
-    const onMove = (ev: MouseEvent) => {
-      const curWorld = screenToWorld(ev.clientX, ev.clientY);
-      const nx = snap(origX + (curWorld.x - startWorld.x));
-      const ny = snap(origY + (curWorld.y - startWorld.y));
-      scheduleSave({
-        ...docRef.current,
-        nodes: docRef.current.nodes.map((n) => (n.id === node.id ? { ...n, x: nx, y: ny } : n)),
-      });
-    };
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
-
-  const startResizeNode = (e: React.MouseEvent, node: CanvasNode) => {
-    e.stopPropagation();
-    e.preventDefault();
-    const startWorld = screenToWorld(e.clientX, e.clientY);
-    const origW = node.width;
-    const origH = node.height;
-
-    const onMove = (ev: MouseEvent) => {
-      const curWorld = screenToWorld(ev.clientX, ev.clientY);
-      const nw = Math.max(160, snap(origW + (curWorld.x - startWorld.x)));
-      const nh = Math.max(96, snap(origH + (curWorld.y - startWorld.y)));
-      scheduleSave({
-        ...docRef.current,
-        nodes: docRef.current.nodes.map((n) =>
-          n.id === node.id ? { ...n, width: nw, height: nh } : n
-        ),
-      });
-    };
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
-
-  const startConnectPort = (e: React.MouseEvent, node: CanvasNode, side: CanvasSide) => {
-    e.stopPropagation();
-    e.preventDefault();
-    const pos = getPortPosition(node, side);
-    setConnectingFrom({
-      nodeId: node.id,
-      side,
-      mouseWorldX: pos.x,
-      mouseWorldY: pos.y,
-    });
-
-    const onMove = (ev: MouseEvent) => {
-      const w = screenToWorld(ev.clientX, ev.clientY);
-      setConnectingFrom((prev) =>
-        prev ? { ...prev, mouseWorldX: w.x, mouseWorldY: w.y } : null
-      );
-    };
-
-    const onUp = (ev: MouseEvent) => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      const w = screenToWorld(ev.clientX, ev.clientY);
-
-      // Find target node under cursor
-      const targetNode = docRef.current.nodes.find(
-        (n) =>
-          n.id !== node.id &&
-          w.x >= n.x - 14 &&
-          w.x <= n.x + n.width + 14 &&
-          w.y >= n.y - 14 &&
-          w.y <= n.y + n.height + 14
-      );
-
-      if (targetNode) {
-        // Choose closest side on target node
-        const sides: CanvasSide[] = ['top', 'right', 'bottom', 'left'];
-        let bestSide: CanvasSide = 'left';
-        let bestDist = Infinity;
-        for (const s of sides) {
-          const p = getPortPosition(targetNode, s);
-          const d = Math.hypot(p.x - w.x, p.y - w.y);
-          if (d < bestDist) {
-            bestDist = d;
-            bestSide = s;
-          }
+  const viewRef = useRef(view);
+  const selRef = useRef(selected);
+  const editRef = useRef(editing);
+  const menuRef = useRef(menu);
+  const slideRef = useRef(slide);
+  slideRef.current = slide;
+  const setDoc = useCallback((d: CanvasDocument) => {
+    docRef.current = d;
+    setDocState(d);
+  }, []);
+  const setSelected = useCallback((ids: Iterable<string>) => {
+    const next = new Set(ids);
+    if (next.size === selRef.current.size && [...next].every((i) => selRef.current.has(i))) return;
+    selRef.current = next;
+    setSelectedState(next);
+  }, []);
+  const setMenu = useCallback((m: typeof menu) => {
+    menuRef.current = m;
+    setMenuState(m);
+    if (!m) setDraft(null);
+  }, []);
+  const viewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const setView = useCallback(
+    (v: View) => {
+      viewRef.current = v;
+      setViewState(v);
+      if (slideRef.current !== null) return;
+      if (viewTimer.current) clearTimeout(viewTimer.current);
+      viewTimer.current = setTimeout(() => {
+        try {
+          localStorage.setItem(viewKey(canvasPath), JSON.stringify(v));
+        } catch {
+          /* storage unavailable */
         }
-        const newEdge: CanvasEdge = {
-          id: `edge-${Date.now()}`,
-          fromNode: node.id,
-          fromSide: side,
-          toNode: targetNode.id,
-          toSide: bestSide,
-          fromEnd: 'none',
-          toEnd: 'arrow',
-          color: 'default',
-        };
-        scheduleSave({
-          ...docRef.current,
-          edges: [...docRef.current.edges, newEdge],
-        });
-        setSelectedEdgeId(newEdge.id);
-      } else {
-        // Dropped on empty space: offer to create something there, already connected.
-        const start = getPortPosition(node, side);
-        const rect = stageRef.current?.getBoundingClientRect();
-        if (rect && Math.hypot(w.x - start.x, w.y - start.y) > 30) {
-          setConnectQuery('');
-          setPendingConnect({
-            fromNodeId: node.id,
-            fromSide: side,
-            wx: w.x,
-            wy: w.y,
-            sx: ev.clientX - rect.left,
-            sy: ev.clientY - rect.top,
-            mode: 'menu',
-          });
-        }
-      }
-      setConnectingFrom(null);
-    };
-
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
-
-  const addTextCard = () => {
-    const spot = spotNearCenter(264, 144);
-    const card: CanvasNode = {
-      id: `node-${Date.now()}`,
-      type: 'text',
-      x: spot.x,
-      y: spot.y,
-      width: 264,
-      height: 144,
-      color: 'default',
-      text: '',
-    };
-    scheduleSave({ ...docRef.current, nodes: [...docRef.current.nodes, card] });
-    setSelectedNodeId(card.id);
-    setEditingId(card.id);
-  };
-
-  /** Create a card at the end of a connector dropped on empty space, connected to its start. */
-  const createConnected = (kind: 'text' | 'note' | 'image', file?: string) => {
-    const pc = pendingConnect;
-    if (!pc) return;
-    const from = docRef.current.nodes.find((n) => n.id === pc.fromNodeId);
-    if (!from) return setPendingConnect(null);
-    const size =
-      kind === 'text' ? { w: 264, h: 144 } : kind === 'note' ? { w: 288, h: 168 } : { w: 288, h: 216 };
-    const start = getPortPosition(from, pc.fromSide);
-    const place = placeAtConnectorEnd(start, { x: pc.wx, y: pc.wy }, size.w, size.h);
-    const card: CanvasNode = {
-      id: `node-${Date.now()}`,
-      type: kind === 'note' ? 'file' : kind,
-      x: Math.round(place.x),
-      y: Math.round(place.y),
-      width: size.w,
-      height: size.h,
-      color: kind === 'note' ? 'teal' : 'default',
-      ...(kind === 'text' ? { text: '' } : { file }),
-    };
-    const edge: CanvasEdge = {
-      id: `edge-${Date.now()}`,
-      fromNode: from.id,
-      fromSide: pc.fromSide,
-      toNode: card.id,
-      toSide: place.side,
-      fromEnd: 'none',
-      toEnd: 'arrow',
-      color: 'default',
-    };
-    scheduleSave({
-      ...docRef.current,
-      nodes: [...docRef.current.nodes, card],
-      edges: [...docRef.current.edges, edge],
-    });
-    setSelectedNodeId(card.id);
-    if (kind === 'text') setEditingId(card.id);
-    setPendingConnect(null);
-  };
-
-  const createConnectedImage = async () => {
-    const paths = await window.osmium.pickImageFiles();
-    if (paths.length === 0) return setPendingConnect(null);
-    const rel = await onImportImage(paths[0]);
-    if (rel) createConnected('image', rel);
-    else setPendingConnect(null);
-  };
-
-  const addNoteCard = (notePath: string) => {
-    const spot = spotNearCenter(288, 168);
-    const card: CanvasNode = {
-      id: `node-${Date.now()}`,
-      type: 'file',
-      x: spot.x,
-      y: spot.y,
-      width: 288,
-      height: 168,
-      color: 'teal',
-      file: notePath,
-    };
-    scheduleSave({ ...docRef.current, nodes: [...docRef.current.nodes, card] });
-    setSelectedNodeId(card.id);
-    setShowNotePicker(false);
-    setNoteQuery('');
-  };
-
-  const addImagesFromPicker = async () => {
-    const paths = await window.osmium.pickImageFiles();
-    if (paths.length === 0) return;
-    const added: CanvasNode[] = [];
-    for (let i = 0; i < paths.length; i++) {
-      const vaultRel = await onImportImage(paths[i]);
-      if (vaultRel) {
-        const spot = spotNearCenter(288, 216, added);
-        added.push({
-          id: `node-${Date.now()}-${i}`,
-          type: 'image',
-          x: spot.x,
-          y: spot.y,
-          width: 288,
-          height: 216,
-          color: 'default',
-          file: vaultRel,
-        });
-      }
-    }
-    if (added.length > 0) {
-      scheduleSave({ ...docRef.current, nodes: [...docRef.current.nodes, ...added] });
-      setSelectedNodeId(added[0].id);
-    }
-  };
-
-  const handleDropOnCanvas = async (e: React.DragEvent) => {
-    e.preventDefault();
-    const world = screenToWorld(e.clientX, e.clientY);
-
-    // 1. Dropped from Vault Explorer
-    const vaultPath = e.dataTransfer.getData('text/osmium-path');
-    if (vaultPath) {
-      const entry = entries.find((item) => item.path === vaultPath);
-      if (!entry || entry.kind === 'folder') return;
-      const isImg =
-        entry.kind === 'attachment' && classifyAttachment(entry.extension) === 'image';
-      const spot = findFreeSpot(docRef.current.nodes, world.x, world.y, 264, isImg ? 216 : 168, GRID_SIZE);
-      const card: CanvasNode = {
-        id: `node-${Date.now()}`,
-        type: isImg ? 'image' : 'file',
-        x: spot.x,
-        y: spot.y,
-        width: 264,
-        height: isImg ? 216 : 168,
-        color: isImg ? 'default' : 'teal',
-        file: entry.path,
-      };
-      scheduleSave({ ...doc, nodes: [...doc.nodes, card] });
-      setSelectedNodeId(card.id);
-      return;
-    }
-
-    // 2. Dropped image file from OS
-    const files = Array.from(e.dataTransfer.files);
-    if (files.length > 0) {
-      const added: CanvasNode[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const f = files[i] as File & { path?: string };
-        if (!f.path) continue;
-        const imported = await onImportImage(f.path);
-        if (imported) {
-          const spot = findFreeSpot([...docRef.current.nodes, ...added], world.x, world.y, 288, 216, GRID_SIZE);
-          added.push({
-            id: `node-${Date.now()}-${i}`,
-            type: 'image',
-            x: spot.x,
-            y: spot.y,
-            width: 288,
-            height: 216,
-            color: 'default',
-            file: imported,
-          });
-        }
-      }
-      if (added.length > 0) {
-        scheduleSave({ ...docRef.current, nodes: [...docRef.current.nodes, ...added] });
-      }
-    }
-  };
-
-  const deleteSelected = () => {
-    if (selectedNodeId) {
-      scheduleSave({
-        ...doc,
-        nodes: doc.nodes.filter((n) => n.id !== selectedNodeId),
-        edges: doc.edges.filter(
-          (e) => e.fromNode !== selectedNodeId && e.toNode !== selectedNodeId
-        ),
-      });
-      setSelectedNodeId(null);
-    } else if (selectedEdgeId) {
-      scheduleSave({
-        ...doc,
-        edges: doc.edges.filter((e) => e.id !== selectedEdgeId),
-      });
-      setSelectedEdgeId(null);
-    }
-  };
-
-  const selectedNode = doc.nodes.find((n) => n.id === selectedNodeId) ?? null;
-  const selectedEdge = doc.edges.find((e) => e.id === selectedEdgeId) ?? null;
-  const nodeMap = useMemo(() => new Map(doc.nodes.map((n) => [n.id, n])), [doc.nodes]);
-  const noteCandidates = useMemo(
-    () =>
-      entries
-        .filter((e) => e.kind === 'markdown')
-        .filter((e) =>
-          noteQuery.trim()
-            ? e.path.toLowerCase().includes(noteQuery.toLowerCase())
-            : true
-        ),
-    [entries, noteQuery]
+      }, 400);
+    },
+    [canvasPath]
   );
 
+  // ---- Saving, and joining changes made elsewhere ----
+
+  /** The board as it was last read from or written to disk. */
+  const known = useRef<CanvasDocument | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  const written = useRef<string[]>([]);
+  const alive = useRef(true);
+
+  const flush = useCallback((): Promise<void> => {
+    if (!saveTimer.current) return saving.current;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    saving.current = saving.current.then(async () => {
+      try {
+        const raw = await window.osmium.readFile(canvasPath);
+        const disk = parseCanvas(raw);
+        if (!disk) {
+          propsRef.current.onToast('This board’s file can’t be read, so your changes were not saved over it.');
+          return;
+        }
+        // Someone else (or another program) may have written it since: keep both sets of changes.
+        const joined = written.current.includes(raw) ? docRef.current : mergeCanvas(docRef.current, disk, live ? null : known.current);
+        if (joined !== docRef.current && !sameCanvas(joined, docRef.current)) {
+          docRef.current = joined;
+          if (alive.current) setDocState(joined);
+        }
+        const json = serializeCanvas(docRef.current);
+        const now = docRef.current;
+        if (json === raw) return;
+        written.current = [json, ...written.current].slice(0, 6);
+        await propsRef.current.onSave(json);
+        known.current = now;
+      } catch (err) {
+        propsRef.current.onToast(err instanceof Error ? err.message : 'The board could not be saved.');
+      }
+    });
+    return saving.current;
+  }, [canvasPath, live]);
+
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  const schedule = useCallback(() => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => void flushRef.current(), SAVE_AFTER);
+  }, []);
+
+  useEffect(() => {
+    alive.current = true;
+    const run = () => flushRef.current();
+    waiting.add(run);
+    return () => {
+      alive.current = false;
+      waiting.delete(run);
+      void run();
+    };
+  }, []);
+
+  useEffect(() => {
+    // Our own write coming back.
+    if (written.current.includes(rawContent)) return;
+    const theirs = parseCanvas(rawContent);
+    setDamaged(theirs === null);
+    if (!theirs) return;
+    const mine = docRef.current;
+    const joined = known.current ? mergeCanvas(mine, theirs, live ? null : known.current) : theirs;
+    known.current = theirs;
+    if (!sameCanvas(joined, mine)) setDoc(joined);
+    if (!sameCanvas(joined, theirs)) schedule();
+  }, [rawContent, live, setDoc, schedule]);
+
+  // Items that are gone can't stay selected.
+  useEffect(() => {
+    const all = new Set([...doc.nodes, ...doc.edges].map((i) => i.id));
+    if ([...selected].some((i) => !all.has(i))) setSelected([...selected].filter((i) => all.has(i)));
+  }, [doc, selected, setSelected]);
+
+  // ---- Changes and undo ----
+
+  const past = useRef<CanvasPatch[]>([]);
+  const future = useRef<CanvasPatch[]>([]);
+  const undoState = () => setCanUndo({ undo: past.current.length > 0, redo: future.current.length > 0 });
+
+  /** Show a change without an undo step (while dragging or typing). */
+  const show = useCallback(
+    (next: CanvasDocument) => {
+      if (propsRef.current.readOnly) return;
+      setDoc(commitCanvas(docRef.current, next));
+      schedule();
+    },
+    [setDoc, schedule]
+  );
+  /** Add an undo step from a state before to now, only for the items this person touched. */
+  const remember = useCallback((before: CanvasDocument, touched?: Iterable<string>) => {
+    const patch = canvasPatch(before, docRef.current);
+    if (touched) {
+      const ids = new Set(touched);
+      for (const m of [patch.nodes, patch.edges] as Array<Map<string, unknown>>) for (const id of [...m.keys()]) if (!ids.has(id)) m.delete(id);
+    }
+    if (patchIsEmpty(patch)) return;
+    past.current = [...past.current.slice(-99), patch];
+    future.current = [];
+    undoState();
+  }, []);
+  const apply = useCallback(
+    (next: CanvasDocument) => {
+      const before = docRef.current;
+      if (next === before) return;
+      show(next);
+      remember(before);
+    },
+    [show, remember]
+  );
+  const step = useCallback(
+    (from: React.MutableRefObject<CanvasPatch[]>, to: React.MutableRefObject<CanvasPatch[]>) => {
+      if (propsRef.current.readOnly) return;
+      const patch = from.current.at(-1);
+      if (!patch) return;
+      from.current = from.current.slice(0, -1);
+      const r = applyCanvasPatch(docRef.current, patch);
+      to.current = [...to.current, r.back];
+      setDoc(r.doc);
+      schedule();
+      setSelected([...patch.nodes.keys(), ...patch.edges.keys()].filter((id) => r.doc.nodes.some((n) => n.id === id) || r.doc.edges.some((e) => e.id === id)));
+      undoState();
+    },
+    [setDoc, schedule, setSelected]
+  );
+  const undo = () => step(past, future);
+  const redo = () => step(future, past);
+
+  const mapNodes = (ids: ReadonlySet<string>, f: (n: CanvasNode) => CanvasNode) => ({
+    ...docRef.current,
+    nodes: docRef.current.nodes.map((n) => (ids.has(n.id) ? f(n) : n)),
+  });
+  const mapEdges = (f: (e: CanvasEdge) => CanvasEdge) => ({
+    ...docRef.current,
+    edges: docRef.current.edges.map((e) => (selRef.current.has(e.id) ? f(e) : e)),
+  });
+
+  // ---- View ----
+
+  const toWorld = useCallback((e: Client): Pt => {
+    const r = stageRef.current!.getBoundingClientRect();
+    const v = viewRef.current;
+    return { x: (e.clientX - r.left - v.x) / v.zoom, y: (e.clientY - r.top - v.y) / v.zoom };
+  }, []);
+  const local = (e: Client): Pt => {
+    const r = stageRef.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const zoomBy = useCallback(
+    (factor: number, at?: Pt) => {
+      const s = stageRef.current;
+      if (!s) return;
+      const v = viewRef.current;
+      const p = at ?? { x: s.clientWidth / 2, y: s.clientHeight / 2 };
+      const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.zoom * factor));
+      const k = zoom / v.zoom;
+      setView({ zoom, x: p.x - (p.x - v.x) * k, y: p.y - (p.y - v.y) * k });
+    },
+    [setView]
+  );
+  const showBox = useCallback(
+    (b: Box, pad = 56, most = 1.5, animate = true) => {
+      const s = stageRef.current;
+      if (!s) return;
+      const zoom = Math.max(MIN_ZOOM, Math.min(most, (s.clientWidth - pad * 2) / b.width, (s.clientHeight - pad * 2) / b.height));
+      if (animate) {
+        setGlide(true);
+        setTimeout(() => setGlide(false), 480);
+      }
+      setView({ zoom, x: (s.clientWidth - b.width * zoom) / 2 - b.x * zoom, y: (s.clientHeight - b.height * zoom) / 2 - b.y * zoom });
+    },
+    [setView]
+  );
+  const showAll = useCallback(
+    (animate = true) => {
+      const b = boundsOf(docRef.current.nodes);
+      if (b) showBox({ ...b, y: b.y - 30, height: b.height + 70 }, 40, 1, animate);
+    },
+    [showBox]
+  );
+
+  useLayoutEffect(() => {
+    if (!stage) return;
+    const measure = () => setSize({ w: stage.clientWidth, h: stage.clientHeight });
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(stage);
+    // The first time a board is opened here, show all of it.
+    if (!savedView(canvasPath)) showAll(false);
+    return () => seen.disconnect();
+  }, [stage, canvasPath, showAll]);
+
+  useEffect(() => {
+    if (!stage) return;
+    const wheel = (e: WheelEvent) => {
+      if ((e.target as Element).closest('.bd-menu, .bd-tools, .bd-map-open')) return;
+      e.preventDefault();
+      const v = viewRef.current;
+      // A pinch arrives as a wheel with Ctrl. A mouse wheel moves in large, purely vertical steps.
+      const notch = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && !isMac());
+      if (mod(e) || (notch && !e.shiftKey)) {
+        const d = e.deltaMode ? e.deltaY * 33 : e.deltaY;
+        zoomBy(Math.exp(-Math.max(-60, Math.min(60, d)) * (notch ? 0.0024 : 0.01)), local(e));
+      } else if (e.shiftKey && !e.deltaX) setView({ ...v, x: v.x - e.deltaY });
+      else setView({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY });
+    };
+    stage.addEventListener('wheel', wheel, { passive: false });
+    return () => stage.removeEventListener('wheel', wheel);
+  }, [stage, zoomBy, setView]);
+
+  // ---- Adding ----
+
+  const pointer = useRef<Client | null>(null);
+  const middle = (): Pt => {
+    const r = stageRef.current!.getBoundingClientRect();
+    return toWorld({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+  };
+  const pointerInStage = (): Pt => {
+    const r = stageRef.current!.getBoundingClientRect();
+    const p = pointer.current;
+    return p && p.clientX > r.left && p.clientX < r.right && p.clientY > r.top && p.clientY < r.bottom ? toWorld(p) : middle();
+  };
+  const grid = (v: number) => (snapOn ? snapTo(v) : Math.round(v));
+
+  const startEdit = useCallback(
+    (id: string) => {
+      const n = docRef.current.nodes.find((x) => x.id === id);
+      if (!n || propsRef.current.readOnly || (n.type !== 'text' && n.type !== 'group')) return;
+      typing.current = { before: docRef.current, id };
+      editRef.current = id;
+      setEditingState(id);
+      setSelected([id]);
+    },
+    [setSelected]
+  );
+  const typing = useRef<{ before: CanvasDocument; id: string } | null>(null);
+  const cardActions = useMemo<CardActions>(
+    () => ({
+      onText: (id, text, needs) =>
+        show({
+          ...docRef.current,
+          nodes: docRef.current.nodes.map((n) => {
+            if (n.id !== id) return n;
+            if (n.type === 'group') return { ...n, label: text };
+            const room = n.shape === 'decision' ? needs + 44 : needs;
+            return { ...n, text, height: room > n.height ? Math.ceil(room / CANVAS_GRID) * CANVAS_GRID : n.height };
+          }),
+        }),
+      onDone: () => {
+        const t = typing.current;
+        typing.current = null;
+        editRef.current = null;
+        setEditingState(null);
+        if (t) remember(t.before, [t.id]);
+      },
+      onOpen: (path) => propsRef.current.onOpenNote(path),
+    }),
+    [show, remember]
+  );
+
+  /** Put new items on the board, optionally connected, as one step. */
+  const place = (nodes: CanvasNode[], from?: { node: string; side: CanvasSide }, at?: Pt, edges: CanvasEdge[] = []) => {
+    let first = nodes[0];
+    const more = [...edges];
+    const start = from && docRef.current.nodes.find((n) => n.id === from.node);
+    if (from && start && at) {
+      const side = facingSide(portOf(start, from.side), at);
+      const w = first.width;
+      const h = first.height;
+      const p = {
+        left: { x: at.x, y: at.y - h / 2 },
+        right: { x: at.x - w, y: at.y - h / 2 },
+        top: { x: at.x - w / 2, y: at.y },
+        bottom: { x: at.x - w / 2, y: at.y - h },
+      }[side];
+      first = { ...first, x: grid(p.x), y: grid(p.y) };
+      more.push({ id: newId(), fromNode: start.id, fromSide: from.side, toNode: first.id, toSide: side, toEnd: 'arrow' });
+    }
+    const list = [first, ...nodes.slice(1)];
+    apply({ ...docRef.current, nodes: [...docRef.current.nodes, ...list], edges: [...docRef.current.edges, ...more] });
+    setSelected(list.map((n) => n.id));
+    return list;
+  };
+
+  const add = async (kind: CanvasElementId, at: Pt, from?: { node: string; side: CanvasSide }) => {
+    if (readOnly) return;
+    const e = canvasElement(kind);
+    const box = { x: grid(at.x - e.width / 2), y: grid(at.y - e.height / 2) };
+    if (kind === 'file' || kind === 'map') {
+      const v = viewRef.current;
+      setMenu({ mode: kind, x: at.x * v.zoom + v.x, y: at.y * v.zoom + v.y, connect: Boolean(from), at, from });
+      return;
+    }
+    setMenu(null);
+    if (kind === 'image') {
+      const picked = await window.osmium.pickImageFiles();
+      const paths: string[] = [];
+      for (const p of picked) {
+        const rel = await propsRef.current.onImportImage(p);
+        if (rel) paths.push(rel);
+      }
+      if (paths.length) await addImages(paths, at, from);
+      return;
+    }
+    const [n] = place([newElement(kind, newId(), box.x, box.y)], from, at);
+    startEdit(n.id);
+  };
+
+  /** Images side by side, each in its own proportions. */
+  const addImages = async (paths: string[], at: Pt, from?: { node: string; side: CanvasSide }) => {
+    const shapes = await Promise.all(
+      paths.map(async (file) => {
+        const img = new Image();
+        img.src = window.osmium.getAssetUrl(file);
+        const ok = await img.decode().then(() => true, () => false);
+        const ratio = ok && img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 4 / 3;
+        return { file, height: Math.max(72, Math.min(600, Math.round(288 / ratio))) };
+      })
+    );
+    let x = at.x - (shapes.length > 1 ? 0 : 144);
+    place(
+      shapes.map((s) => {
+        const n = newElement('image', newId(), grid(x), grid(at.y - s.height / 2), { file: s.file, height: s.height });
+        x += 312;
+        return n;
+      }),
+      from,
+      at
+    );
+  };
+
+  const pickNotes = (paths: string[]) => {
+    const m = menuRef.current;
+    setMenu(null);
+    if (!m || !paths.length) return;
+    if (m.edit) apply(mapNodes(new Set([m.edit]), (n) => ({ ...n, files: paths })));
+    else {
+      const kind = m.mode === 'map' ? 'map' : 'file';
+      const e = canvasElement(kind);
+      place([newElement(kind, newId(), grid(m.at.x - e.width / 2), grid(m.at.y - e.height / 2), kind === 'map' ? { files: paths } : { file: paths[0] })], m.from, m.at);
+    }
+    stage?.focus({ preventScroll: true });
+  };
+
+  const addTemplate = (id: string, at: Pt, center = false) => {
+    setMenu(null);
+    const t = buildTemplate(id, newId);
+    const b = boundsOf(t.nodes)!;
+    const dx = grid(at.x - (center ? b.width / 2 : 0));
+    const dy = grid(at.y - (center ? b.height / 2 : 0));
+    place(t.nodes.map((n) => ({ ...n, x: n.x + dx, y: n.y + dy })), undefined, undefined, t.edges);
+    requestAnimationFrame(() => showBox({ x: dx, y: dy - 30, width: b.width, height: b.height + 70 }, 40, 1));
+    stage?.focus({ preventScroll: true });
+  };
+
+  // ---- Editing the selection ----
+
+  /** The undo step of the label being typed. */
+  const labelStep = useRef<CanvasPatch | null>(null);
+
+  const removeSelected = () => {
+    const ids = selRef.current;
+    if (!ids.size || readOnly) return;
+    apply({ ...docRef.current, nodes: docRef.current.nodes.filter((n) => !ids.has(n.id)), edges: docRef.current.edges.filter((e) => !ids.has(e.id)) });
+    setSelected([]);
+    stage?.focus({ preventScroll: true });
+  };
+  const picked = () => {
+    const ids = selRef.current;
+    return { nodes: docRef.current.nodes.filter((n) => ids.has(n.id)), edges: docRef.current.edges.filter((e) => ids.has(e.id)) };
+  };
+  /** The arrows between copied items come along even when only the items were selected. */
+  const pickedWithLinks = () => {
+    const { nodes } = picked();
+    const ids = new Set(nodes.map((n) => n.id));
+    return { nodes, edges: docRef.current.edges.filter((e) => ids.has(e.fromNode) && ids.has(e.toNode)) };
+  };
+  const duplicate = (by = CANVAS_GRID * 2) => {
+    const { nodes, edges } = pickedWithLinks();
+    if (!nodes.length) return;
+    const c = copyItems(nodes, edges, by, by, newId);
+    place(c.nodes, undefined, undefined, c.edges);
+  };
+  const styleText = (style: Partial<CanvasTextStyle>) => {
+    apply(
+      mapNodes(selRef.current, (n) => {
+        if (n.type !== 'text') return n;
+        const next = Object.fromEntries(Object.entries({ ...n.style, ...style }).filter(([, v]) => v !== undefined && v !== false)) as CanvasTextStyle;
+        return { ...n, style: Object.keys(next).length ? next : undefined };
+      })
+    );
+    // Bigger text gets a taller card rather than being cut off.
+    if (style.size || style.font !== undefined) requestAnimationFrame(growToText);
+  };
+  const growToText = () => {
+    const need = new Map<string, number>();
+    for (const n of picked().nodes) {
+      const el = n.type === 'text' && stageRef.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(n.id)}"] .bd-text`);
+      if (el && el.offsetHeight > n.height) need.set(n.id, Math.ceil((el.offsetHeight + (n.shape === 'decision' ? 44 : 0)) / CANVAS_GRID) * CANVAS_GRID);
+    }
+    if (!need.size) return;
+    const before = docRef.current;
+    show(mapNodes(new Set(need.keys()), (n) => ({ ...n, height: need.get(n.id)! })));
+    // One step together with the size.
+    const last = past.current.at(-1);
+    if (last) for (const [id, was] of canvasPatch(before, docRef.current).nodes) if (!last.nodes.has(id)) last.nodes.set(id, was);
+  };
+  const arrange = (kind: ArrangeKind) => {
+    const { nodes } = picked();
+    const b = boundsOf(nodes);
+    if (!b) return;
+    const spots = new Map<string, Partial<CanvasNode>>();
+    if (kind === 'across' || kind === 'down') {
+      const x = kind === 'across';
+      const sorted = [...nodes].sort((m, n) => (x ? m.x - n.x : m.y - n.y));
+      const used = sorted.reduce((t, n) => t + (x ? n.width : n.height), 0);
+      const gap = ((x ? b.width : b.height) - used) / (sorted.length - 1);
+      let at = x ? b.x : b.y;
+      for (const n of sorted) {
+        spots.set(n.id, x ? { x: Math.round(at) } : { y: Math.round(at) });
+        at += (x ? n.width : n.height) + gap;
+      }
+    } else
+      for (const n of nodes)
+        spots.set(
+          n.id,
+          {
+            left: { x: b.x },
+            center: { x: b.x + (b.width - n.width) / 2 },
+            right: { x: b.x + b.width - n.width },
+            top: { y: b.y },
+            middle: { y: b.y + (b.height - n.height) / 2 },
+            bottom: { y: b.y + b.height - n.height },
+          }[kind]
+        );
+    apply(mapNodes(selRef.current, (n) => ({ ...n, ...spots.get(n.id) })));
+  };
+  const frameSelection = () => {
+    const b = boundsOf(picked().nodes);
+    if (!b) return;
+    const f = newElement('group', newId(), b.x - 36, b.y - 36, { width: b.width + 72, height: b.height + 72 });
+    apply({ ...docRef.current, nodes: [...docRef.current.nodes, f] });
+    startEdit(f.id);
+  };
+  const order = (to: 'front' | 'back') => {
+    const ids = selRef.current;
+    const inSel = docRef.current.nodes.filter((n) => ids.has(n.id));
+    const rest = docRef.current.nodes.filter((n) => !ids.has(n.id));
+    show({ ...docRef.current, nodes: to === 'front' ? [...rest, ...inSel] : [...inSel, ...rest] });
+  };
+  const makeNote = async () => {
+    const n = picked().nodes[0];
+    if (!n || n.type !== 'text') return;
+    const text = (n.text ?? '').trim();
+    const [head, ...body] = text.split('\n');
+    const title = head.replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Untitled';
+    try {
+      const path = await propsRef.current.onCreateNote(title, `# ${title}\n\n${head.trim().length > 80 ? text : body.join('\n').trim()}\n`);
+      apply(mapNodes(new Set([n.id]), ({ text: _t, shape: _s, style: _y, ...rest }) => ({ ...rest, type: 'file', file: path, width: Math.max(n.width, 216), height: Math.max(n.height, 108) })));
+      props.onToast(`Made the note “${linkName(path)}”.`);
+    } catch (err) {
+      props.onToast(err instanceof Error ? err.message : 'The note could not be made.');
+    }
+  };
+
+  /** The next box in a direction, connected: what a click on a dot does. */
+  const addNext = (n: CanvasNode, side: CanvasSide) => {
+    const shape: CanvasShape = n.type !== 'text' || n.shape === 'plain' ? 'card' : n.shape === 'decision' || n.shape === 'pill' ? 'step' : n.shape ?? 'card';
+    const same = n.type === 'text' && (n.shape ?? 'card') === shape;
+    const e = canvasElement(shape);
+    const w = same ? n.width : e.width;
+    const h = same ? n.height : e.height;
+    const [dx, dy] = SIDE_DIR[side];
+    let x = n.x + n.width / 2 - w / 2 + dx * (n.width / 2 + 96 + w / 2);
+    let y = n.y + n.height / 2 - h / 2 + dy * (n.height / 2 + 96 + h / 2);
+    for (let i = 0; i < 40; i++) {
+      const hit = docRef.current.nodes.find((o) => o.type !== 'group' && o.x < x + w + 12 && o.x + o.width + 12 > x && o.y < y + h + 12 && o.y + o.height + 12 > y);
+      if (!hit) break;
+      if (dx) y = hit.y + hit.height + 36;
+      else x = hit.x + hit.width + 36;
+    }
+    const next = newElement(shape, newId(), Math.round(x), Math.round(y), {
+      width: w,
+      height: h,
+      ...(n.type === 'text' && n.shape !== 'decision' && n.color ? { color: n.color } : {}),
+      ...(same && n.style ? { style: n.style } : {}),
+    });
+    const edge: CanvasEdge = { id: newId(), fromNode: n.id, fromSide: side, toNode: next.id, toSide: OPPOSITE[side], toEnd: 'arrow' };
+    place([next], undefined, undefined, [edge]);
+    startEdit(next.id);
+  };
+
+  // ---- Pointer ----
+
+  const held = useRef<{ used: boolean; moved: boolean } | null>(null);
+  const space = useRef(false);
+  const router = useRef(new EdgeRouter());
+  const solidBoxes = () => docRef.current.nodes.filter((n) => n.type !== 'group');
+  const peersApi = useBoardPeers(canvasPath, live, profile, selected);
+
+  const pan = (e: React.PointerEvent, onEnd?: (moved: boolean, u: PointerEvent) => void, stopped?: () => boolean) => {
+    const v = viewRef.current;
+    let moved = false;
+    track(
+      (m) => {
+        if (stopped?.()) return;
+        const dx = m.clientX - e.clientX;
+        const dy = m.clientY - e.clientY;
+        if (!moved && Math.hypot(dx, dy) < 5) return;
+        moved = true;
+        if (held.current) held.current.moved = true;
+        setView({ ...viewRef.current, x: v.x + dx, y: v.y + dy });
+      },
+      (u) => onEnd?.(moved, u)
+    );
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    const t = e.target as HTMLElement;
+    if (slide !== null || t.closest('.bd-over')) return;
+    const el = t.closest<HTMLElement>('[data-node]');
+    const id = el?.dataset.node;
+    if (editRef.current && id === editRef.current && t.closest('.bd-text')) return; // placing the caret
+    if (menuRef.current) setMenu(null);
+    if (t.closest('button')) return;
+    // Taking the focus ends typing, and makes the keys work on this board.
+    e.preventDefault();
+    stage?.focus({ preventScroll: true });
+    const edgeId = t.closest<SVGElement>('[data-edge]')?.dataset.edge;
+
+    // On a Mac, Ctrl+click is a right click.
+    if (e.button === 2 || (e.button === 0 && e.ctrlKey && isMac())) {
+      const h = { used: false, moved: false };
+      held.current = h;
+      const hit = id ?? edgeId;
+      pan(
+        e,
+        (moved, u) => {
+          held.current = null;
+          if (h.used || moved || readOnly) return;
+          if (hit && !(id && docRef.current.nodes.find((n) => n.id === id)?.type === 'group' && !t.closest('.bd-text'))) {
+            if (!selRef.current.has(hit)) setSelected([hit]);
+            return;
+          }
+          const p = local(u);
+          setMenu({ mode: 'elements', x: p.x, y: p.y, connect: false, at: toWorld(u) });
+        },
+        () => h.used
+      );
+      return;
+    }
+    if (e.button === 1 || space.current || (e.pointerType === 'touch' && !el && !edgeId)) {
+      pan(e);
+      return;
+    }
+    if (e.button !== 0) return;
+
+    const node = id ? docRef.current.nodes.find((n) => n.id === id) : undefined;
+    const dot = t.closest<HTMLElement>('[data-side]');
+    if (dot && node && !readOnly) return connect(e, node, dot.dataset.side as CanvasSide);
+    if (t.closest('.bd-resize') && node && !readOnly) return resize(e, node);
+    if (edgeId) {
+      const next = new Set(e.shiftKey ? selRef.current : []);
+      if (e.shiftKey && next.has(edgeId)) next.delete(edgeId);
+      else next.add(edgeId);
+      setSelected(next);
+      return;
+    }
+    // Inside an empty part of a frame a drag selects, unless the frame itself is selected.
+    if (node && !(node.type === 'group' && !t.closest('.bd-text') && !selRef.current.has(node.id))) return moveNodes(e, node, t);
+    selectBox(e);
+  };
+
+  const selectBox = (e: React.PointerEvent) => {
+    const keep = e.shiftKey ? [...selRef.current] : [];
+    setSelected(keep);
+    const a = local(e);
+    const start = toWorld(e);
+    let moved = false;
+    track(
+      (m) => {
+        if (!moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 4) return;
+        if (!moved) setBusy(true);
+        moved = true;
+        const b = local(m);
+        setBox({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
+        const w = toWorld(m);
+        const area: Box = { x: Math.min(start.x, w.x), y: Math.min(start.y, w.y), width: Math.abs(start.x - w.x), height: Math.abs(start.y - w.y) };
+        const ids = new Set(keep);
+        for (const n of docRef.current.nodes) {
+          const touches = n.x < area.x + area.width && n.x + n.width > area.x && n.y < area.y + area.height && n.y + n.height > area.y;
+          if (n.type === 'group' ? isInside(n, area) : touches) ids.add(n.id);
+        }
+        for (const x of docRef.current.edges) if (ids.has(x.fromNode) && ids.has(x.toNode)) ids.add(x.id);
+        setSelected(ids);
+      },
+      () => {
+        setBox(null);
+        setBusy(false);
+      }
+    );
+  };
+
+  const moveNodes = (e: React.PointerEvent, node: CanvasNode, target: HTMLElement) => {
+    const was = selRef.current;
+    if (e.shiftKey) {
+      const next = new Set(was);
+      if (next.has(node.id)) next.delete(node.id);
+      else next.add(node.id);
+      setSelected(next);
+    } else if (!was.has(node.id)) setSelected([node.id]);
+    const onGraph = Boolean(target.closest('.bd-map-box'));
+    const before = docRef.current;
+    let start: Map<string, Pt> | null = null;
+    let base: Box | null = null;
+    let others: CanvasNode[] = [];
+    track(
+      (m) => {
+        const zoom = viewRef.current.zoom;
+        if (!start) {
+          if (readOnly || Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 4 || !selRef.current.has(node.id)) return;
+          setBusy(true);
+          if (m.altKey) {
+            const { nodes, edges } = pickedWithLinks();
+            const c = copyItems(nodes, edges, 0, 0, newId);
+            show({ ...docRef.current, nodes: [...docRef.current.nodes, ...c.nodes], edges: [...docRef.current.edges, ...c.edges] });
+            setSelected(c.nodes.map((n) => n.id));
+          }
+          const ids = new Set(selRef.current);
+          const nodes = docRef.current.nodes;
+          // A frame takes along what is inside it.
+          for (const f of nodes) if (f.type === 'group' && ids.has(f.id)) for (const n of nodes) if (isInside(n, f)) ids.add(n.id);
+          const moving = nodes.filter((n) => ids.has(n.id));
+          start = new Map(moving.map((n) => [n.id, { x: n.x, y: n.y }]));
+          base = boundsOf(moving);
+          const v = viewRef.current;
+          const seen: Box = { x: -v.x / zoom, y: -v.y / zoom, width: stageRef.current!.clientWidth / zoom, height: stageRef.current!.clientHeight / zoom };
+          others = nodes.filter((n) => !ids.has(n.id) && n.type !== 'group' && n.x < seen.x + seen.width && n.x + n.width > seen.x && n.y < seen.y + seen.height && n.y + n.height > seen.y);
+        }
+        if (!base) return;
+        let dx = (m.clientX - e.clientX) / zoom;
+        let dy = (m.clientY - e.clientY) / zoom;
+        const lines: typeof guides = [];
+        if (!mod(m)) {
+          dx = grid(base.x + dx) - base.x;
+          dy = grid(base.y + dy) - base.y;
+          // Line up with the edges and centers of the other cards.
+          const near = 7 / Math.max(0.5, zoom);
+          for (const axis of ['x', 'y'] as const) {
+            const len = axis === 'x' ? 'width' : 'height';
+            const d = axis === 'x' ? dx : dy;
+            let best: { gap: number; other: CanvasNode; at: number } | null = null;
+            for (const o of others)
+              for (const f of [0, 0.5, 1]) {
+                const at = o[axis] + o[len] * f;
+                const gap = at - (base[axis] + d + base[len] * f);
+                if (Math.abs(gap) <= near && (!best || Math.abs(gap) < Math.abs(best.gap))) best = { gap, other: o, at };
+              }
+            if (!best) continue;
+            if (axis === 'x') dx += best.gap;
+            else dy += best.gap;
+            const cross = axis === 'x' ? 'y' : 'x';
+            const size = axis === 'x' ? 'height' : 'width';
+            const own = base[cross] + (axis === 'x' ? dy : dx);
+            lines.push({
+              [axis]: best.at,
+              from: Math.min(best.other[cross], own) - 8,
+              to: Math.max(best.other[cross] + best.other[size], own + base[size]) + 8,
+            } as (typeof guides)[number]);
+          }
+        }
+        setGuides(lines);
+        const from = start;
+        show({
+          ...docRef.current,
+          nodes: docRef.current.nodes.map((n) => {
+            const s = from.get(n.id);
+            return s ? { ...n, x: s.x + dx, y: s.y + dy } : n;
+          }),
+        });
+      },
+      () => {
+        setGuides([]);
+        setBusy(false);
+        if (start) remember(before, [...start.keys(), ...docRef.current.edges.filter((x) => start!.has(x.fromNode) && !before.edges.includes(x)).map((x) => x.id)]);
+        else if (onGraph && !e.shiftKey && node.files?.length) setOpenMap(node.files);
+        else if (!e.shiftKey && was.size > 1 && was.has(node.id)) setSelected([node.id]);
+      }
+    );
+  };
+
+  const resize = (e: React.PointerEvent, node: CanvasNode) => {
+    const before = docRef.current;
+    const ratio = node.type === 'image' ? node.width / node.height : 0;
+    setBusy(true);
+    track(
+      (m) => {
+        const zoom = viewRef.current.zoom;
+        const round = (v: number) => (mod(m) ? Math.round(v) : grid(v));
+        const width = Math.max(48, round(node.width + (m.clientX - e.clientX) / zoom));
+        let height = Math.max(36, round(node.height + (m.clientY - e.clientY) / zoom));
+        // Images keep their proportions; Shift lets them go.
+        if (ratio && !m.shiftKey) height = Math.max(36, Math.round(width / ratio));
+        show(mapNodes(new Set([node.id]), (n) => ({ ...n, width, height })));
+      },
+      () => {
+        setBusy(false);
+        remember(before, [node.id]);
+      }
+    );
+  };
+
+  const connect = (e: React.PointerEvent, node: CanvasNode, side: CanvasSide) => {
+    const p = portOf(node, side);
+    let moved = false;
+    let end: { node: CanvasNode; side: CanvasSide } | null = null;
+    setBusy(true);
+    track(
+      (m) => {
+        if (!moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 6) return;
+        moved = true;
+        const w = toWorld(m);
+        const near = 20 / Math.max(0.5, viewRef.current.zoom);
+        const over = (n: CanvasNode, r: number) => w.x > n.x - r && w.x < n.x + n.width + r && w.y > n.y - r && w.y < n.y + n.height + r;
+        const hit = [...docRef.current.nodes].reverse().find((n) => n.id !== node.id && n.type !== 'group' && over(n, near));
+        end = hit ? { node: hit, side: nearestSide(hit, w) } : null;
+        const points = end
+          ? routeElbow(p, side, { x: portOf(end.node, end.side).x + SIDE_DIR[end.side][0] * 5, y: portOf(end.node, end.side).y + SIDE_DIR[end.side][1] * 5 }, end.side, solidBoxes().slice(0, 60))
+          : routeElbow(p, side, w, facingSide(p, w), [node]);
+        setDraft({ points, target: end?.node.id ?? null });
+      },
+      (u) => {
+        setBusy(false);
+        if (!moved) {
+          addNext(node, side);
+          return;
+        }
+        const w = toWorld(u);
+        if (end) {
+          setDraft(null);
+          const edge: CanvasEdge = { id: newId(), fromNode: node.id, fromSide: side, toNode: end.node.id, toSide: end.side, toEnd: 'arrow' };
+          apply({ ...docRef.current, edges: [...docRef.current.edges, edge] });
+          setSelected([edge.id]);
+        } else if (dist(w, p) > 30) {
+          const at = local(u);
+          setMenu({ mode: 'elements', x: at.x, y: at.y, connect: true, at: w, from: { node: node.id, side } });
+          setDraft({ points: routeElbow(p, side, w, facingSide(p, w), [node]), target: null });
+        } else setDraft(null);
+      }
+    );
+  };
+
+  const onDoubleClick = (e: React.MouseEvent) => {
+    if (slide !== null || (e.target as Element).closest('.bd-over, button')) return;
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    const id = hit?.closest<HTMLElement>('[data-node]')?.dataset.node;
+    const n = id ? docRef.current.nodes.find((x) => x.id === id) : undefined;
+    if (editRef.current && editRef.current === id) return;
+    if (hit?.closest('[data-edge]')) root.current?.querySelector<HTMLInputElement>('.bd-label-input')?.focus();
+    else if (n?.type === 'file' && n.file) props.onOpenNote(n.file);
+    else if (n?.type === 'image' && n.file) return;
+    else if (n && !(n.type === 'group' && !hit?.closest('.bd-text'))) startEdit(n.id);
+    else if (!n || n.type === 'group') void add('plain', toWorld(e));
+  };
+
+  // ---- Keys, clipboard and files ----
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const t = e.target as HTMLElement;
+    if (slide !== null) return;
+    const key = e.key.toLowerCase();
+    if (e.key === 'Escape') {
+      if (openMap) setOpenMap(null);
+      else if (menuRef.current) setMenu(null);
+      else setSelected([]);
+      return;
+    }
+    const inText = t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
+    if (mod(e) && (key === 'b' || key === 'i') && (editRef.current || (!inText && selRef.current.size))) {
+      const first = picked().nodes.find((n) => n.type === 'text');
+      if (first && !readOnly) {
+        e.preventDefault();
+        e.stopPropagation();
+        styleText(key === 'b' ? { bold: !first.style?.bold } : { italic: !first.style?.italic });
+      }
+      return;
+    }
+    if (inText || openMap) return;
+    const stop = () => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    if (e.key === ' ' && t === stage) {
+      space.current = true;
+      return stop();
+    }
+    if (mod(e)) {
+      if (key === 'z') (stop(), e.shiftKey ? redo() : undo());
+      else if (key === 'y') (stop(), redo());
+      else if (key === 'a') (stop(), setSelected([...docRef.current.nodes, ...docRef.current.edges].map((i) => i.id)));
+      else if (key === 'd' && !readOnly) (stop(), duplicate());
+      else if (key === '0') (stop(), zoomBy(1 / viewRef.current.zoom));
+      return;
+    }
+    if (readOnly) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') return stop(), removeSelected();
+    if (t !== stage) return; // Enter and letters belong to a focused button
+    if (e.key === 'Enter' && selRef.current.size === 1) {
+      const n = picked().nodes[0];
+      stop();
+      if (n?.type === 'file' && n.file) props.onOpenNote(n.file);
+      else if (n?.type === 'map') setOpenMap(n.files ?? null);
+      else if (n) startEdit(n.id);
+      return;
+    }
+    if (e.key.startsWith('Arrow') && selRef.current.size) {
+      stop();
+      const d = e.shiftKey ? 48 : e.altKey ? 1 : CANVAS_GRID;
+      const [dx, dy] = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key] ?? [0, 0];
+      apply(mapNodes(selRef.current, (n) => ({ ...n, x: n.x + dx, y: n.y + dy })));
+      return;
+    }
+    if (e.repeat || e.altKey) return;
+    const kind = CANVAS_ELEMENTS.find((x) => x.key.toLowerCase() === key);
+    if (kind) {
+      stop();
+      if (held.current) held.current.used = true;
+      void add(kind.id, pointerInStage());
+    }
+  };
+
+  const onCopy = (e: ClipboardEvent, cut = false) => {
+    if (!e.clipboardData || !selRef.current.size) return;
+    const c = pickedWithLinks();
+    if (!c.nodes.length) return;
+    e.preventDefault();
+    e.clipboardData.setData(CLIP_TYPE, JSON.stringify(c));
+    e.clipboardData.setData('text/plain', c.nodes.map((n) => n.text ?? n.label ?? (n.file ? `[[${linkName(n.file)}]]` : '')).filter(Boolean).join('\n\n'));
+    if (cut) removeSelected();
+  };
+  const onPaste = async (e: ClipboardEvent) => {
+    if (readOnly || !e.clipboardData) return;
+    const at = pointerInStage();
+    const own = e.clipboardData.getData(CLIP_TYPE);
+    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
+    const text = e.clipboardData.getData('text/plain').trim();
+    e.preventDefault();
+    if (own) {
+      try {
+        const d = JSON.parse(own) as { nodes: unknown[]; edges: unknown[] };
+        const nodes = d.nodes.map(cleanCanvasNode).filter((n): n is CanvasNode => n !== null);
+        const edges = d.edges.map(cleanCanvasEdge).filter((x): x is CanvasEdge => x !== null);
+        const b = boundsOf(nodes);
+        if (!b) return;
+        const c = copyItems(nodes, edges, grid(at.x - b.width / 2) - b.x, grid(at.y - b.height / 2) - b.y, newId);
+        place(c.nodes, undefined, undefined, c.edges);
+      } catch {
+        /* not a board after all */
+      }
+    } else if (files.length) {
+      const paths = await props.onPasteImages(files);
+      if (paths.length) await addImages(paths, at);
+    } else if (text) {
+      const rows = text.split('\n').reduce((t, l) => t + 1 + Math.floor(l.length / 34), 0);
+      place([newElement('card', newId(), grid(at.x - 132), grid(at.y - 40), { text: text.slice(0, 20_000), width: 264, height: Math.max(72, Math.min(720, Math.ceil((rows * 20.3 + 24) / 12) * 12)) })]);
+    }
+  };
+
+  // Without a caret, the browser sends these events to the page rather than to the focused board.
+  const clip = useRef({ onCopy, onPaste, readOnly });
+  clip.current = { onCopy, onPaste, readOnly };
+  useEffect(() => {
+    const here = () => stageRef.current !== null && document.activeElement === stageRef.current && slideRef.current === null;
+    const copy = (e: ClipboardEvent) => here() && clip.current.onCopy(e);
+    const cut = (e: ClipboardEvent) => here() && clip.current.onCopy(e, !clip.current.readOnly);
+    const paste = (e: ClipboardEvent) => here() && void clip.current.onPaste(e);
+    document.addEventListener('copy', copy);
+    document.addEventListener('cut', cut);
+    document.addEventListener('paste', paste);
+    return () => {
+      document.removeEventListener('copy', copy);
+      document.removeEventListener('cut', cut);
+      document.removeEventListener('paste', paste);
+    };
+  }, []);
+
+  const onDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    if (readOnly) return;
+    const at = toWorld(e);
+    const path = e.dataTransfer.getData('text/osmium-path');
+    if (path) {
+      const entry = entries.find((x) => x.path === path);
+      if (!entry || entry.kind === 'folder') return;
+      if (entry.kind === 'attachment' && classifyAttachment(entry.extension) === 'image') await addImages([path], at);
+      else place([newElement('file', newId(), grid(at.x - 132), grid(at.y - 72), { file: path })]);
+      stage?.focus({ preventScroll: true });
+      return;
+    }
+    const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'));
+    if (files.length) {
+      const paths = await props.onPasteImages(files);
+      if (paths.length) await addImages(paths, at);
+    }
+  };
+
+  useEffect(() => {
+    const up = (e: KeyboardEvent) => {
+      if (e.key === ' ') space.current = false;
+    };
+    window.addEventListener('keyup', up);
+    return () => window.removeEventListener('keyup', up);
+  }, []);
+
+  // ---- Presenting ----
+
+  const frames = useMemo(() => framesInOrder(doc.nodes), [doc.nodes]);
+  const viewBefore = useRef<View | null>(null);
+  const present = () => {
+    if (!doc.nodes.length) return;
+    viewBefore.current = viewRef.current;
+    setSelected([]);
+    setMenu(null);
+    slideRef.current = 0;
+    setSlide(0);
+    root.current?.requestFullscreen?.().catch(() => {});
+  };
+  const stopPresenting = useCallback(() => {
+    if (slideRef.current === null) return;
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    slideRef.current = null;
+    setSlide(null);
+    if (viewBefore.current) setView(viewBefore.current);
+  }, [setView]);
+  const shown = slide === null ? null : frames[Math.min(slide, frames.length - 1)] ?? null;
+  useEffect(() => {
+    if (slide === null) return;
+    const b = shown ?? boundsOf(doc.nodes);
+    if (b) showBox({ x: b.x, y: b.y, width: b.width, height: b.height }, 48, 3, slide > 0);
+    // Only when the frame or the room for it changes; edits by others shouldn't move the picture.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slide, shown?.id, size.w, size.h]);
+  useEffect(() => {
+    if (slide === null) return;
+    const go = (d: number) => setSlide((s) => (s === null ? s : Math.max(0, Math.min(Math.max(0, frames.length - 1), s + d))));
+    const key = (e: KeyboardEvent) => {
+      if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) go(1);
+      else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) go(-1);
+      else if (e.key === 'Home') setSlide(0);
+      else if (e.key === 'End') setSlide(Math.max(0, frames.length - 1));
+      else if (e.key === 'Escape') stopPresenting();
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    let entered = Boolean(document.fullscreenElement);
+    const full = () => {
+      if (document.fullscreenElement) entered = true;
+      else if (entered) stopPresenting();
+    };
+    window.addEventListener('keydown', key, true);
+    document.addEventListener('fullscreenchange', full);
+    return () => {
+      window.removeEventListener('keydown', key, true);
+      document.removeEventListener('fullscreenchange', full);
+    };
+  }, [slide, frames.length, stopPresenting]);
+
+  // ---- Export ----
+
+  const [exporting, setExporting] = useState(false);
+  const save = async (kind: 'png' | 'pdf' | 'copy') => {
+    setExporting(true);
+    try {
+      const look = { notes, backlinks };
+      const only = new Set(picked().nodes.map((n) => n.id));
+      const bytes = kind === 'pdf' ? await boardPdf(docRef.current, look) : await boardPng(docRef.current, look, only);
+      if (kind === 'copy') {
+        await window.osmium.copyPicture(bytes);
+        props.onToast('Picture copied.');
+      } else if (await window.osmium.saveExport(`${linkName(canvasPath)}.${kind}`, bytes)) props.onToast(kind === 'pdf' ? 'PDF saved.' : 'Picture saved.');
+    } catch (err) {
+      props.onToast(err instanceof Error ? err.message : 'The board could not be exported.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // ---- Drawing ----
+
+  const byId = useMemo(() => new Map(doc.nodes.map((n) => [n.id, n])), [doc.nodes]);
+  // Only what is near the view is drawn, so large boards stay quick. Steps of half a screen keep
+  // the list the same while moving a little.
+  const cell = 400 / view.zoom;
+  const left = Math.floor(-view.x / view.zoom / cell) * cell;
+  const top = Math.floor(-view.y / view.zoom / cell) * cell;
+  const right = left + size.w / view.zoom + cell * 2;
+  const bottom = top + size.h / view.zoom + cell * 2;
+  const near = useCallback((b: Box) => b.x < right && b.x + b.width > left - cell && b.y < bottom && b.y + b.height > top - cell, [left, top, right, bottom, cell]);
+  const visible = useMemo(
+    () => doc.nodes.filter((n) => near(n) || n.id === editing),
+    [doc.nodes, near, editing]
+  );
+  const solid = useMemo(() => doc.nodes.filter((n) => n.type !== 'group'), [doc.nodes]);
+  useEffect(() => router.current.keep(new Set(doc.edges.map((e) => e.id))), [doc.edges]);
+  const visiblePaths = useMemo(
+    () =>
+      doc.edges.flatMap((edge) => {
+        const a = byId.get(edge.fromNode);
+        const b = byId.get(edge.toNode);
+        if (!a || !b) return [];
+        const x = Math.min(a.x, b.x) - 80;
+        const y = Math.min(a.y, b.y) - 80;
+        if (!near({ x, y, width: Math.max(a.x + a.width, b.x + b.width) + 80 - x, height: Math.max(a.y + a.height, b.y + b.height) + 80 - y })) return [];
+        const points = router.current.route(edge, byId, solid);
+        return points ? [{ edge, points }] : [];
+      }),
+    [doc.edges, byId, solid, near]
+  );
+
+  const sel = useMemo(() => ({ nodes: doc.nodes.filter((n) => selected.has(n.id)), edges: doc.edges.filter((e) => selected.has(e.id)) }), [doc, selected]);
+  const lonely = sel.nodes.length === 1 && !sel.edges.length;
+  const anchorBox = boundsOf(sel.nodes.length ? sel.nodes : sel.edges.flatMap((e) => [byId.get(e.fromNode), byId.get(e.toNode)]).filter((n): n is CanvasNode => Boolean(n)));
+  const showTools = anchorBox && !busy && !readOnly && !menu && slide === null && !openMap;
+
+  const card = (n: CanvasNode) => (
+    <BoardCard
+      key={n.id}
+      node={n}
+      selected={selected.has(n.id)}
+      single={lonely && selected.has(n.id) && !readOnly}
+      editing={editing === n.id}
+      target={draft?.target === n.id}
+      hints={doc.edges.length < 3}
+      notes={notes}
+      backlinks={backlinks}
+      actions={cardActions}
+    />
+  );
+  const spacing = CANVAS_GRID * 2 * view.zoom * (view.zoom < 0.3 ? 4 : view.zoom < 0.6 ? 2 : 1);
+  const title = linkName(getPosixBasename(canvasPath));
+
   return (
-    <div style={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'hidden' }}>
-      {/* Infinite Stage */}
+    <div
+      ref={root}
+      className={`bd${slide !== null ? ' presenting' : ''}${readOnly ? ' read-only' : ''}`}
+      onKeyDown={onKeyDown}
+      // After a button or menu that closed itself, the keys should work on the board again.
+      onClick={() =>
+        requestAnimationFrame(() => {
+          if (!document.activeElement || document.activeElement === document.body) stageRef.current?.focus({ preventScroll: true });
+        })
+      }
+    >
+      <header className="view-bar">
+        <h2>{title}</h2>
+        <span className="view-count">
+          {doc.nodes.length} {doc.nodes.length === 1 ? 'item' : 'items'}
+          {readOnly && ', view only'}
+        </span>
+        <span className="grow" />
+        {peersApi.peers.some((p) => p.name) && (
+          <span className="bd-here">
+            {peersApi.peers.filter((p) => p.name).map((p) => (
+              <i key={p.id} title={`${p.name} is here`} style={{ background: p.color }}>
+                {p.name.slice(0, 1).toUpperCase()}
+              </i>
+            ))}
+          </span>
+        )}
+        <MenuButton title="Save or copy as a picture or PDF" className="tool-text" align="right" icon={<><Download size={15} /><span>{exporting ? 'Exporting…' : 'Export'}</span></>}>
+          {(close) =>
+            (
+              [
+                ['png', sel.nodes.length ? 'Selection as a picture (PNG)…' : 'Picture (PNG)…'],
+                ['copy', sel.nodes.length ? 'Copy selection as a picture' : 'Copy as a picture'],
+                ['pdf', frames.length ? `PDF, a page for each frame (${frames.length})…` : 'PDF…'],
+              ] as const
+            ).map(([kind, name]) => (
+              <MenuItem
+                key={kind}
+                disabled={exporting || !doc.nodes.length}
+                onPick={() => {
+                  close();
+                  void save(kind);
+                }}
+              >
+                {name}
+              </MenuItem>
+            ))
+          }
+        </MenuButton>
+        <button className="tool-text" title={frames.length ? 'Show the frames one by one' : 'Show the whole board. Add frames to step through it'} disabled={!doc.nodes.length} onClick={present}>
+          <MonitorPlay size={15} />
+          <span>Present</span>
+        </button>
+      </header>
+
       <div
-        ref={stageRef}
-        data-canvas-bg="true"
-        onMouseDown={handleStageMouseDown}
-        onWheel={handleWheel}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={handleDropOnCanvas}
-        style={{
-          width: '100%',
-          height: '100%',
-          position: 'relative',
-          backgroundColor: 'var(--bg-editor)',
-          backgroundImage: 'radial-gradient(var(--border-subtle) 1.1px, transparent 1.1px)',
-          backgroundSize: `${GRID_SIZE * viewport.zoom}px ${GRID_SIZE * viewport.zoom}px`,
-          backgroundPosition: `${viewport.x}px ${viewport.y}px`,
-          cursor: 'grab',
+        ref={setStage}
+        className={`bd-stage${busy ? ' busy' : ''}`}
+        tabIndex={0}
+        role="application"
+        aria-label={`${title}, moodboard`}
+        style={
+          slide === null
+            ? { backgroundSize: `${spacing}px ${spacing}px`, backgroundPosition: `${view.x}px ${view.y}px` }
+            : { backgroundImage: 'none' }
+        }
+        onPointerDown={onPointerDown}
+        onPointerMove={(e) => {
+          pointer.current = { clientX: e.clientX, clientY: e.clientY };
+          if (live) {
+            const p = toWorld(e);
+            peersApi.move(p.x, p.y);
+          }
         }}
+        onPointerLeave={() => live && peersApi.move(null, null)}
+        onDoubleClick={onDoubleClick}
+        onContextMenu={(e) => e.preventDefault()}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => void onDrop(e)}
       >
-        {/* World Transform Layer */}
-        <div
-          data-canvas-bg="true"
-          style={{
-            position: 'absolute',
-            left: 0,
-            top: 0,
-            transformOrigin: '0 0',
-            transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
-          }}
-        >
-          {/* SVG Edges Layer */}
-          <svg
-            style={{
-              position: 'absolute',
-              left: -5000,
-              top: -5000,
-              width: 10000,
-              height: 10000,
-              pointerEvents: 'none',
-              overflow: 'visible',
-            }}
-          >
-            <defs>
-              <marker
-                id="osmium-arrow"
-                viewBox="0 0 10 10"
-                refX="8"
-                refY="5"
-                markerWidth="6"
-                markerHeight="6"
-                orient="auto-start-reverse"
-              >
-                <path d="M 0 1 L 10 5 L 0 9 z" fill={eink ? 'var(--text-primary)' : '#7C8596'} />
-              </marker>
-            </defs>
-            <g transform="translate(5000, 5000)">
-              {doc.edges.map((edge) => {
-                const fromNode = nodeMap.get(edge.fromNode);
-                const toNode = nodeMap.get(edge.toNode);
-                if (!fromNode || !toNode) return null;
-
-                const p1 = getPortPosition(fromNode, edge.fromSide);
-                const p2 = getPortPosition(toNode, edge.toSide);
-                const midX = (p1.x + p2.x) / 2;
-                const midY = (p1.y + p2.y) / 2;
-                const isSel = edge.id === selectedEdgeId;
-                const palette = CANVAS_CARD_COLORS[edge.color ?? 'default'] ?? CANVAS_CARD_COLORS.default;
-                const stroke = eink
-                  ? 'var(--text-primary)'
-                  : isSel
-                  ? '#5E9EA0'
-                  : edge.color && edge.color !== 'default'
-                    ? palette.border
-                    : '#4B5363';
-
-                const d = `M ${p1.x} ${p1.y} C ${midX} ${p1.y}, ${midX} ${p2.y}, ${p2.x} ${p2.y}`;
-
-                return (
-                  <g key={edge.id} style={{ pointerEvents: 'stroke' }}>
-                    <path
-                      d={d}
-                      fill="none"
-                      stroke="transparent"
-                      strokeWidth={14}
-                      style={{ cursor: 'pointer' }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedEdgeId(edge.id);
-                        setSelectedNodeId(null);
-                      }}
-                    />
-                    <path
-                      d={d}
-                      fill="none"
-                      stroke={stroke}
-                      strokeWidth={isSel ? 2.6 : 1.8}
-                      markerEnd={edge.toEnd !== 'none' ? 'url(#osmium-arrow)' : undefined}
-                      markerStart={edge.fromEnd === 'arrow' ? 'url(#osmium-arrow)' : undefined}
-                      style={{ pointerEvents: 'none' }}
-                    />
-                    {edge.label && (
-                      <g transform={`translate(${midX}, ${midY})`}>
-                        <rect
-                          x={-edge.label.length * 3.8 - 8}
-                          y={-11}
-                          width={edge.label.length * 7.6 + 16}
-                          height={22}
-                          rx={4}
-                          fill={eink ? 'var(--bg-editor)' : '#20242C'}
-                          stroke={stroke}
-                          strokeWidth={1}
-                        />
-                        <text
-                          textAnchor="middle"
-                          dominantBaseline="central"
-                          fill={eink ? 'var(--text-primary)' : '#C8CDD6'}
-                          fontSize={11.5}
-                          fontFamily="Inter, sans-serif"
-                        >
-                          {edge.label}
-                        </text>
-                      </g>
-                    )}
-                  </g>
-                );
-              })}
-
-              {connectingFrom && (() => {
-                const fn = nodeMap.get(connectingFrom.nodeId);
-                if (!fn) return null;
-                const p1 = getPortPosition(fn, connectingFrom.side);
-                return (
-                  <line
-                    x1={p1.x}
-                    y1={p1.y}
-                    x2={connectingFrom.mouseWorldX}
-                    y2={connectingFrom.mouseWorldY}
-                    stroke="#5E9EA0"
-                    strokeWidth={2}
-                    strokeDasharray="5 4"
-                  />
-                );
-              })()}
-            </g>
+        <div className={`bd-world${glide ? ' glide' : ''}${view.zoom < 0.22 ? ' far' : ''}`} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
+          {visible.filter((n) => n.type === 'group').map(card)}
+          <svg className="bd-edges">
+            {visiblePaths.map(({ edge, points }) => (
+              <BoardEdge key={edge.id} edge={edge} points={points} selected={selected.has(edge.id)} />
+            ))}
+            {draft && <DraftEdge points={draft.points} />}
           </svg>
-
-          {/* Cards */}
-          {doc.nodes.map((node) => {
-            const basePalette =
-              CANVAS_CARD_COLORS[node.color ?? 'default'] ?? CANVAS_CARD_COLORS.default;
-            // E-ink: paper-coloured cards with ink text and borders.
-            const palette = eink
-              ? { ...basePalette, bg: 'var(--bg-editor)', border: 'var(--text-primary)' }
-              : basePalette;
-            const isSel = node.id === selectedNodeId;
-            const isEditing = editingId === node.id;
-            const linkedNote = node.file ? notes[node.file] : undefined;
-            const selColor = eink ? 'var(--text-primary)' : '#5E9EA0';
-
-            return (
-              <div
-                key={node.id}
-                className="canvas-card"
-                onMouseDown={(e) => startDragNode(e, node)}
-                onDoubleClick={(e) => {
-                  if (node.type === 'text') {
-                    e.stopPropagation();
-                    setEditingId(node.id);
-                  } else if (node.type === 'file' && node.file) {
-                    onOpenNote(node.file);
-                  }
-                }}
-                style={{
-                  position: 'absolute',
-                  left: node.x,
-                  top: node.y,
-                  width: node.width,
-                  height: node.height,
-                  background: palette.bg,
-                  border: `${eink ? (isSel ? 3 : 2) : 1.5}px solid ${isSel ? selColor : palette.border}`,
-                  borderRadius: eink ? 3 : 8,
-                  boxShadow: eink
-                    ? 'none'
-                    : isSel
-                      ? '0 0 0 2px rgba(94, 158, 160, 0.25)'
-                      : '0 6px 20px rgba(10, 12, 16, 0.35)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  overflow: 'visible',
-                  cursor: isEditing ? 'auto' : 'move',
-                  color: eink ? 'var(--text-primary)' : undefined,
-                }}
-              >
-                {/* Port Handles */}
-                {(['top', 'right', 'bottom', 'left'] as CanvasSide[]).map((side) => {
-                  const posStyle: React.CSSProperties =
-                    side === 'top'
-                      ? { top: -6, left: '50%', transform: 'translateX(-50%)' }
-                      : side === 'right'
-                        ? { right: -6, top: '50%', transform: 'translateY(-50%)' }
-                        : side === 'bottom'
-                          ? { bottom: -6, left: '50%', transform: 'translateX(-50%)' }
-                          : { left: -6, top: '50%', transform: 'translateY(-50%)' };
-                  return (
-                    <div
-                      key={side}
-                      data-port={side}
-                      title="Drag to connect"
-                      onMouseDown={(e) => startConnectPort(e, node, side)}
-                      style={{
-                        position: 'absolute',
-                        width: 11,
-                        height: 11,
-                        borderRadius: '50%',
-                        background: eink ? (isSel ? 'var(--text-primary)' : 'var(--bg-editor)') : isSel ? '#5E9EA0' : '#3B4252',
-                        border: eink ? '2px solid var(--text-primary)' : '2px solid #181A1F',
-                        cursor: 'crosshair',
-                        zIndex: 5,
-                        ...posStyle,
-                      }}
-                    />
-                  );
+          {visible.filter((n) => n.type !== 'group').map(card)}
+          {visiblePaths.map(({ edge, points }) => edge.label && <BoardLabel key={edge.id} edge={edge} points={points} />)}
+          {guides.map((g, i) => (
+            <div
+              key={i}
+              className="bd-guide"
+              style={
+                g.x !== undefined
+                  ? { left: g.x, top: g.from, width: 1.2 / view.zoom, height: g.to - g.from }
+                  : { top: g.y, left: g.from, height: 1.2 / view.zoom, width: g.to - g.from }
+              }
+            />
+          ))}
+          {shown && <div className="bd-mask" style={{ left: shown.x, top: shown.y, width: shown.width, height: shown.height }} />}
+          {slide === null &&
+            peersApi.peers.map((p) => (
+              <React.Fragment key={p.id}>
+                {p.selected.map((id) => {
+                  const n = byId.get(id);
+                  return n && <div key={id} className="bd-peer-box" style={{ left: n.x, top: n.y, width: n.width, height: n.height, color: p.color }} />;
                 })}
-
-                {/* Card Body */}
-                <div
-                  style={{
-                    flex: 1,
-                    minHeight: 0,
-                    overflow: 'hidden',
-                    borderRadius: 'var(--radius-md)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                  }}
-                >
-                  {node.type === 'text' &&
-                    (isEditing ? (
-                      <textarea
-                        autoFocus
-                        value={node.text ?? ''}
-                        placeholder="Type something…"
-                        onBlur={() => setEditingId(null)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Escape') (e.target as HTMLTextAreaElement).blur();
-                        }}
-                        onChange={(e) =>
-                          scheduleSave({
-                            ...docRef.current,
-                            nodes: docRef.current.nodes.map((n) =>
-                              n.id === node.id ? { ...n, text: e.target.value } : n
-                            ),
-                          })
-                        }
-                        className="canvas-card-text"
-                        style={{ resize: 'none', border: 'none', outline: 'none', background: 'transparent' }}
-                      />
-                    ) : (
-                      <div className="canvas-card-text" title="Double-click to edit">
-                        {node.text ? node.text : <span className="canvas-card-placeholder">Double-click to write…</span>}
-                      </div>
-                    ))}
-
-                  {node.type === 'image' && node.file && (
-                    <div
-                      style={{
-                        flex: 1,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        minHeight: 0,
-                        padding: 6,
-                      }}
-                    >
-                      <img
-                        src={window.osmium.getAssetUrl(node.file)}
-                        alt={node.file}
-                        draggable={false}
-                        style={{
-                          flex: 1,
-                          width: '100%',
-                          minHeight: 0,
-                          objectFit: 'contain',
-                          borderRadius: 'var(--radius-sm)',
-                        }}
-                      />
-                      <div
-                        style={{
-                          fontSize: 11,
-                          color: 'var(--text-muted)',
-                          paddingTop: 4,
-                          textAlign: 'center',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {node.file.split('/').pop()}
-                      </div>
-                    </div>
-                  )}
-
-                  {node.type === 'file' && node.file && (
-                    <div
-                      style={{
-                        flex: 1,
-                        padding: 12,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 6,
-                        overflow: 'hidden',
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 6,
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontWeight: 600,
-                            fontSize: 13.5,
-                            color: eink ? 'var(--text-primary)' : '#D4D9E2',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {linkedNote?.title ?? node.file.split('/').pop()}
-                        </span>
-                        <button
-                          className="icon-btn"
-                          title="Open Note"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenNote(node.file!);
-                          }}
-                        >
-                          <ExternalLink size={13} />
-                        </button>
-                      </div>
-                      {linkedNote && linkedNote.tags.length > 0 && (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                          {linkedNote.tags.slice(0, 4).map((t) => (
-                            <span key={t} className="tag-pill" style={{ fontSize: 10.5 }}>
-                              #{t}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      <div
-                        style={{
-                          fontSize: 12,
-                          color: 'var(--text-secondary)',
-                          overflow: 'hidden',
-                          lineHeight: 1.5,
-                        }}
-                      >
-                        {linkedNote?.excerpt || 'Linked vault note'}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Resize Handle */}
-                <div
-                  onMouseDown={(e) => startResizeNode(e, node)}
-                  style={{
-                    position: 'absolute',
-                    right: 2,
-                    bottom: 2,
-                    width: 12,
-                    height: 12,
-                    cursor: 'nwse-resize',
-                    borderRight: `2px solid ${eink ? 'var(--text-primary)' : '#4B5363'}`,
-                    borderBottom: `2px solid ${eink ? 'var(--text-primary)' : '#4B5363'}`,
-                    borderRadius: 1,
-                  }}
-                />
-              </div>
-            );
-          })}
+                {p.x !== null && p.y !== null && p.name && (
+                  <div className="bd-peer" style={{ transform: `translate(${p.x}px, ${p.y}px) scale(${1 / view.zoom})`, color: p.color }}>
+                    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+                      <path d="M2 2l5.5 13 2-5.5L15 7.5z" fill="currentColor" stroke="var(--bg-editor)" strokeWidth="1.2" />
+                    </svg>
+                    <span style={{ background: p.color }}>{p.name}</span>
+                  </div>
+                )}
+              </React.Fragment>
+            ))}
         </div>
-      </div>
 
-      {/* Connector dropped on empty space: create something there, already connected */}
-      {pendingConnect && (
-        <div
-          className="context-menu canvas-connect-menu"
-          style={{
-            position: 'absolute',
-            left: Math.min(pendingConnect.sx, (stageRef.current?.clientWidth ?? 600) - 250),
-            top: Math.min(pendingConnect.sy, (stageRef.current?.clientHeight ?? 400) - 260),
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          {pendingConnect.mode === 'menu' ? (
-            <>
-              <div className="context-menu-title">Create and connect</div>
-              <button className="context-menu-item" onClick={() => createConnected('text')}>
-                <StickyNote size={14} /> Text card
-              </button>
-              <button
-                className="context-menu-item"
-                onClick={() => setPendingConnect({ ...pendingConnect, mode: 'note' })}
-              >
-                <FileText size={14} /> Linked note…
-              </button>
-              <button className="context-menu-item" onClick={() => void createConnectedImage()}>
-                <ImagePlus size={14} /> Image…
-              </button>
-              <button className="context-menu-item muted" onClick={() => setPendingConnect(null)}>
-                Cancel
-              </button>
-            </>
-          ) : (
-            <div className="canvas-connect-search">
-              <input
-                className="low-input"
-                autoFocus
-                placeholder="Search notes…"
-                value={connectQuery}
-                onChange={(e) => setConnectQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') setPendingConnect(null);
-                  if (e.key === 'Enter') {
-                    const first = entries.find(
-                      (en) => en.kind === 'markdown' && en.path.toLowerCase().includes(connectQuery.toLowerCase())
-                    );
-                    if (first) createConnected('note', first.path);
-                  }
-                }}
-              />
-              <div className="canvas-connect-results">
-                {entries
-                  .filter((en) => en.kind === 'markdown' && en.path.toLowerCase().includes(connectQuery.toLowerCase()))
-                  .slice(0, 8)
-                  .map((en) => (
-                    <button key={en.path} className="context-menu-item" onClick={() => createConnected('note', en.path)}>
-                      <FileText size={13} /> <span className="ellipsis">{notes[en.path]?.title ?? en.name}</span>
+        {box && <div className="bd-box" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />}
+
+        {doc.nodes.length === 0 && !menu && slide === null && (
+          <div className="bd-empty bd-over">
+            {damaged ? (
+              <>
+                <h3>This board’s file can’t be read</h3>
+                <p>Its contents aren’t a moodboard. Nothing will be written over it.</p>
+              </>
+            ) : readOnly ? (
+              <p>This board is empty.</p>
+            ) : (
+              <>
+                <h3>Right-click to add something</h3>
+                <p>Or press a key: C for a card, S for a sticky note, D for a decision. Or start from a template.</p>
+                <div>
+                  {CANVAS_TEMPLATES.map((t) => (
+                    <button key={t.id} className="low-btn" title={t.about} onClick={() => addTemplate(t.id, middle(), true)}>
+                      {t.name}
                     </button>
                   ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
 
-      {/* Bottom Floating Toolbar */}
-      <div
-        style={{
-          position: 'absolute',
-          bottom: 16,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '6px 10px',
-          background: 'color-mix(in srgb, var(--bg-elevated) 94%, transparent)',
-          border: '1px solid var(--border-strong)',
-          borderRadius: 'var(--radius-lg)',
-          boxShadow: eink ? 'none' : '0 10px 30px rgba(10, 12, 16, 0.5)',
-        }}
-      >
-        <button className="low-btn" onClick={addTextCard} title="Add Text Card">
-          <StickyNote size={14} color="var(--accent-amber)" /> Card
-        </button>
-        <button
-          className="low-btn"
-          onClick={() => setShowNotePicker((v) => !v)}
-          title="Add Linked Vault Note"
-        >
-          <FileText size={14} color="var(--accent-teal)" /> Note
-        </button>
-        <button className="low-btn" onClick={addImagesFromPicker} title="Add Local Image">
-          <ImagePlus size={14} color="var(--accent-sage)" /> Image
-        </button>
-
-        <div style={{ width: 1, height: 20, background: 'var(--border-subtle)', margin: '0 2px' }} />
-
-        <button
-          className={`icon-btn ${snapToGrid ? 'active' : ''}`}
-          onClick={() => setSnapToGrid((v) => !v)}
-          title="Snap to Grid"
-        >
-          <Grid size={14} />
-        </button>
-        <button
-          className="icon-btn"
-          onClick={() =>
-            scheduleSave({
-              ...doc,
-              viewport: { ...viewport, zoom: Math.max(0.25, viewport.zoom - 0.15) },
-            })
-          }
-          title="Zoom Out"
-        >
-          <Minus size={14} />
-        </button>
-        <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', minWidth: 38, textAlign: 'center' }}>
-          {Math.round(viewport.zoom * 100)}%
-        </span>
-        <button
-          className="icon-btn"
-          onClick={() =>
-            scheduleSave({
-              ...doc,
-              viewport: { ...viewport, zoom: Math.min(2.5, viewport.zoom + 0.15) },
-            })
-          }
-          title="Zoom In"
-        >
-          <Plus size={14} />
-        </button>
-        <button
-          className="icon-btn"
-          onClick={() => scheduleSave({ ...doc, viewport: { x: 80, y: 80, zoom: 1 } })}
-          title="Reset View"
-        >
-          <RotateCcw size={13} />
-        </button>
-
-        {(selectedNode || selectedEdge) && (
-          <>
-            <div
-              style={{ width: 1, height: 20, background: 'var(--border-subtle)', margin: '0 2px' }}
+        {menu && (
+          <div className="bd-over">
+            <BoardMenu
+              key={menu.mode}
+              state={menu}
+              stage={stage}
+              entries={entries}
+              notes={notes}
+              onElement={(k) => void add(k, menu.at, menu.from)}
+              onTemplate={(id) => addTemplate(id, menu.at)}
+              onNotes={pickNotes}
+              onClose={() => {
+                setMenu(null);
+                stage?.focus({ preventScroll: true });
+              }}
             />
-            <button className="low-btn danger" onClick={deleteSelected}>
-              <Trash2 size={13} /> Delete
+          </div>
+        )}
+
+        {showTools && (
+          <div className="bd-over">
+            <BoardToolbar
+              nodes={sel.nodes}
+              edges={sel.edges}
+              stage={stage}
+              anchor={{
+                x: view.x + (anchorBox.x + anchorBox.width / 2) * view.zoom,
+                top: view.y + (anchorBox.y - (sel.nodes.some((n) => n.type === 'group') ? 26 : 0)) * view.zoom,
+                bottom: view.y + (anchorBox.y + anchorBox.height) * view.zoom,
+              }}
+              onColor={(color) => {
+                const c = color === 'default' ? undefined : color;
+                apply({ ...mapNodes(selRef.current, (n) => ({ ...n, color: c })), edges: mapEdges((x) => ({ ...x, color: c })).edges });
+              }}
+              onStyle={styleText}
+              onShape={(shape) => apply(mapNodes(selRef.current, (n) => (n.type === 'text' ? { ...n, shape: shape === 'card' ? undefined : shape } : n)))}
+              onEdge={(change, typingLabel) => {
+                const before = docRef.current;
+                const next = mapEdges((x) =>
+                  change === 'flip'
+                    ? { ...x, fromNode: x.toNode, fromSide: x.toSide, toNode: x.fromNode, toSide: x.fromSide }
+                    : { ...x, ...change }
+                );
+                show(next);
+                // Typing a label is one step, not one for each letter.
+                const last = past.current.at(-1);
+                if (typingLabel && last === labelStep.current && last) return;
+                remember(before);
+                labelStep.current = typingLabel ? past.current.at(-1) ?? null : null;
+              }}
+              onTidy={(d) => apply(tidyCanvas(docRef.current, selRef.current, d))}
+              onArrange={arrange}
+              onFrame={frameSelection}
+              onOrder={order}
+              onDuplicate={() => duplicate()}
+              onMakeNote={() => void makeNote()}
+              onEditMap={() => {
+                const n = sel.nodes[0];
+                setMenu({ mode: 'map', x: n.x * view.zoom + view.x, y: n.y * view.zoom + view.y, connect: false, at: { x: n.x, y: n.y }, edit: n.id });
+              }}
+              onDelete={removeSelected}
+            />
+          </div>
+        )}
+
+        {slide === null && !openMap && (
+          <div className="bd-dock bd-over" onPointerDown={(e) => e.stopPropagation()}>
+            {!readOnly && (
+              <>
+                <button
+                  className="low-btn primary"
+                  title="Add something (right-click the board)"
+                  onClick={() => {
+                    if (menuRef.current) return setMenu(null);
+                    setSelected([]);
+                    setMenu({ mode: 'elements', x: size.w / 2 - 145, y: size.h - 470, connect: false, at: middle() });
+                  }}
+                >
+                  <Plus size={14} /> Add
+                </button>
+                <button className="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!canUndo.undo} onClick={undo}>
+                  <Undo2 size={15} />
+                </button>
+                <button className="icon-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!canUndo.redo} onClick={redo}>
+                  <Redo2 size={15} />
+                </button>
+                <i className="bd-sep" />
+                <button className={`icon-btn ${snapOn ? 'active' : ''}`} title="Snap to the grid" aria-label="Snap to the grid" aria-pressed={snapOn} onClick={() => setSnapOn((v) => !v)}>
+                  <Grid3x3 size={15} />
+                </button>
+              </>
+            )}
+            <button className="icon-btn" title="Zoom out" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.2)}>
+              <Minus size={15} />
             </button>
-          </>
+            <button className="bd-zoom" title="Back to 100% (Ctrl+0)" onClick={() => zoomBy(1 / view.zoom)}>
+              {Math.round(view.zoom * 100)}%
+            </button>
+            <button className="icon-btn" title="Zoom in" aria-label="Zoom in" onClick={() => zoomBy(1.2)}>
+              <Plus size={15} />
+            </button>
+            <button className="icon-btn" title="Show everything" aria-label="Show everything" onClick={() => showAll()}>
+              <Maximize size={15} />
+            </button>
+          </div>
+        )}
+
+        {openMap && (
+          <div className="bd-map-open bd-over" role="dialog" aria-label="Notes in this map">
+            <header>
+              <b>{openMap.map((f) => notes[f]?.title || linkName(f)).join(', ')}</b>
+              <button
+                className="low-btn"
+                autoFocus
+                onClick={() => {
+                  setOpenMap(null);
+                  stage?.focus({ preventScroll: true });
+                }}
+              >
+                <X size={14} /> Back to the board
+              </button>
+            </header>
+            <div>{props.renderGraph(openMap)}</div>
+          </div>
         )}
       </div>
 
-      {/* Selected Card / Edge Inspector Bar */}
-      {(selectedNode || selectedEdge) && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 12,
-            right: 12,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '6px 10px',
-            background: 'color-mix(in srgb, var(--bg-elevated) 94%, transparent)',
-            border: '1px solid var(--border-strong)',
-            borderRadius: 'var(--radius-md)',
-            fontSize: 12,
-          }}
-        >
-          {selectedNode && (
-            <>
-              <span style={{ color: 'var(--text-secondary)' }}>Card Color:</span>
-              {Object.entries(CANVAS_CARD_COLORS).map(([key, val]) => (
-                <button
-                  key={key}
-                  onClick={() =>
-                    scheduleSave({
-                      ...doc,
-                      nodes: doc.nodes.map((n) =>
-                        n.id === selectedNode.id ? { ...n, color: key } : n
-                      ),
-                    })
-                  }
-                  title={val.label}
-                  style={{
-                    width: 16,
-                    height: 16,
-                    borderRadius: '50%',
-                    background: val.border,
-                    border:
-                      (selectedNode.color ?? 'default') === key
-                        ? '2px solid #C8CDD6'
-                        : '1px solid #181A1F',
-                  }}
-                />
-              ))}
-            </>
+      {slide !== null && (
+        <div className="bd-show">
+          {frames.length > 1 && (
+            <button className="icon-btn" title="Previous frame" aria-label="Previous frame" disabled={slide === 0} onClick={() => setSlide((s) => Math.max(0, (s ?? 0) - 1))}>
+              <ChevronLeft size={16} />
+            </button>
           )}
-
-          {selectedEdge && (
-            <>
-              <input
-                className="low-input"
-                placeholder="Edge label..."
-                value={selectedEdge.label ?? ''}
-                onChange={(e) =>
-                  scheduleSave({
-                    ...doc,
-                    edges: doc.edges.map((ed) =>
-                      ed.id === selectedEdge.id ? { ...ed, label: e.target.value } : ed
-                    ),
-                  })
-                }
-                style={{ width: 140, padding: '3px 7px' }}
-              />
-              <button
-                className={`low-btn ${selectedEdge.toEnd !== 'none' ? 'primary' : ''}`}
-                style={{ padding: '3px 8px' }}
-                onClick={() =>
-                  scheduleSave({
-                    ...doc,
-                    edges: doc.edges.map((ed) =>
-                      ed.id === selectedEdge.id
-                        ? { ...ed, toEnd: ed.toEnd === 'none' ? 'arrow' : 'none' }
-                        : ed
-                    ),
-                  })
-                }
-                title="Toggle directional arrow"
-              >
-                <ArrowRight size={13} /> Arrow
-              </button>
-            </>
+          <span>
+            {shown ? shown.label || `Frame ${slide + 1}` : title}
+            {frames.length > 1 && <small>{`${Math.min(slide, frames.length - 1) + 1} of ${frames.length}`}</small>}
+          </span>
+          {frames.length > 1 && (
+            <button className="icon-btn" title="Next frame" aria-label="Next frame" disabled={slide >= frames.length - 1} onClick={() => setSlide((s) => Math.min(frames.length - 1, (s ?? 0) + 1))}>
+              <ChevronRight size={16} />
+            </button>
           )}
-        </div>
-      )}
-
-      {/* Note Picker Popover */}
-      {showNotePicker && (
-        <div
-          style={{
-            position: 'absolute',
-            bottom: 66,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            width: 340,
-            maxHeight: 280,
-            background: 'var(--bg-elevated)',
-            border: '1px solid var(--border-strong)',
-            borderRadius: 'var(--radius-md)',
-            boxShadow: 'var(--shadow-float)',
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-          }}
-        >
-          <div style={{ padding: 8, borderBottom: '1px solid var(--border-subtle)' }}>
-            <input
-              className="low-input"
-              autoFocus
-              value={noteQuery}
-              onChange={(e) => setNoteQuery(e.target.value)}
-              placeholder="Choose note to pin..."
-              style={{ width: '100%' }}
-            />
-          </div>
-          <div style={{ overflowY: 'auto', padding: 4 }}>
-            {noteCandidates.map((n) => (
-              <button
-                key={n.path}
-                className="context-menu-item"
-                onClick={() => addNoteCard(n.path)}
-              >
-                <FileText size={13} color="var(--accent-teal)" />
-                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {n.basename}
-                </span>
-              </button>
-            ))}
-          </div>
+          <button className="low-btn" onClick={stopPresenting}>
+            End
+          </button>
         </div>
       )}
     </div>

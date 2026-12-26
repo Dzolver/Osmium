@@ -60,7 +60,7 @@ import type {
   VaultEntry,
   VaultSnapshot,
 } from '../shared/types';
-import { MoodboardCanvas } from './components/Canvas/MoodboardCanvas';
+import { flushBoards, MoodboardCanvas } from './components/Canvas/MoodboardCanvas';
 import { AttachmentViewer } from './components/Editor/AttachmentViewer';
 import { NoteWorkspace } from './components/Editor/NoteWorkspace';
 import { GraphView } from './components/Graph/GraphView';
@@ -83,6 +83,7 @@ import { SearchPanel } from './components/Sidebar/SearchPanel';
 import { TagsPanel } from './components/Sidebar/TagsPanel';
 import { McpApprovalModal } from './components/Plugins/McpApprovalModal';
 import { UpdatePill } from './components/Common/UpdatePanel';
+import { UpdateToast } from './components/Common/UpdateToast';
 import { ImageRemovedModal as RemovedImagePrompt, type RemovedImage } from './components/Modals/ImageRemovedModal';
 import { prepareImage } from './images/compressImage';
 import { GalleryView } from './components/Gallery/GalleryView';
@@ -1097,6 +1098,7 @@ export const App: React.FC = () => {
     }
     if ((syncState.mode === 'idle' || syncState.mode === 'offline' || syncState.mode === 'error') && syncState.isMasterOfVault) {
       // Flush any pending unsaved local typing before loading virtual MasterDocStore
+      await flushBoards();
       for (const [relPath, timer] of Array.from(saveTimersRef.current.entries())) {
         clearTimeout(timer);
         saveTimersRef.current.delete(relPath);
@@ -1448,6 +1450,7 @@ export const App: React.FC = () => {
 
   // ---------------- Claude (MCP) bridge: UI commands + approval queue ----------------
   const [mcpApprovals, setMcpApprovals] = useState<McpUiRequest[]>([]);
+  const mcpViewsRef = useRef<{ chronology: () => void; strata: () => void } | null>(null);
   const mcpCtxRef = useRef({
     openFileTab,
     openGalleryTab,
@@ -1514,6 +1517,13 @@ export const App: React.FC = () => {
             return reply({ ok: true });
           case 'setViewMode':
             ctx.setViewMode(cmd.mode);
+            return reply({ ok: true });
+          case 'openView':
+            if (cmd.view === 'chronology') mcpViewsRef.current?.chronology();
+            else if (cmd.view === 'strata') mcpViewsRef.current?.strata();
+            else if (cmd.view === 'gallery') ctx.openGalleryTab();
+            else if (cmd.view === 'graph') ctx.openGlobalGraphTab();
+            else setShowVaultPicker(true);
             return reply({ ok: true });
           case 'openGallery':
             ctx.openGalleryTab(cmd.focusPath ?? undefined);
@@ -1582,6 +1592,7 @@ export const App: React.FC = () => {
     openChronologyTab();
     window.setTimeout(() => window.dispatchEvent(new CustomEvent('osmium:chronology-mode', { detail: 'list' })), 0);
   };
+  mcpViewsRef.current = { chronology: openChronologyList, strata: openStrata };
   const closeTabs = (mode: CloseMode) => {
     if (!activeColumn?.activeTabId) return;
     const tabId = activeColumn.activeTabId;
@@ -2355,8 +2366,43 @@ export const App: React.FC = () => {
                       canvasPath={colTab.path}
                       rawContent={fileContents[colTab.path] ?? '{}'}
                       entries={snapshot.entries}
+                      key={colTab.path}
                       notes={snapshot.notes}
-                      onSaveCanvas={(json) => handleContentChange(colTab.path!, json)}
+                      backlinks={snapshot.backlinksByTarget}
+                      live={syncState.mode === 'hosting' || syncState.mode === 'connected'}
+                      readOnly={syncState.mode === 'connected' && syncState.myAccess === 'view'}
+                      profile={appConfig.userProfile ?? null}
+                      onToast={showToast}
+                      onSave={async (json) => {
+                        const p = colTab.path!;
+                        setFileContents((prev) => (p in prev ? { ...prev, [p]: json } : prev));
+                        setSnapshot(await window.osmium.writeFile(p, json));
+                        setRefreshToken((n) => n + 1);
+                      }}
+                      onPasteImages={(files) => handleAddImages(colTab.path!, files)}
+                      onCreateNote={async (title, text) => {
+                        const dir = getPosixDirname(colTab.path!);
+                        const res = await window.osmium.createNote(dir ? `${dir}/${title}.md` : `${title}.md`, text);
+                        setSnapshot(res.snapshot);
+                        setRefreshToken((n) => n + 1);
+                        return res.path;
+                      }}
+                      renderGraph={(files) => (
+                        <GraphView
+                          settings={snapshot.config.graph}
+                          activeNotePath={files[0] ?? null}
+                          localCenters={files}
+                          entries={snapshot.entries}
+                          allTags={snapshot.allTags}
+                          notes={snapshot.notes}
+                          themeColors={resolvedTheme.colors}
+                          hoverPreviewEnabled={graphNodeHoverPreview}
+                          isLocal
+                          refreshToken={refreshToken}
+                          onUpdateSettings={(next) => void handleUpdateGraphSettings(next)}
+                          onSelectNode={(node) => void handleSelectGraphNode(node)}
+                        />
+                      )}
                       onImportImage={async (absPath) => {
                         const res = await window.osmium.importExternalFile(absPath, 'Assets');
                         setSnapshot(res.snapshot);
@@ -2595,6 +2641,10 @@ export const App: React.FC = () => {
           queued={mcpApprovals.length - 1}
           onDecide={decideMcpApproval}
         />
+      )}
+
+      {!showTour && !showWhatsNew && (
+        <UpdateToast status={updaterStatus} onDetails={() => setShowSettings(true)} />
       )}
 
       {showWhatsNew && (

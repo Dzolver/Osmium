@@ -33,6 +33,8 @@ const api: OsmiumAPI = {
   },
   pickVaultFolder: () => ipcRenderer.invoke('osmium:pickVaultFolder'),
   saveImageAttachment: (bytes, notePath) => ipcRenderer.invoke('osmium:saveImageAttachment', bytes, notePath),
+  saveExport: (name, bytes) => ipcRenderer.invoke('osmium:saveExport', name, bytes),
+  copyPicture: (png) => ipcRenderer.invoke('osmium:copyPicture', png),
   deleteImagePermanently: (relPath) => ipcRenderer.invoke('osmium:deleteImagePermanently', relPath),
   pickImageFiles: () => ipcRenderer.invoke('osmium:pickImageFiles'),
   openVault: (vaultPath) => ipcRenderer.invoke('osmium:openVault', vaultPath),

@@ -58,6 +58,33 @@ jobs:
       - run: npm ci
       - run: npm run speech:check
 
+  package-macos:
+    name: Mac apps check
+    if: github.event_name == 'push'
+    # Intel, like the release: GitHub rarely has an Apple one free.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx electron-builder --mac dmg zip --x64 --arm64 --publish never
+      - name: Signatures, contents and start
+        run: node scripts/check-mac-app.mjs mac-check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-check
+          path: mac-check
+          retention-days: 5
+          if-no-files-found: ignore
+
   package-windows:
     name: Windows installer check
     if: github.event_name == 'push'
