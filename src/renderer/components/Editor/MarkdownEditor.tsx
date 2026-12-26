@@ -4,6 +4,12 @@ import { joinDictation } from '../../../shared/dictationText';
 import type { ListKind } from '../../../shared/lists';
 import { dictationPreview, setPreview } from './dictationPreview';
 import { formEdit, hiddenProperties, hiddenUntil, textChange } from './hiddenProperties';
+import { sheetLines, sheetLink } from '../../../shared/sheet/links';
+import { isSheetPath, type SheetBook } from '../../../shared/sheet/model';
+import { mountSheetPanels, restPanel, takePanel, updatePanel } from '../../sheet/mountPanels';
+import { PasteMenu } from '../../sheet/PasteMenu';
+import { readClipboardTable, toMarkdownTable, type ClipboardTable } from '../../sheet/pasteTable';
+import type { SheetPanelOptions } from '../../sheet/SheetPanel';
 import { propertyTagCompletions, tagCompletions } from './tagCompletion';
 import { milestoneCards, milestoneInsertPos, refreshMilestonesEffect, type MilestoneContext } from './milestoneCards';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -163,6 +169,8 @@ interface MarkdownEditorProps {
   onNavigateLink: (target: string, heading?: string) => void;
   /** Save pasted/dropped images into the vault; resolves to their vault paths. */
   onAddImages?: (files: File[]) => Promise<string[]>;
+  /** Save a sheet file next to the note; resolves to its vault path. */
+  onAddSheet?: (source: SheetBook | File) => Promise<string | null>;
   /** View-only (e.g. a view-only collaborator in a Sync Session). */
   readOnly?: boolean;
   /** Chronology for milestone cards (0.12). */
@@ -178,8 +186,10 @@ interface EditorContextData {
   notes: Record<string, ParsedNote>;
   allTags: Array<{ tag: string; count: number }>;
   mode: EditorViewMode;
+  notePath: string;
   resolveTarget: (target: string) => VaultEntry | null;
   onNavigateLink: (target: string, heading?: string) => void;
+  onSheetDefault: (path: string, n: number, target: string) => void;
   /** Right-click on an image in the note: show its layout menu. */
   onImageMenu: (info: ImageMenuState) => void;
 }
@@ -382,6 +392,8 @@ class EmbedPreviewWidget extends WidgetType {
   }
 }
 
+const unmountSheets = new WeakMap<HTMLElement, () => void>();
+
 class ColumnsPreviewWidget extends WidgetType {
   constructor(
     readonly count: number,
@@ -410,6 +422,8 @@ class ColumnsPreviewWidget extends WidgetType {
       this.ctxRef.current.resolveTarget,
       this.ctxRef.current.notes
     );
+
+    unmountSheets.set(container, mountSheetPanels(container, `${this.ctxRef.current.notePath}#columns${this.blockFrom}`, (p) => this.ctxRef.current.onNavigateLink(p)));
 
     const editBadge = document.createElement('button');
     editBadge.textContent = 'Edit Columns';
@@ -442,6 +456,10 @@ class ColumnsPreviewWidget extends WidgetType {
     });
 
     return container;
+  }
+
+  destroy(dom: HTMLElement): void {
+    unmountSheets.get(dom)?.();
   }
 
   ignoreEvent(): boolean {
@@ -680,6 +698,67 @@ class TablePreviewWidget extends WidgetType {
   }
 }
 
+/** A sheet file shown in the note, in place of the link or under it while the link is being edited. */
+class SheetWidget extends WidgetType {
+  constructor(readonly o: SheetPanelOptions) {
+    super();
+  }
+  eq(other: SheetWidget): boolean {
+    return other.o.path === this.o.path && other.o.target === this.o.target && other.o.slot === this.o.slot && Boolean(other.o.onSetDefault) === Boolean(this.o.onSetDefault);
+  }
+  updateDOM(dom: HTMLElement): boolean {
+    const el = dom.firstElementChild;
+    return el instanceof HTMLElement && updatePanel(el, this.o);
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const box = document.createElement('div');
+    box.className = 'sheet-slot sheet-slot-live';
+    box.append(takePanel(this.o));
+    const size = new ResizeObserver(() => view.requestMeasure());
+    size.observe(box);
+    return box;
+  }
+  destroy(dom: HTMLElement): void {
+    const el = dom.firstElementChild;
+    if (el instanceof HTMLElement) restPanel(el);
+  }
+  get estimatedHeight(): number {
+    return 320;
+  }
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+/** Write a sheet's new default view into its link: the `n`th link to that file in the note. */
+function setSheetDefault(view: EditorView, resolve: (t: string) => VaultEntry | null, path: string, n: number, target: string): void {
+  const l = sheetLines(view.state.doc.toString()).filter((x) => resolve(x.file)?.path === path)[n];
+  if (l) view.dispatch({ changes: { from: l.from, to: l.to, insert: sheetLink(l, target) }, userEvent: 'input' });
+}
+
+/** Put a block (a table, a sheet link) on its own lines, with an empty line around it. */
+function insertOwnLines(view: EditorView, block: string, at?: number): void {
+  const doc = view.state.doc;
+  const from = at ?? view.state.selection.main.from;
+  const to = at ?? view.state.selection.main.to;
+  const before = doc.sliceString(Math.max(0, from - 2), from);
+  const after = doc.sliceString(to, Math.min(doc.length, to + 2));
+  const lead = from === 0 || before === '\n\n' || before === '\n' ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+  const tail = after.startsWith('\n\n') ? '\n' : after.startsWith('\n') ? '\n' : '\n\n';
+  view.dispatch({
+    changes: { from, to, insert: lead + block + tail },
+    // Past the block, so that it is shown and typing goes on below it.
+    selection: { anchor: from + lead.length + block.length + tail.length },
+    scrollIntoView: true,
+    userEvent: 'input.paste',
+  });
+}
+function insertSheetLinks(view: EditorView, pos: number, paths: string[]): void {
+  if (!paths.length) return;
+  insertOwnLines(view, paths.map((p) => `[[${p}]]`).join('\n\n'), pos);
+  view.focus();
+}
+
 class PageBreakWidget extends WidgetType {
   eq(): boolean {
     return true;
@@ -710,6 +789,27 @@ function buildBlockDecorations(
   const sel = state.selection.main;
   const blocks: Array<{ from: number; to: number; deco: Decoration }> = [];
 
+  // 0. Links to sheet files, alone on their line
+  const sheetCount = new Map<string, number>();
+  for (const l of sheetLines(text)) {
+    const entry = ctxRef.current.resolveTarget(l.file);
+    if (!entry || !isSheetPath(entry.path)) continue;
+    const n = sheetCount.get(entry.path) ?? 0;
+    sheetCount.set(entry.path, n + 1);
+    const line = state.doc.lineAt(l.from);
+    const editing = sel.from <= line.to && sel.to >= line.from;
+    const widget = new SheetWidget({
+      path: entry.path,
+      name: entry.name,
+      target: l.target,
+      slot: `${ctxRef.current.notePath}#${n}`,
+      onOpen: (p) => ctxRef.current.onNavigateLink(p),
+      onSetDefault: state.readOnly ? undefined : (t) => ctxRef.current.onSheetDefault(entry.path, n, t),
+    });
+    if (editing) blocks.push({ from: line.to, to: line.to, deco: Decoration.widget({ widget, block: true, side: 1 }) });
+    else blocks.push({ from: line.from, to: line.to, deco: Decoration.replace({ widget, block: true }) });
+  }
+
   // 1. :::columns [2|3] ... ::: blocks
   const colRegex = /^:::columns(?:\s+(\d+))?[ \t]*\r?\n([\s\S]*?)^:::[ \t]*$/gm;
   let m: RegExpExecArray | null;
@@ -717,6 +817,8 @@ function buildBlockDecorations(
     const from = m.index;
     const to = from + m[0].length;
     if (sel.from <= to && sel.to >= from) continue;
+    // A sheet inside columns is drawn by the columns.
+    for (let i = blocks.length - 1; i >= 0; i--) if (blocks[i].from >= from && blocks[i].to <= to) blocks.splice(i, 1);
     const count = Math.max(1, Math.min(3, m[1] ? Number(m[1]) : 2));
     blocks.push({
       from,
@@ -978,6 +1080,8 @@ function buildLiveDecorations(
           const parsed = parseWikiLinkContent(wm[2]);
           const resolved = ctx.resolveTarget(parsed.target);
           const linkClass = resolved ? 'cm-wikilink' : 'cm-wikilink-unresolved';
+          // The sheet itself is shown here (buildBlockDecorations).
+          if (isLive && !lineActive && resolved && isSheetPath(resolved.path) && lineText.trim() === wm[0]) continue;
 
           const cursorInside = selection.from <= absEnd && selection.to >= absStart;
           const isImage =
@@ -1150,6 +1254,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   onChange,
   onNavigateLink,
   onAddImages,
+  onAddSheet,
   readOnly = false,
   chronologyIndex = null,
   asOf = null,
@@ -1164,6 +1269,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   const latestZoomDelta = useRef(onZoomDelta);
   const addImagesRef = useRef(onAddImages);
   addImagesRef.current = onAddImages;
+  const addSheetRef = useRef(onAddSheet);
+  addSheetRef.current = onAddSheet;
+  const addSheetsRef = useRef<((view: EditorView, pos: number, sources: Array<SheetBook | File>) => void) | null>(null);
+  const [tablePaste, setTablePaste] = useState<{ x: number; y: number; table: ClipboardTable; plain: string } | null>(null);
   latestZoomDelta.current = onZoomDelta;
 
   const syncActiveRef = useRef(syncActive);
@@ -1227,8 +1336,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     notes,
     allTags,
     mode,
+    notePath,
     resolveTarget,
     onNavigateLink,
+    onSheetDefault: () => undefined,
     onImageMenu: () => undefined,
   });
 
@@ -1237,8 +1348,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     notes,
     allTags,
     mode,
+    notePath,
     resolveTarget,
     onNavigateLink,
+    onSheetDefault: (path, n, target) => viewRef.current && setSheetDefault(viewRef.current, resolveTarget, path, n, target),
     onImageMenu: (info) => {
       setSelectionMenu(null);
       setImageMenu(info);
@@ -1428,6 +1541,21 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       });
       view.focus();
     };
+    /** Links to sheets, each on a line of its own so the sheet is shown. */
+    const addSheetsAt = (view: EditorView, pos: number, sources: Array<SheetBook | File>) => {
+      const fromEnd = view.state.doc.length - pos;
+      void (async () => {
+        const paths: string[] = [];
+        for (const s of sources) {
+          const p = await addSheetRef.current?.(s);
+          if (p) paths.push(p);
+        }
+        // Only the editor that is still open may be changed.
+        if (viewRef.current === view) insertSheetLinks(view, Math.max(0, Math.min(view.state.doc.length, view.state.doc.length - fromEnd)), paths);
+      })();
+    };
+    addSheetsRef.current = addSheetsAt;
+    const sheetFiles = (list: FileList | null | undefined) => Array.from(list ?? []).filter((f) => isSheetPath(f.name));
     const imageFiles = (list: FileList | null | undefined) =>
       Array.from(list ?? []).filter((f) => f.type.startsWith('image/'));
     const addImagesAt = (view: EditorView, pos: number, files: File[]) => {
@@ -1444,6 +1572,21 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 
     const domHandlers = EditorView.domEventHandlers({
       paste: (event, view) => {
+        if (view.state.readOnly) return false;
+        const sheets = sheetFiles(event.clipboardData?.files);
+        if (sheets.length && addSheetRef.current) {
+          event.preventDefault();
+          addSheetsAt(view, view.state.selection.main.head, sheets);
+          return true;
+        }
+        // Cells from Google Sheets or Excel. Excel also puts a picture of them on the clipboard, so this comes first.
+        const table = readClipboardTable(event.clipboardData?.getData('text/html') ?? '');
+        if (table && addSheetRef.current) {
+          event.preventDefault();
+          const at = view.coordsAtPos(view.state.selection.main.head);
+          setTablePaste({ x: at?.left ?? 200, y: (at?.bottom ?? 200) + 6, table, plain: event.clipboardData?.getData('text/plain') ?? '' });
+          return true;
+        }
         const files = imageFiles(event.clipboardData?.files);
         if (files.length === 0) return false;
         event.preventDefault();
@@ -1458,6 +1601,18 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         if (vaultPath && /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(vaultPath)) {
           event.preventDefault();
           insertImageEmbeds(view, pos, [vaultPath]);
+          return true;
+        }
+        if (vaultPath && isSheetPath(vaultPath) && !view.state.readOnly) {
+          event.preventDefault();
+          insertSheetLinks(view, pos, [vaultPath]);
+          return true;
+        }
+        const sheets = view.state.readOnly ? [] : sheetFiles(dt.files);
+        if (sheets.length && addSheetRef.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          addSheetsAt(view, pos, sheets);
           return true;
         }
         const files = imageFiles(dt.files);
@@ -2185,6 +2340,30 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       />
 
       {/* Selection Right-Click Menu (appears when 1+ chars selected & right-clicked) */}
+      {tablePaste && (
+        <PasteMenu
+          x={tablePaste.x}
+          y={tablePaste.y}
+          size={`${tablePaste.table.rows} × ${tablePaste.table.cols} cells`}
+          onClose={() => {
+            setTablePaste(null);
+            viewRef.current?.focus();
+          }}
+          onPick={(kind) => {
+            const view = viewRef.current;
+            const { table, plain } = tablePaste;
+            setTablePaste(null);
+            if (!view || view.state.readOnly) return;
+            view.focus();
+            const { from, to } = view.state.selection.main;
+            if (kind === 'sheet') {
+              if (to > from) view.dispatch({ changes: { from, to }, userEvent: 'input.paste' });
+              addSheetsRef.current?.(view, from, [table.book]);
+            } else if (kind === 'table') insertOwnLines(view, toMarkdownTable(table));
+            else view.dispatch({ changes: { from, to, insert: plain.replace(/\r\n?/g, '\n') }, selection: { anchor: from + plain.replace(/\r\n?/g, '\n').length }, userEvent: 'input.paste', scrollIntoView: true });
+          }}
+        />
+      )}
       {imageMenu && (
         <div
           className="context-menu image-layout-menu"

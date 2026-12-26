@@ -3457,3 +3457,379 @@ html[data-appearance='eink'] .bd-show {
 .bd-world.far :is(.bd-text, .bd-label, .bd-map text, .bd-body > p, .bd-body > small) {
   visibility: hidden;
 }
+
+/* ---------- Sheets ---------- */
+.sheet-panel,
+.sheet-editor {
+  --sheet-page: var(--bg-editor);
+  --sheet-ink: var(--text-primary);
+  --sheet-soft: var(--text-muted);
+  --sheet-grid: color-mix(in srgb, var(--text-primary) 13%, var(--bg-editor));
+  --sheet-head: color-mix(in srgb, var(--text-primary) 4.5%, var(--bg-editor));
+  --sheet-mark: #f2a100;
+}
+html[data-appearance='eink'] .sheet-panel {
+  --sheet-grid: var(--border-subtle);
+  --sheet-mark: #000;
+}
+.sheet-slot {
+  min-width: 0;
+  contain: inline-size;
+  margin: 12px 0;
+}
+.sheet-slot-live {
+  margin: 0;
+  padding: 6px 0;
+}
+.sheet-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: var(--font-ui, inherit);
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-primary);
+  background: var(--sheet-page);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  user-select: none;
+}
+.sheet-panel.sheet-active {
+  border-color: var(--accent-teal);
+}
+.sheet-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  outline: none;
+}
+.sheet-view:focus-visible {
+  outline: 2px solid var(--accent-teal);
+  outline-offset: -2px;
+}
+.sheet-view > canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+.sheet-view.sheet-dragging > canvas {
+  cursor: grabbing;
+}
+.sheet-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 32px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.sheet-note[hidden] {
+  display: none;
+}
+.sheet-find {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: min(340px, calc(100% - 60px));
+  padding: 1px 2px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  box-shadow: 0 3px 12px rgb(0 0 0 / 0.18);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -4px);
+  transition: opacity var(--motion-fast), transform var(--motion-fast);
+}
+.sheet-panel:not(.sheet-failed) .sheet-view:hover > .sheet-find,
+.sheet-find:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+.sheet-view.sheet-dragging > .sheet-find:not(:focus-within) {
+  opacity: 0;
+}
+.sheet-find-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 8px;
+  color: var(--text-muted);
+}
+.sheet-find-field > svg {
+  flex: none;
+}
+.sheet-find-field > input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-primary);
+  background: none;
+  border: 0;
+  outline: none;
+  user-select: text;
+}
+.sheet-find-count {
+  flex: none;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  color: var(--text-secondary);
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.sheet-btn[hidden] {
+  display: none;
+}
+.sheet-btn:hover {
+  color: var(--text-primary);
+  background: var(--fill-1);
+}
+.sheet-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  padding: 0 5px 0 8px;
+  background: var(--sheet-head);
+  border-top: 1px solid var(--border-subtle);
+}
+.sheet-name {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 40%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 2px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.sheet-name > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+.sheet-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-name:hover > span {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sheet-tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: 1px;
+  margin-left: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sheet-tabs[hidden] {
+  display: none;
+}
+.sheet-tab {
+  position: relative;
+  flex: none;
+  max-width: 170px;
+  padding: 4px 9px;
+  overflow: hidden;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  box-shadow: inset 0 -2px 0 var(--tab-color, transparent);
+  cursor: pointer;
+}
+.sheet-tab:hover {
+  background: var(--fill-1);
+}
+.sheet-tab[aria-selected='true'] {
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--fill-2);
+}
+.sheet-info {
+  flex: 1 1 60px;
+  min-width: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.sheet-grip {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 5px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.sheet-editor {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-editor);
+}
+.sheet-editor-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 8px 0 14px;
+  color: var(--text-muted);
+}
+.sheet-editor-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+.sheet-editor-status,
+.sheet-editor-note {
+  flex: none;
+  font-size: 12px;
+}
+.sheet-editor-note {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-editor-bar > .grow {
+  flex: 1;
+}
+.sheet-editor-banner {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 14px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--accent-amber) 16%, var(--bg-editor));
+}
+.sheet-editor-banner > span {
+  flex: 1 1 240px;
+}
+.sheet-editor-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.sheet-editor-host {
+  position: absolute;
+  inset: 0;
+}
+.sheet-editor-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+  background: var(--bg-editor);
+}
+
+.paste-menu {
+  width: 310px;
+  outline: none;
+}
+.paste-menu > .context-menu-item {
+  align-items: flex-start;
+  height: auto;
+}
+.paste-menu > .context-menu-item.is-on {
+  background: var(--fill-1);
+}
+.paste-menu > .context-menu-item:hover:not(.is-on) {
+  background: none;
+}
+.paste-menu .context-menu-item > svg {
+  flex: none;
+  margin-top: 1px;
+}
+.paste-menu .context-menu-item b {
+  display: block;
+  font-weight: 500;
+}
+.paste-menu .context-menu-item small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+/* The editor's own styles leave the open tab white on dark pages when it has a color. */
+.univer-dark .sheet-editor-host .univer-bg-gray-0.univer-text-primary-700 {
+  color: #fff !important;
+  background-color: var(--univer-gray-700) !important;
+}
+/* Light pages that aren't white: the sheet lies on them like ink on paper. */
+html[data-mode='light'] .sheet-editor-host {
+  mix-blend-mode: multiply;
+}
+html[data-appearance='eink'] .sheet-editor-host {
+  filter: grayscale(1);
+  mix-blend-mode: multiply;
+}
+.sheet-editor-body {
+  isolation: isolate;
+  background: var(--bg-editor);
+}
+/* Menus of the sheet editor open outside of it. */
+html[data-mode='light'] :not(.sheet-editor-host *).univer-bg-white {
+  background-color: var(--bg-elevated);
+}

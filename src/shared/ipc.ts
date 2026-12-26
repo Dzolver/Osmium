@@ -32,6 +32,13 @@ import type {
   McpUiRequest,
 } from './mcp';
 
+export interface SheetFile {
+  bytes: Uint8Array;
+  /** Identifies this version of the file. */
+  stamp: string;
+}
+export type SheetSaveResult = { ok: true; stamp: string } | { ok: false; reason: 'changed' | 'gone' | 'locked' };
+
 export interface OsmiumAPI {
   getAppConfig: () => Promise<AppConfig>;
   saveAppConfig: (partial: {
@@ -80,6 +87,11 @@ export interface OsmiumAPI {
   saveImageAttachment: (bytes: Uint8Array, notePath: string | null) => Promise<{ path: string; snapshot: VaultSnapshot }>;
   /** Ask where to save a picture (PNG) or PDF made in the window. False when cancelled. */
   saveExport: (name: string, bytes: Uint8Array) => Promise<boolean>;
+  readSheet: (relativePath: string) => Promise<SheetFile>;
+  /** `stamp` is the version the changes were made to; a file changed since then is not overwritten. */
+  saveSheet: (relativePath: string, bytes: Uint8Array, stamp: string) => Promise<SheetSaveResult>;
+  /** A new file with a free name; returns its path. */
+  createSheet: (relativePath: string, bytes: Uint8Array) => Promise<{ path: string; snapshot: VaultSnapshot }>;
   /** Put a PNG on the clipboard. */
   copyPicture: (png: Uint8Array) => Promise<void>;
   /** Permanently delete an image that no note uses any more. */

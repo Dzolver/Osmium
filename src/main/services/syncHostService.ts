@@ -63,6 +63,7 @@ import type {
 import { SyncPendingStore } from './syncPendingStore';
 import { normalizeCalendar } from '../../shared/chronology/chronology';
 import { splitStrataLayout, type StrataLayoutFile } from '../../shared/strata/strataLayoutFile';
+import { checkSheetBytes, SheetFiles } from './sheetFiles';
 import type { VaultService } from './vaultService';
 import type { SyncLogService } from './syncLogService';
 
@@ -188,6 +189,7 @@ function textDiff(
 
 export class SyncHostService {
   private vaultService: VaultService;
+  private sheets: SheetFiles;
   private cloudflared: CloudflaredService;
   private callbacks: HostCallbacks;
 
@@ -242,6 +244,7 @@ export class SyncHostService {
 
   constructor(vaultService: VaultService, userDataDir: string, callbacks: HostCallbacks) {
     this.vaultService = vaultService;
+    this.sheets = new SheetFiles(vaultService);
     this.cloudflared = new CloudflaredService(userDataDir);
     this.callbacks = callbacks;
     this.pendingStore = new SyncPendingStore(userDataDir);
@@ -2109,6 +2112,17 @@ export class SyncHostService {
       if (kind === 'folder') throw new Error(`"${p}" is a folder.`);
       const created = this.pendingStore.findCreate(p);
       const real = this.toReal(p);
+
+      // 0. Cells of a sheet that already exists: live like text, with the Vault Master's version backed up first.
+      // Files that can carry macros, and files another app holds, go the careful way below.
+      if (kind === 'file' && real !== null && !created && !this.pendingStore.findWrite(p) && /\.(xlsx|csv|tsv)$/i.test(real) && data.length <= this.maxFileBytes()) {
+        checkSheetBytes(real, new Uint8Array(data));
+        if (await this.sheets.replaceWithBackup(real, data)) {
+          this.vaultService.emitSnapshotRefresh([{ eventType: 'change', path: real, external: false }]);
+          forward({});
+          return;
+        }
+      }
 
       // 1. Text edit to a file that already exists (or a held note): live.
       if (kind === 'file' && isEditableTextPath(p) && (!created || created.entryKind !== 'file')) {

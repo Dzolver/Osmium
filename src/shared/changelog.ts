@@ -14,6 +14,53 @@ export interface ReleaseNoteEntry {
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.20.0',
+    title: 'Sheets',
+    date: '2026-12-26',
+    highlights: [
+      {
+        category: 'Sheets in notes',
+        description:
+          'New: put [[File.xlsx]] alone on a line to show the sheet in the note. Drag to move, point at it to search, click a cell to read it. Works with .xlsx, .xlsm, .csv and .tsv files. The view is kept when you close the note.',
+      },
+      {
+        category: 'Default view',
+        description:
+          'New: the pin on a sheet writes the part you see into the link, such as [[File.xlsx#Sheet1!A1:F20]], so that everyone who opens the note starts there.',
+      },
+      {
+        category: 'Sheet editor',
+        description:
+          'New: open a sheet to edit it, with a formula bar, function suggestions, cell formats, merging, sorting, filters, drop-down lists, conditional formats and several sheets. Create one with New sheet in the file list.',
+      },
+      {
+        category: 'Paste cells',
+        description:
+          'New: paste from Google Sheets or Excel into a note as a sheet (keeps colors, merged cells and formulas), a Markdown table or plain text. You can also drop a sheet file onto a note.',
+      },
+      {
+        category: 'Saving sheets',
+        description:
+          'Changes save on their own, and notes that show the sheet update. The previous version is kept in .osmium/backups. A file changed by another app is not overwritten.',
+      },
+      {
+        category: 'Live sessions',
+        description:
+          'New: one person edits a sheet at a time; the others see who, and follow the changes. People with view access can look but not edit.',
+      },
+      {
+        category: 'Claude (MCP)',
+        description:
+          'New tool osmium_sheet: read, create and change sheets with formulas, formats and merged cells.',
+      },
+      {
+        category: 'Not included',
+        description:
+          'Charts, pivot tables, images and comments in a sheet are not shown but stay in the file. Google files (.gsheet) must be downloaded as .xlsx first.',
+      },
+    ],
+  },
+  {
     version: '0.19.0',
     title: 'Moodboard',
     date: '2026-12-26',

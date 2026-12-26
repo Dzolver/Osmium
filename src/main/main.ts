@@ -47,6 +47,7 @@ import { SyncClientService } from './services/syncClientService';
 import { SyncHostService } from './services/syncHostService';
 import { SyncLogService } from './services/syncLogService';
 import { getRunningAppVersion, UpdaterService } from './services/updaterService';
+import { checkSheetBytes, SheetFiles } from './services/sheetFiles';
 import { VaultService } from './services/vaultService';
 import { TerminalService, type TerminalInfo } from './services/terminalService';
 import { setupMcpIntegration } from './mcp/mcpIntegration';
@@ -513,6 +514,7 @@ async function writeVaultFile(relPath: string, content: string, asClaude = false
   return snap;
 }
 
+const sheetFiles = new SheetFiles(vaultService);
 const mcpIntegration = setupMcpIntegration({
   vaultService,
   getWindow: () => mainWindow,
@@ -897,6 +899,20 @@ function registerIpcHandlers(): void {
   guardedHandle('osmium:saveImageAttachment', (_e, bytes: unknown, notePath: unknown) =>
     saveImageAttachment(bytes, notePath)
   );
+
+  // Spreadsheets
+  secureHandle('osmium:readSheet', (_e, relPath: unknown) => sheetFiles.read(relPath));
+  guardedHandle('osmium:saveSheet', async (_e, relPath: string, bytes: unknown, stamp: unknown) => {
+    const res = await sheetFiles.save(relPath, bytes, stamp);
+    if (res.ok) await syncNewFile(normalizeVaultPath(relPath));
+    return res;
+  });
+  guardedHandle('osmium:createSheet', async (_e, relPath: string, bytes: unknown) => {
+    checkSheetBytes(relPath, bytes);
+    const res = await vaultService.writeNewBinaryFile(normalizeVaultPath(relPath), Buffer.from(bytes));
+    await syncNewFile(res.path);
+    return res;
+  });
 
   // Pictures and PDFs made in the window. The person picks the place; only these two kinds are written.
   const MAX_EXPORT_BYTES = 200 * 1024 * 1024;

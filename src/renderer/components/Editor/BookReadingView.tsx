@@ -1,9 +1,11 @@
 import { handleTagChipClick } from '../../tags/tagEvents';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ParsedNote, VaultEntry } from '../../../shared/types';
 import { paginateMarkdownNote } from './bookPagination';
-import { renderMarkdownToHtml } from './markdownRender';
+import { sheetLines } from '../../../shared/sheet/links';
+import { mountSheetPanels } from '../../sheet/mountPanels';
+import { createTargetResolver, renderMarkdownToHtml } from './markdownRender';
 
 interface BookReadingViewProps {
   notePath: string;
@@ -67,6 +69,16 @@ export const BookReadingView: React.FC<BookReadingViewProps> = ({
     [pages, rightPageIdx, entries, notes]
   );
 
+  const spread = useRef<HTMLDivElement>(null);
+  const latest = useRef({ onNavigateLink, entries });
+  latest.current = { onNavigateLink, entries };
+  useLayoutEffect(() => {
+    // Sheets on earlier pages count too, so each keeps the place it has in the other views.
+    const earlier = sheetLines(pages.slice(0, leftPageIdx).join('\n\n'));
+    const find = earlier.length ? createTargetResolver(latest.current.entries) : null;
+    return mountSheetPanels(spread.current!, notePath, (p) => latest.current.onNavigateLink(p), (path) => earlier.filter((l) => find?.(l.file)?.path === path).length);
+  }, [leftHtml, rightHtml, pages, leftPageIdx, notePath]);
+
   const handleLinkClick = (e: React.MouseEvent) => {
     if (handleTagChipClick(e)) return;
     const anchor = (e.target as HTMLElement).closest('a.wikilink');
@@ -99,7 +111,7 @@ export const BookReadingView: React.FC<BookReadingViewProps> = ({
       }}
     >
       {/* Book Spread Container */}
-      <div className="osmium-book-spread" onClick={handleLinkClick}>
+      <div ref={spread} className="osmium-book-spread" onClick={handleLinkClick}>
         {/* Left Page */}
         <div className="osmium-book-page osmium-book-page-left">
           <div

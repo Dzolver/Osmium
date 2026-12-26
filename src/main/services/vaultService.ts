@@ -840,11 +840,16 @@ export class VaultService {
   }
 
   async writeBinaryFile(relativePath: string, data: Buffer): Promise<VaultSnapshot> {
+    return this.writeBinaryWith(relativePath, data, (abs) => fs.writeFile(abs, data));
+  }
+
+  /** Write a file with `write`, then update the index. */
+  async writeBinaryWith(relativePath: string, data: Buffer, write: (abs: string) => Promise<void>): Promise<VaultSnapshot> {
     const norm = normalizeVaultPath(relativePath);
     const abs = this.resolveSafePath(norm);
     await fs.mkdir(path.dirname(abs), { recursive: true });
     this.markInternalWrite(norm);
-    await fs.writeFile(abs, data);
+    await write(abs);
 
     const stats = await fs.stat(abs);
     const name = getPosixBasename(norm);

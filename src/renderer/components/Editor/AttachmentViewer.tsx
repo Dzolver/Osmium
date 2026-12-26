@@ -2,6 +2,7 @@ import React from 'react';
 import { FolderSearch } from 'lucide-react';
 import type { VaultEntry } from '../../../shared/types';
 import { classifyAttachment } from '../../../shared/constants';
+import { foreignSheet } from '../../../shared/sheet/model';
 
 interface AttachmentViewerProps {
   entry: VaultEntry;
@@ -58,8 +59,12 @@ export const AttachmentViewer: React.FC<AttachmentViewerProps> = ({ entry, onRev
       )}
 
       {category === 'other' && (
-        <div style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-          Preview unavailable for <code>{entry.extension || 'binary'}</code> files.
+        <div style={{ color: 'var(--text-secondary)', fontSize: 14, maxWidth: 460, lineHeight: 1.5, textAlign: 'center' }}>
+          {foreignSheet(entry.path) ?? (
+            <>
+              Preview unavailable for <code>{entry.extension || 'binary'}</code> files.
+            </>
+          )}
         </div>
       )}
 

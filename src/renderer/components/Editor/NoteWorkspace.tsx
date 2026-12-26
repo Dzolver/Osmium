@@ -12,6 +12,7 @@ import type {
   VaultEntry,
 } from '../../../shared/types';
 import { getPosixDirname } from '../../../shared/constants';
+import type { SheetBook } from '../../../shared/sheet/model';
 import { BookReadingView } from './BookReadingView';
 import { MilestoneDialog } from '../Chronology/MilestoneDialog';
 import {
@@ -33,6 +34,7 @@ import { ReadingView } from './ReadingView';
 interface NoteWorkspaceProps {
   /** Save pasted/dropped images for this note; resolves to their vault paths. */
   onAddImages?: (notePath: string, files: File[]) => Promise<string[]>;
+  onAddSheet?: (notePath: string, source: SheetBook | File) => Promise<string | null>;
   notePath: string;
   content: string;
   parsedNote?: ParsedNote;
@@ -74,6 +76,7 @@ interface NoteWorkspaceProps {
 
 export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   onAddImages,
+  onAddSheet,
   notePath,
   content,
   parsedNote,
@@ -307,6 +310,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
         />
       ) : viewMode === 'reading' ? (
         <ReadingView
+          notePath={notePath}
           content={content}
           entries={entries}
           notes={notes}
@@ -316,6 +320,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
         />
       ) : (
         <MarkdownEditor
+          onAddSheet={onAddSheet ? (source) => onAddSheet(notePath, source) : undefined}
           onAddImages={onAddImages ? (files) => onAddImages(notePath, files) : undefined}
           notePath={notePath}
           content={content}

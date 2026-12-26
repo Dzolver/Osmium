@@ -51,6 +51,7 @@ Claude can never modify the hidden `.osmium/` folder (vault config, ownership, h
 | `osmium_format_text` | write | Bold, italic, strikethrough, highlight, code, wikilink, color |
 | `osmium_table` | write | Create tables; add/delete/move rows & columns; set cells |
 | `osmium_canvas` | write | Read/create/edit moodboards: cards, flowchart shapes, sticky notes, frames, notes, note maps, images and arrows (color, path, dash, labels), text styles, templates, `tidy`; items without x/y get a free spot, `connectFrom` draws the arrow, `inFrame` puts them in a frame |
+| `osmium_sheet` | write | Read, create and change spreadsheets (.xlsx, .csv): ranges as values, formulas or text; cells, formulas, formats, merged cells, column widths, new sheets. Formulas are worked out in the window |
 | `osmium_kanban` | write (+ destructive to delete) | Read/create boards; add, rename, color, move and delete columns; add, change, move, archive, restore and delete cards; comments |
 | `osmium_create_folder` | write | New folder |
 | `osmium_link_mention` | write | Turn an unlinked mention into a `[[link]]` |

@@ -40,6 +40,17 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.20.0
+
+- **Sheets in notes.** New: put [[File.xlsx]] alone on a line to show the sheet in the note. Drag to move, point at it to search, click a cell to read it. Works with .xlsx, .xlsm, .csv and .tsv files. The view is kept when you close the note.
+- **Default view.** New: the pin on a sheet writes the part you see into the link, such as [[File.xlsx#Sheet1!A1:F20]], so that everyone who opens the note starts there.
+- **Sheet editor.** New: open a sheet to edit it, with a formula bar, function suggestions, cell formats, merging, sorting, filters, drop-down lists, conditional formats and several sheets. Create one with New sheet in the file list.
+- **Paste cells.** New: paste from Google Sheets or Excel into a note as a sheet (keeps colors, merged cells and formulas), a Markdown table or plain text. You can also drop a sheet file onto a note.
+- **Saving sheets.** Changes save on their own, and notes that show the sheet update. The previous version is kept in .osmium/backups. A file changed by another app is not overwritten.
+- **Live sessions.** New: one person edits a sheet at a time; the others see who, and follow the changes. People with view access can look but not edit.
+- **Claude (MCP).** New tool osmium_sheet: read, create and change sheets with formulas, formats and merged cells.
+- **Not included.** Charts, pivot tables, images and comments in a sheet are not shown but stay in the file. Google files (.gsheet) must be downloaded as .xlsx first.
+
 ## What's new in 0.19.0
 
 - **Moodboard: adding.** Right-click for a searchable list, hold right-click and press a key, or press the key alone. New: flowchart shapes, sticky notes, text, frames and 5 templates. Click a dot on a card to add the next one, already connected.
@@ -154,6 +165,7 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 - **Local-first vaults** — a vault is just a folder. File tree with drag-and-drop, rename with automatic `[[wikilink]]` / canvas / kanban link rewriting, safe trash deletion, live filesystem watching.
 - **CodeMirror 6 editor** — Live Preview, Source, Reading and two-page Book modes; tables with drag-to-reorder rows/columns; page breaks (`---pagebreak---`); columns (`:::columns 2`); colored text; Fix Grammar / Summarize context actions.
 - **Relationship graph** — fluid force-directed graph with global and local views, hover previews, `folder:` / `path:` / `tag:` / `prop:` filters, colour groups (or colour by folder), node shapes and styles, opacity, curved links, link pulses, physics presets, pinning, minimap and saved views.
+- **Sheets** (`.xlsx`, `.csv`) — show a spreadsheet inside a note, search it and edit it with formulas. See [docs/SHEETS.md](docs/SHEETS.md).
 - **Moodboard** (`.canvas`) — cards, flowchart shapes, sticky notes, frames, images, notes and note maps, joined by arrows. Right-click to add; templates to start from; present the frames or save a PNG or PDF. See [docs/MOODBOARD.md](docs/MOODBOARD.md).
 - **Images & Gallery** — paste, drop or pick images for notes (compressed automatically); lay them out full width, centred, inline or floated with text beside them; browse them all in a snapped, resizable, reorderable grid with a focus view, magnifier and the note beside each image.
 - **Typography** — 22 bundled fonts per note, and any selected text can have its own font.

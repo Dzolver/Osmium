@@ -4,6 +4,7 @@
  */
 
 /** Capability tiers a user can grant independently in Settings → Plugins. */
+import type { SheetEdits } from './sheet/edits';
 export type McpPermission = 'read' | 'write' | 'destructive' | 'ui';
 
 /**
@@ -103,6 +104,8 @@ export type McpUiCommand =
   | { kind: 'toast'; message: string }
   | { kind: 'openGallery'; focusPath?: string | null }
   | { kind: 'openView'; view: 'chronology' | 'strata' | 'graph' | 'gallery' | 'start' }
+  /** Change cells of a sheet in the window, where formulas are worked out. `create` makes the file first. */
+  | { kind: 'editSheet'; path: string; edits: SheetEdits; create?: boolean }
   /** Compress image bytes in the window (WebP, balanced); returns { base64, ext }. */
   | { kind: 'prepareImage'; base64: string };
 

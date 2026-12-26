@@ -18,6 +18,7 @@ import {
   type McpUiCommand,
   type McpUiRequest,
 } from '../../shared/mcp';
+import type { SheetFile } from '../../shared/ipc';
 import type { AppConfig, GraphSettings } from '../../shared/types';
 import { MAX_IMAGE_BYTES, sniffImageType } from '../../shared/images';
 import { resolveAppearance } from '../../shared/themes';
@@ -141,12 +142,19 @@ export function setupMcpIntegration(deps: McpIntegrationDeps) {
   const reader: McpVaultReader = {
     snapshot: () => (deps.vaultService.getVaultPath() ? deps.vaultService.getSnapshot() : null),
     readFile: (p) => deps.vaultService.readFile(p),
+    readSheet: async (p) => (await invokeInternal<SheetFile>('osmium:readSheet', p)).bytes,
     search: (q) => deps.vaultService.searchVault(q),
     unlinkedMentions: (p) => deps.vaultService.getUnlinkedMentions(p),
     graph: (s, c) => deps.vaultService.getGraphData(s, c),
     history: (p) => listNoteRevisions(vaultRoot(), p),
     revisionContent: (p, id) => getRevisionContent(vaultRoot(), p, id),
     ops: {
+      editSheet: async (p, edits, create) => {
+        const res = await askRenderer<{ ok: boolean; result?: { path: string }; error?: string } | null>({ type: 'command', command: { kind: 'editSheet', path: p, edits, create } }, 40_000, null);
+        if (!res) throw new Error('The Osmium window did not respond (is it open?).');
+        if (!res.ok) throw new Error(res.error || 'The sheet could not be changed.');
+        return res.result?.path ?? p;
+      },
       createFolder: async (p) => void (await invokeInternal('osmium:createFolder', p)),
       setCalendar: async (calendar) => invokeInternal('osmium:setChronologyCalendar', calendar),
       rename: async (a, b, u) => void (await invokeInternal('osmium:renameEntry', a, b, u)),

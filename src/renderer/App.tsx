@@ -60,6 +60,9 @@ import type {
   VaultEntry,
   VaultSnapshot,
 } from '../shared/types';
+import { emptyBook, isSheetPath, MAX_SHEET_BYTES, type SheetBook } from '../shared/sheet/model';
+import { editSheet } from './sheet/sheetEdits';
+import { flushSheets, goToPlace, messageOf, sheetsChanged, sheetTask } from './sheet/sheetStore';
 import { flushBoards, MoodboardCanvas } from './components/Canvas/MoodboardCanvas';
 import { AttachmentViewer } from './components/Editor/AttachmentViewer';
 import { NoteWorkspace } from './components/Editor/NoteWorkspace';
@@ -113,6 +116,7 @@ interface WorkspaceColumn {
 }
 
 // three.js is large; load the 3D city only when someone opens it.
+const SheetView = React.lazy(() => import('./sheet/SheetView').then((m) => ({ default: m.SheetView })));
 const StrataView = React.lazy(() =>
   import('./components/Strata/StrataView').then((m) => ({ default: m.StrataView }))
 );
@@ -765,6 +769,11 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  // Sheets on screen follow their files.
+  useEffect(() => {
+    if (snapshot) sheetsChanged(snapshot.entries);
+  }, [snapshot]);
+
   // Listen to external filesystem watcher events
   useEffect(() => {
     const syncIsLive = syncState.mode === 'hosting' || syncState.mode === 'connected';
@@ -917,6 +926,7 @@ export const App: React.FC = () => {
   const handleOpenExistingVault = async () => {
     const folder = await window.osmium.pickVaultFolder();
     if (!folder) return;
+    await flushSheets();
     const snap = await window.osmium.openVault(folder);
     await applyVaultOpened(snap);
   };
@@ -924,12 +934,14 @@ export const App: React.FC = () => {
   const handleCreateVault = async (withSample: boolean) => {
     const folder = await window.osmium.pickVaultFolder();
     if (!folder) return;
+    await flushSheets();
     const snap = await window.osmium.createVault(folder, withSample);
     await applyVaultOpened(snap);
   };
 
   const handleOpenRecentVault = async (vaultPath: string) => {
     try {
+      await flushSheets();
       const snap = await window.osmium.openVault(vaultPath);
       await applyVaultOpened(snap);
     } catch {
@@ -1039,6 +1051,18 @@ export const App: React.FC = () => {
     );
   };
 
+  const handleCreateSheet = async (folderPath = '') => {
+    try {
+      const bytes = await sheetTask({ do: 'create', book: emptyBook() });
+      const res = await window.osmium.createSheet(folderPath ? `${folderPath}/Sheet.xlsx` : 'Sheet.xlsx', bytes);
+      setSnapshot(res.snapshot);
+      setRefreshToken((n) => n + 1);
+      await openFileTab(res.path);
+    } catch (err) {
+      showToast(messageOf(err));
+    }
+  };
+
   const handleCreateKanban = async (folderPath = '') => {
     const rel = folderPath ? `${folderPath}/Board.kanban` : 'Board.kanban';
     const res = await window.osmium.createKanban(rel);
@@ -1098,7 +1122,7 @@ export const App: React.FC = () => {
     }
     if ((syncState.mode === 'idle' || syncState.mode === 'offline' || syncState.mode === 'error') && syncState.isMasterOfVault) {
       // Flush any pending unsaved local typing before loading virtual MasterDocStore
-      await flushBoards();
+      await Promise.all([flushBoards(), flushSheets()]);
       for (const [relPath, timer] of Array.from(saveTimersRef.current.entries())) {
         clearTimeout(timer);
         saveTimersRef.current.delete(relPath);
@@ -1162,6 +1186,24 @@ export const App: React.FC = () => {
   // ---- Images in notes (0.10) ----
 
   /** Compress pasted/dropped images and save them to the attachments folder. */
+  /** A sheet pasted or dropped into a note becomes a file next to it. */
+  const handleAddSheet = async (notePath: string, source: SheetBook | File): Promise<string | null> => {
+    try {
+      const dir = getPosixDirname(notePath);
+      const file = source instanceof File ? source.name : `${stripMdExtension(getPosixBasename(notePath))} sheet.xlsx`;
+      if (source instanceof File && source.size > MAX_SHEET_BYTES) throw new Error('Sheets can be up to 60 MB.');
+      const bytes = source instanceof File ? new Uint8Array(await source.arrayBuffer()) : await sheetTask({ do: 'create', book: source });
+      const res = await window.osmium.createSheet(dir ? `${dir}/${file}` : file, bytes);
+      setSnapshot(res.snapshot);
+      setRefreshToken((n) => n + 1);
+      showToast(`Sheet saved as ${getPosixBasename(res.path)}`);
+      return res.path;
+    } catch (err) {
+      showToast(messageOf(err));
+      return null;
+    }
+  };
+
   const handleAddImages = async (notePath: string, files: File[]): Promise<string[]> => {
     const paths: string[] = [];
     let before = 0;
@@ -1239,6 +1281,7 @@ export const App: React.FC = () => {
         );
         if (foundH) targetLine = foundH.line;
       }
+      if (heading && isSheetPath(match.path)) goToPlace(match.path, heading);
       await openFileTab(match.path, targetLine);
     } else {
       const folder = activeFilePath ? getPosixDirname(activeFilePath) : '';
@@ -1528,6 +1571,17 @@ export const App: React.FC = () => {
           case 'openGallery':
             ctx.openGalleryTab(cmd.focusPath ?? undefined);
             return reply({ ok: true });
+          case 'editSheet': {
+            let path = cmd.path;
+            if (cmd.create) {
+              const made = await window.osmium.createSheet(path, await sheetTask({ do: 'create', book: emptyBook(cmd.edits.sheet) }));
+              setSnapshot(made.snapshot);
+              path = made.path;
+            }
+            await editSheet(path, cmd.edits);
+            setRefreshToken((n) => n + 1);
+            return reply({ ok: true, result: { path } });
+          }
           case 'prepareImage': {
             const bin = Uint8Array.from(atob(cmd.base64), (c) => c.charCodeAt(0));
             const prepared = await prepareImage(new Blob([bin]));
@@ -1614,6 +1668,7 @@ export const App: React.FC = () => {
       add({ id: 'folder.new', section: 'Notes', title: 'New folder', run: () => void handleCreateFolder() });
       add({ id: 'canvas.new', section: 'Notes', title: 'New moodboard (canvas)', keywords: 'canvas board images', run: () => void handleCreateCanvas() });
       add({ id: 'kanban.new', section: 'Notes', title: 'New kanban board', keywords: 'tasks todo columns', run: () => void handleCreateKanban() });
+      add({ id: 'sheet.new', section: 'Notes', title: 'New sheet', keywords: 'spreadsheet excel google sheets table xlsx csv cells formula', run: () => void handleCreateSheet() });
       add({ id: 'search', section: 'Notes', title: 'Search the vault', shortcut: 'Mod+Shift+F', keywords: 'find text tag', run: () => { setLeftOpen(true); setLeftTab('search'); } });
       if (activeFilePath?.toLowerCase().endsWith('.md')) {
         const p = activeFilePath;
@@ -2040,6 +2095,7 @@ export const App: React.FC = () => {
                   onCreateNote={(dir) => startNewNote(dir)}
                   onCreateFolder={(dir) => void handleCreateFolder(dir)}
                   onCreateCanvas={(dir) => void handleCreateCanvas(dir)}
+                  onCreateSheet={(dir) => void handleCreateSheet(dir)}
                   onCreateKanban={(dir) => void handleCreateKanban(dir)}
                   onRenameRequest={(entry) => setRenameTarget(entry)}
                   onMoveEntry={(oldP, dir) => void handleMoveEntry(oldP, dir)}
@@ -2410,6 +2466,19 @@ export const App: React.FC = () => {
                       }}
                       onOpenNote={(p) => void openFileTab(p, undefined, col.id)}
                     />
+                  ) : colTab.path && isSheetPath(colTab.path) ? (
+                    <React.Suspense fallback={null}>
+                      <SheetView
+                        key={colTab.path}
+                        path={colTab.path}
+                        live={syncState.mode === 'hosting' || syncState.mode === 'connected'}
+                        readOnly={syncState.mode === 'connected' && syncState.myAccess === 'view'}
+                        profile={appConfig.userProfile ?? null}
+                        onReveal={(p) => void window.osmium.revealInExplorer(p)}
+                        onCreated={(p) => void openFileTab(p, undefined, col.id)}
+                        onToast={showToast}
+                      />
+                    </React.Suspense>
                   ) : colTab.path && colEntry?.kind === 'attachment' ? (
                     <AttachmentViewer
                       entry={colEntry}
@@ -2418,6 +2487,7 @@ export const App: React.FC = () => {
                   ) : colTab.path ? (
                     <NoteWorkspace
                       onAddImages={handleAddImages}
+                      onAddSheet={handleAddSheet}
                       defaultFont={editorFont}
                       notePath={colTab.path}
                       content={fileContents[colTab.path] ?? ''}

@@ -6,6 +6,8 @@ import { marked } from 'marked';
 import { classifyAttachment, getPosixBasename, stripMdExtension } from '../../../shared/constants';
 import { extractFrontmatter, inlineTagRegex, isTagLikeColor, parseWikiLinkContent } from '../../../shared/parser/markdownParser';
 import { lifespanTagTitle } from '../../tags/tagEvents';
+import { sheetLines } from '../../../shared/sheet/links';
+import { isSheetPath } from '../../../shared/sheet/model';
 import type { ParsedNote, VaultEntry } from '../../../shared/types';
 
 export function escapeHtml(str: string): string {
@@ -29,7 +31,7 @@ export function sanitizeRenderedHtml(html: string): string {
   return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true },
     ALLOWED_URI_REGEXP: SAFE_URI,
-    ADD_ATTR: ['data-target', 'data-heading', 'data-osmium-col-placeholder', 'data-osmium-tag'],
+    ADD_ATTR: ['data-target', 'data-heading', 'data-osmium-col-placeholder', 'data-osmium-tag', 'data-sheet-path', 'data-sheet-target'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'base', 'meta', 'link'],
     FORBID_ATTR: ['srcset', 'formaction', 'action', 'ping'],
   });
@@ -62,12 +64,26 @@ export function createTargetResolver(entries: VaultEntry[]) {
   };
 }
 
+/** A sheet link alone on its line: a place for the sheet (see mountSheetPanels), with the plain link inside. */
+function placeSheets(body: string, resolveEntry: (target: string) => VaultEntry | null): string {
+  let out = '';
+  let at = 0;
+  for (const l of sheetLines(body)) {
+    const entry = resolveEntry(l.file);
+    if (!entry || !isSheetPath(entry.path)) continue;
+    const link = `<a class="wikilink" data-target="${escapeHtml(entry.path)}">${escapeHtml(l.alias ?? entry.name)}</a>`;
+    out += `${body.slice(at, l.from)}\n\n<div class="sheet-slot" data-sheet-path="${escapeHtml(entry.path)}" data-sheet-target="${escapeHtml(l.target)}">${link}</div>\n\n`;
+    at = l.to;
+  }
+  return out + body.slice(at);
+}
+
 function renderInlineMarkdownFragment(
   body: string,
   resolveEntry: (target: string) => VaultEntry | null,
   notes: Record<string, ParsedNote>
 ): string {
-  let processed = body.replace(/!\[\[([^\[\]\r\n]+?)\]\]/g, (_m, inner: string) => {
+  let processed = placeSheets(body, resolveEntry).replace(/!\[\[([^\[\]\r\n]+?)\]\]/g, (_m, inner: string) => {
     const parsed = parseWikiLinkContent(inner);
     const resolved = resolveEntry(parsed.target);
 

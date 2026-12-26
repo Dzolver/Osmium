@@ -1,9 +1,11 @@
 import { handleTagChipClick } from '../../tags/tagEvents';
-import React, { useMemo } from 'react';
+import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import type { ParsedNote, VaultEntry } from '../../../shared/types';
+import { mountSheetPanels } from '../../sheet/mountPanels';
 import { renderMarkdownToHtml } from './markdownRender';
 
 interface ReadingViewProps {
+  notePath: string;
   content: string;
   entries: VaultEntry[];
   notes: Record<string, ParsedNote>;
@@ -13,6 +15,7 @@ interface ReadingViewProps {
 }
 
 export const ReadingView: React.FC<ReadingViewProps> = ({
+  notePath,
   content,
   entries,
   notes,
@@ -24,6 +27,10 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
     () => renderMarkdownToHtml(content, entries, notes),
     [content, entries, notes]
   );
+  const body = useRef<HTMLDivElement>(null);
+  const navigate = useRef(onNavigateLink);
+  navigate.current = onNavigateLink;
+  useLayoutEffect(() => mountSheetPanels(body.current!, notePath, (p) => navigate.current(p)), [renderedHtml, notePath]);
 
   return (
     <div
@@ -41,6 +48,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
       }}
     >
       <div
+        ref={body}
         className="markdown-reading"
         style={{
           maxWidth: 'var(--note-width, 700px)',

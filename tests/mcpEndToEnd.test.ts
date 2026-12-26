@@ -108,7 +108,9 @@ beforeAll(async () => {
     graph: (s, c) => vault.getGraphData({ ...DEFAULT_GRAPH_SETTINGS, ...s }, c),
     history: async () => [],
     revisionContent: async () => '',
+    readSheet: async (p) => new Uint8Array(await vault.readBinaryFile(p)),
     ops: {
+      editSheet: async (p) => p,
       createFolder: async (p) => void (await vault.createFolder(p)),
       rename: async (a, b, u) => void (await vault.renameEntry(a, b, u)),
       move: async (a, f, u) => void (await vault.moveEntry(a, f, u)),
