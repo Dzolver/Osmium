@@ -1,6 +1,6 @@
 {
   "name": "osmium",
-  "version": "0.20.0",
+  "version": "0.20.1",
   "description": "Local-first desktop Markdown knowledge and world-building workspace",
   "license": "AGPL-3.0-only",
   "author": {
@@ -37,6 +37,7 @@
     "bench:strata": "esbuild scripts/bench/strataBench.ts --bundle --platform=node --format=esm --outfile=.bench/strataBench.mjs --log-level=warning && node --max-old-space-size=8000 .bench/strataBench.mjs",
     "speech": "node scripts/fetch-speech.mjs",
     "speech:check": "node scripts/check-speech.mjs",
+    "speech:downloads": "node scripts/check-speech-downloads.mjs",
     "check:mac": "node scripts/check-mac-app.mjs"
   },
   "build": {

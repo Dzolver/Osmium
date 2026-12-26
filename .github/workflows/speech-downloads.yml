@@ -1,0 +1,37 @@
+name: Speech model downloads
+
+# The optional speech models come from another project's release page, where files can be replaced.
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - src/shared/speechModels.ts
+      - src/main/speech/**
+      - scripts/check-speech-downloads.mjs
+      - .github/workflows/speech-downloads.yml
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    name: Download and check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run speech:downloads

@@ -25,10 +25,18 @@ export interface SpeechModel {
   archive: string;
   downloadBytes: number;
   files: readonly SpeechModelFile[];
+  /** The same model as it was packed before: still accepted, on disk and as a download. */
+  earlier?: readonly SpeechModelFile[];
   credit: string;
 }
 
 export const SPEECH_MODEL_SOURCE = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/';
+
+const PARAKEET_V3_COMMON: readonly SpeechModelFile[] = [
+  { name: 'decoder.int8.onnx', bytes: 11845274, sha256: '0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5' },
+  { name: 'joiner.int8.onnx', bytes: 6355277, sha256: 'cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98' },
+  { name: 'tokens.txt', bytes: 93939, sha256: 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d' },
+];
 
 export const SPEECH_MODELS: readonly SpeechModel[] = [
   {
@@ -54,12 +62,16 @@ export const SPEECH_MODELS: readonly SpeechModel[] = [
     kind: 'nemo_transducer',
     bundled: false,
     archive: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8',
-    downloadBytes: 488343609,
+    downloadBytes: 488140948,
+    // Repacked on 2026-12-25: the encoder's weights moved to a file of their own. They are the same weights.
     files: [
+      { name: 'encoder.int8.onnx', bytes: 42455691, sha256: 'd3b34b1c10a55f1346d8d7d9ab20e162ecda65dc128c3eb46cc80580d5e126ec' },
+      { name: 'encoder.int8.weights', bytes: 610897920, sha256: '20ae5418d9d0a91e0ebe711d1c308dc01b63995aa7e46da42ab2b4e53106e98f' },
+      ...PARAKEET_V3_COMMON,
+    ],
+    earlier: [
       { name: 'encoder.int8.onnx', bytes: 653312901, sha256: '75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f' },
-      { name: 'decoder.int8.onnx', bytes: 11845274, sha256: '0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5' },
-      { name: 'joiner.int8.onnx', bytes: 6355277, sha256: 'cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98' },
-      { name: 'tokens.txt', bytes: 93939, sha256: 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d' },
+      ...PARAKEET_V3_COMMON,
     ],
     credit: 'NVIDIA Parakeet TDT 0.6B v3, CC BY 4.0',
   },

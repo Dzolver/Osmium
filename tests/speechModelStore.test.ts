@@ -48,10 +48,29 @@ describe('speech model downloads (0.15)', () => {
   });
 
   it('refuses changed, missing and cut-off files', () => {
-    expect(() => unpack(tar([['m/model.onnx', 'y'.repeat(1500)], ['m/tokens.txt', b.text]]))).toThrow(/doesn't match/);
-    expect(() => unpack(tar([['m/model.onnx', 'x'], ['m/tokens.txt', b.text]]))).toThrow(/unexpected size/);
+    expect(() => unpack(tar([['m/model.onnx', 'y'.repeat(1500)], ['m/tokens.txt', b.text]]))).toThrow(/has changed/);
+    expect(() => unpack(tar([['m/model.onnx', 'x'], ['m/tokens.txt', b.text]]))).toThrow(/has changed/);
     expect(() => unpack(tar([['m/model.onnx', a.text]]))).toThrow(/incomplete/);
     expect(() => unpack(tar([['m/model.onnx', a.text]]).subarray(0, 900))).toThrow(/incomplete/);
+  });
+
+  it('takes a model that was packed differently before', async () => {
+    const whole = file('model.onnx', 'graph and weights');
+    const [graph, weights] = [file('model.onnx', 'graph'), file('model.weights', 'weights')];
+    const model = { files: [graph, weights, b], earlier: [whole, b] } as unknown as SpeechModel;
+    const load = (entries: Array<[string, string]>) => {
+      const t = new TarPicker(dir, 'm', model.files, model.earlier);
+      t.push(tar(entries));
+      t.end();
+    };
+    expect(() => load([['m/model.onnx', graph.text], ['m/tokens.txt', b.text]])).toThrow(/incomplete/);
+    expect(await modelInstalled(dir, model)).toBe(false);
+    load([['m/model.onnx', graph.text], ['m/model.weights', weights.text], ['m/tokens.txt', b.text]]);
+    expect(await modelInstalled(dir, model)).toBe(true);
+    await fs.rm(path.join(dir, 'model.weights'));
+    expect(await modelInstalled(dir, model)).toBe(false);
+    load([['m/model.onnx', whole.text], ['m/tokens.txt', b.text]]);
+    expect(await modelInstalled(dir, model)).toBe(true);
   });
 
   it('counts a model as missing when a file is short', async () => {

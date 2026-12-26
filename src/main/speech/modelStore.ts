@@ -14,12 +14,18 @@ export type Fetch = (url: string, init?: { signal?: AbortSignal }) => Promise<Re
 
 /** Quick check before use: right names and sizes (contents were checked when they were written). */
 export async function modelInstalled(dir: string, model: SpeechModel): Promise<boolean> {
-  for (const f of model.files) {
-    const s = await fsp.stat(path.join(dir, f.name)).catch(() => null);
-    if (!s?.isFile() || s.size !== f.bytes) return false;
-  }
-  return true;
+  const complete = async (files: readonly SpeechModelFile[]) => {
+    for (const f of files) {
+      const s = await fsp.stat(path.join(dir, f.name)).catch(() => null);
+      if (!s?.isFile() || s.size !== f.bytes) return false;
+    }
+    return true;
+  };
+  return (await complete(model.files)) || (model.earlier !== undefined && (await complete(model.earlier)));
 }
+
+/** The file isn't the one this version of Osmium knows. */
+const CHANGED = 'This download has changed since this version of Osmium was made, so it wasn’t used. Check for an Osmium update, then try again.';
 
 /** Writes one file while checking it. */
 class CheckedFile {
@@ -31,14 +37,14 @@ class CheckedFile {
   }
   write(chunk: Uint8Array): void {
     this.written += chunk.length;
-    if (this.written > this.want.bytes) throw new Error(`${this.want.name} is larger than expected`);
+    if (this.written > this.want.bytes) throw new Error(CHANGED);
     this.hash.update(chunk);
     fs.writeSync(this.fd, chunk);
   }
   finish(): void {
     this.close();
     if (this.written !== this.want.bytes || this.hash.digest('hex') !== this.want.sha256)
-      throw new Error(`${this.want.name} doesn't match the expected file, so it wasn't used`);
+      throw new Error(CHANGED);
   }
   close(): void {
     if (this.fd >= 0) fs.closeSync(this.fd);
@@ -53,8 +59,9 @@ export class TarPicker {
   private padding = 0;
   private current: CheckedFile | null = null;
   readonly found = new Set<string>();
+  private sizes = new Map<string, number>();
 
-  constructor(private readonly dir: string, private readonly folder: string, private readonly files: readonly SpeechModelFile[]) {}
+  constructor(private readonly dir: string, private readonly folder: string, private readonly files: readonly SpeechModelFile[], private readonly earlier?: readonly SpeechModelFile[]) {}
 
   push(data: Buffer): void {
     let buf = this.pending.length ? Buffer.concat([this.pending, data]) : data;
@@ -90,16 +97,19 @@ export class TarPicker {
     const type = text(156, 1);
     this.left = size;
     this.padding = (512 - (size % 512)) % 512;
-    const want = type === '' || type === '0' ? this.files.find((f) => name === `${this.folder}/${f.name}`) : undefined;
-    if (want && !this.found.has(want.name)) {
-      if (size !== want.bytes) throw new Error(`${want.name} has an unexpected size, so it wasn't used`);
+    const known = type === '' || type === '0' ? [...this.files, ...(this.earlier ?? [])].filter((f) => name === `${this.folder}/${f.name}`) : [];
+    if (known.length && !this.found.has(known[0].name)) {
+      const want = known.find((f) => f.bytes === size);
+      if (!want) throw new Error(CHANGED);
       this.current = new CheckedFile(this.dir, want);
       this.found.add(want.name);
+      this.sizes.set(want.name, want.bytes);
     }
   }
 
   end(): void {
-    if (this.left > 0 || this.found.size !== this.files.length) throw new Error('The download is incomplete');
+    const all = (files?: readonly SpeechModelFile[]) => files !== undefined && files.every((f) => this.sizes.get(f.name) === f.bytes);
+    if (this.left > 0 || !(all(this.files) || all(this.earlier))) throw new Error('The download is incomplete');
   }
   abort(): void {
     this.current?.close();
@@ -120,7 +130,7 @@ export async function downloadModel(
   const tmp = `${dir}.part`;
   await fsp.rm(tmp, { recursive: true, force: true });
   await fsp.mkdir(tmp, { recursive: true });
-  const tar = new TarPicker(tmp, model.archive, model.files);
+  const tar = new TarPicker(tmp, model.archive, model.files, model.earlier);
   try {
     const res = await open(opts.fetch, `${SPEECH_MODEL_SOURCE}${model.archive}.tar.bz2`, opts.signal);
     const bz = unbzip2();

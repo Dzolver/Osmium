@@ -87,4 +87,5 @@ This writes `src/renderer/tour/shots/*.webp` (needs `ffmpeg`). Check them by eye
 - `npm run build` runs `scripts/fetch-speech.mjs`, which puts the built-in speech model and the voice detector in `build/speech` (not in git) and checks them against the hashes in `src/shared/speechModels.ts`.
 - The engine (`sherpa-onnx-node`, pinned to one version) is copied beside the app for each platform. `scripts/before-pack.cjs` gets it for the other Mac architecture and checks it against `package-lock.json`.
 - `npm run speech:check` runs recognition on a short recording. CI does this on Windows, Linux and both kinds of Mac.
+- `npm run speech:downloads` downloads the optional models as users do. CI does this every week on Windows and Linux. If it fails because a file was replaced at its source, compare the new files with the old ones, then add their sizes and SHA-256. Keep the old ones as `earlier` if the model is the same, so installed copies stay valid.
 - To change a model, update its size and SHA-256 in `src/shared/speechModels.ts` from files you have checked yourself, and update `docs/SPEECH-NOTICES.md`.

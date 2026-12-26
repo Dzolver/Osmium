@@ -2,6 +2,11 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.20.1 — Speech Model Download Fix (2026-12-26)
+
+- **Fixed:** The speech to text model Highest accuracy can be downloaded again. Its download was repacked by its makers, and Osmium refused the new files. The model itself is the same; copies you already have keep working.
+- **Speech to text:** The message for a download that has changed now says what to do: check for an Osmium update, then try again.
+
 ## 0.20.0 — Sheets (2026-12-26)
 
 - **Sheets in notes:** New: put [[File.xlsx]] alone on a line to show the sheet in the note. Drag to move, point at it to search, click a cell to read it. Works with .xlsx, .xlsm, .csv and .tsv files. The view is kept when you close the note.
