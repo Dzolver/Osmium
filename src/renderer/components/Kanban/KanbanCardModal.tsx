@@ -1,38 +1,28 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Archive,
-  ExternalLink,
-  FilePlus,
-  FileText,
-  KanbanSquare,
-  LayoutGrid,
-  Link2,
-  MessageSquare,
-  Pencil,
-  Send,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { Archive, FilePlus, Link2, Pencil, Trash2, X } from 'lucide-react';
 import {
   getPosixBasename,
   getPosixDirname,
-  KANBAN_CARD_COLORS,
   stripMdExtension,
 } from '../../../shared/constants';
 import type {
   KanbanCard,
-  KanbanCardColor,
+  KanbanColumn,
   KanbanComment,
   UserProfile,
   VaultEntry,
 } from '../../../shared/types';
 
+import { ColorDots, LinkIcon, linkName } from './kanbanParts';
+
 interface KanbanCardModalProps {
   boardPath: string;
-  columnTitle: string;
+  columns: KanbanColumn[];
+  columnId: string;
   card: KanbanCard;
   entries: VaultEntry[];
   localProfile: UserProfile | null;
+  onMoveTo: (columnId: string) => void;
   onUpdateCard: (
     patch: Partial<
       Pick<
@@ -58,10 +48,12 @@ function sanitizeNoteTitle(raw: string): string {
 
 export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
   boardPath,
-  columnTitle,
+  columns,
+  columnId,
   card,
   entries,
   localProfile,
+  onMoveTo,
   onUpdateCard,
   onArchiveCard,
   onDeleteCard,
@@ -106,9 +98,17 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
 
   useEffect(() => {
     const close = () => setDescContextMenu(null);
+    const key = (e: KeyboardEvent) => {
+      // Fields and menus inside use Escape first.
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
+    };
     window.addEventListener('click', close);
-    return () => window.removeEventListener('click', close);
-  }, []);
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('keydown', key);
+    };
+  }, [onClose]);
 
   const linkableEntries = useMemo(() => {
     const linkedSet = new Set(card.linkedNotes.map((p) => p.toLowerCase()));
@@ -174,191 +174,63 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
     setCommentText('');
   };
 
-  const renderEntryIcon = (relPath: string) => {
-    const lower = relPath.toLowerCase();
-    if (lower.endsWith('.kanban')) {
-      return <KanbanSquare size={14} color="var(--accent-plum)" />;
-    }
-    if (lower.endsWith('.canvas')) {
-      return <LayoutGrid size={14} color="var(--accent-amber)" />;
-    }
-    return <FileText size={14} color="var(--accent-teal)" />;
-  };
-
-  const palette = KANBAN_CARD_COLORS[card.color] ?? KANBAN_CARD_COLORS.default;
-
   return (
-    <div
-      className="modal-backdrop"
-      style={{ alignItems: 'center', paddingTop: 0 }}
-      onClick={onClose}
-    >
-      <div
-        className="modal-card"
-        style={{
-          width: 760,
-          maxWidth: '94vw',
-          maxHeight: '90vh',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-          borderTop: `3px solid ${palette.border}`,
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Modal Header */}
-        <div
-          style={{
-            padding: '12px 18px',
-            borderBottom: '1px solid var(--border-subtle)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            background: 'var(--bg-primary)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                padding: '2px 8px',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              {columnTitle}
-            </span>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              {(Object.keys(KANBAN_CARD_COLORS) as KanbanCardColor[]).map((colorKey) => {
-                const info = KANBAN_CARD_COLORS[colorKey];
-                return (
-                  <button
-                    key={colorKey}
-                    title={`Card color: ${info.label}`}
-                    onClick={() => onUpdateCard({ color: colorKey })}
-                    style={{
-                      width: 15,
-                      height: 15,
-                      borderRadius: '50%',
-                      background: info.border,
-                      border:
-                        card.color === colorKey
-                          ? '2px solid var(--text-primary)'
-                          : '1px solid rgba(255,255,255,0.18)',
-                    }}
-                  />
-                );
-              })}
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <button
-              className="low-btn"
-              style={{ padding: '4px 9px', fontSize: 12 }}
-              onClick={onArchiveCard}
-              title="Move task to Archived tab as a lightweight entry"
-            >
-              <Archive size={13} color="var(--accent-amber)" /> Archive
-            </button>
-            <button
-              className="low-btn"
-              style={{
-                padding: '4px 9px',
-                fontSize: 12,
-                color: 'var(--accent-rose)',
-                borderColor: 'color-mix(in srgb, var(--accent-rose) 38%, transparent)',
-              }}
-              onClick={onDeleteCard}
-              title="Delete card permanently"
-            >
-              <Trash2 size={13} /> Delete
-            </button>
-            <button className="icon-btn" onClick={onClose} title="Close">
-              <X size={16} />
-            </button>
-          </div>
-        </div>
-
-        {/* Scrollable Details Body */}
-        <div
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            padding: 18,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 16,
-          }}
-        >
-          {/* Card Title */}
-          <input
-            className="low-input"
+    <div className="modal-backdrop live-backdrop" onClick={onClose}>
+      <div className="modal-card card-win" role="dialog" aria-label={card.title} onClick={(e) => e.stopPropagation()}>
+        <div className="card-main">
+          <textarea
+            className="card-title"
+            aria-label="Card title"
+            rows={1}
             value={title}
+            placeholder="Untitled card"
             onChange={(e) => {
-              setTitle(e.target.value);
-              onUpdateCard({ title: e.target.value });
-            }}
-            placeholder="Task / milestone title..."
-            style={{
-              fontSize: 20,
-              fontWeight: 600,
-              padding: '8px 10px',
-              background: 'var(--bg-primary)',
+              const next = e.target.value.replace(/\n/g, ' ');
+              setTitle(next);
+              onUpdateCard({ title: next });
             }}
           />
-
-          {/* Basic Description */}
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Basic Description (Shown on Board Card)
-            </span>
+          <label>
+            <span>Summary, shown on the card</span>
             <input
               className="low-input"
               value={basicDesc}
+              placeholder="One line about it"
               onChange={(e) => {
                 setBasicDesc(e.target.value);
                 onUpdateCard({ basicDescription: e.target.value });
               }}
-              placeholder="Short 1-line summary of this task or world-building milestone..."
             />
           </label>
-
-          {/* Detailed Description with Highlight-to-Create-Note */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                Detailed Description (Highlight words to turn into a new linked note)
-              </span>
+          <label>
+            <span className="card-line">
+              Details
               {selectedSnippet && (
                 <button
-                  className="low-btn primary"
-                  style={{ padding: '3px 9px', fontSize: 12 }}
-                  onClick={() => void handleCreateNoteFromDetails(selectedSnippet)}
+                  className="low-btn"
+                  title="Make a note with this name and link it to the card"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void handleCreateNoteFromDetails(selectedSnippet);
+                  }}
                 >
-                  <FilePlus size={12} /> Create Note &ldquo;
-                  {sanitizeNoteTitle(selectedSnippet).slice(0, 26)}&rdquo;
+                  <FilePlus size={13} /> New note “{sanitizeNoteTitle(selectedSnippet).slice(0, 26)}”
                 </button>
               )}
-            </div>
-
+            </span>
             <textarea
-              className="low-input"
-              rows={6}
+              className="low-input card-details"
+              rows={7}
               value={detailedDesc}
+              placeholder="Anything you need to remember. Select words here to turn them into a linked note."
               onChange={(e) => {
                 setDetailedDesc(e.target.value);
                 onUpdateCard({ detailedDescription: e.target.value });
               }}
               onSelect={(e) => {
                 const ta = e.currentTarget;
-                const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
-                setSelectedSnippet(sel);
+                setSelectedSnippet(ta.value.slice(ta.selectionStart, ta.selectionEnd).trim());
               }}
               onContextMenu={(e) => {
                 const ta = e.currentTarget;
@@ -367,334 +239,168 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
                 e.preventDefault();
                 setDescContextMenu({ x: e.clientX, y: e.clientY, text: sel });
               }}
-              placeholder="Write detailed lore, task checklists, scene beats, or requirements here. Highlight any phrase and click Create Note to spawn a linked note without leaving this card..."
-              style={{
-                resize: 'vertical',
-                minHeight: 110,
-                lineHeight: 1.55,
-                fontFamily: 'var(--font-sans)',
-              }}
             />
-          </div>
+          </label>
 
-          {/* Linked Notes & Linked Kanban Boards (List Style) */}
-          <div
-            style={{
-              padding: 12,
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-primary)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Link2 size={14} color="var(--accent-teal)" /> Linked Notes, Canvases &amp; Kanban Boards ({card.linkedNotes.length})
-              </span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  className="low-btn"
-                  style={{ padding: '4px 9px', fontSize: 12 }}
-                  onClick={() => setShowLinkPicker((v) => !v)}
-                >
-                  <Link2 size={12} /> Link Existing
-                </button>
-                <button
-                  className="low-btn primary"
-                  style={{ padding: '4px 9px', fontSize: 12 }}
-                  onClick={() => void handleCreateNoteFromDetails()}
-                >
-                  <FilePlus size={12} /> New Linked Note
+          <section>
+            <h3>Comments{card.comments.length > 0 && <span className="view-count">{card.comments.length}</span>}</h3>
+            {card.comments.map((cm) => (
+              <div key={cm.id} className="card-comment">
+                <span className="live-avatar" style={{ background: cm.authorColor }} aria-hidden="true">
+                  {cm.authorInitials}
+                </span>
+                <div>
+                  <b>{cm.authorName}</b> <small>{new Date(cm.createdAt).toLocaleString()}</small>
+                  <p>{cm.text}</p>
+                </div>
+                <button className="icon-btn" title="Delete this comment" aria-label="Delete this comment" onClick={() => onDeleteComment(cm.id)}>
+                  <Trash2 size={13} />
                 </button>
               </div>
-            </div>
+            ))}
+            <form className="card-line" onSubmit={handleSubmitComment}>
+              <input className="low-input" aria-label="New comment" value={commentText} placeholder="Write a comment" onChange={(e) => setCommentText(e.target.value)} />
+              <button type="submit" className="low-btn" disabled={!commentText.trim()}>
+                Post
+              </button>
+            </form>
+          </section>
+        </div>
 
+        <aside className="card-side">
+          <button className="icon-btn card-close" aria-label="Close" title="Close (Esc)" onClick={onClose}>
+            <X size={16} />
+          </button>
+          <label>
+            <span>Column</span>
+            <select className="low-input" value={columnId} onChange={(e) => onMoveTo(e.target.value)}>
+              {columns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div>
+            <span>Color</span>
+            <ColorDots value={card.color} label="Card color" onPick={(color) => onUpdateCard({ color })} />
+          </div>
+          <div>
+            <span>Linked notes and boards</span>
+            {card.linkedNotes.map((path) =>
+              renamingLinkPath === path ? (
+                <input
+                  key={path}
+                  ref={inlineRenameInputRef}
+                  className="low-input"
+                  aria-label="Note name"
+                  value={renameDraft}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  onBlur={() => void commitInlineRename(false)}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+                    e.preventDefault();
+                    void commitInlineRename(e.key === 'Escape');
+                  }}
+                />
+              ) : (
+                <div key={path} className="card-link">
+                  <button
+                    data-peek-path={path}
+                    onClick={() => {
+                      if (Date.now() - justCommittedRenameRef.current < 160) return;
+                      onOpenLinkedFile(path);
+                    }}
+                  >
+                    <LinkIcon path={path} size={14} />
+                    <span>{linkName(path)}</span>
+                  </button>
+                  {path.toLowerCase().endsWith('.md') && (
+                    <button
+                      className="icon-btn"
+                      title="Rename the note"
+                      aria-label={`Rename ${linkName(path)}`}
+                      onClick={() => {
+                        setRenamingLinkPath(path);
+                        setRenameDraft(stripMdExtension(getPosixBasename(path)));
+                      }}
+                    >
+                      <Pencil size={13} />
+                    </button>
+                  )}
+                  <button
+                    className="icon-btn"
+                    title="Unlink. The note itself stays."
+                    aria-label={`Unlink ${linkName(path)}`}
+                    onClick={() => onUpdateCard({ linkedNotes: card.linkedNotes.filter((p) => p !== path) })}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              )
+            )}
             {showLinkPicker && (
-              <div
-                style={{
-                  padding: 8,
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border-strong)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                }}
-              >
+              <div className="card-picker">
                 <input
                   className="low-input"
-                  value={linkSearch}
-                  onChange={(e) => setLinkSearch(e.target.value)}
-                  placeholder="Search .md notes, .kanban boards, or .canvas files..."
+                  aria-label="Find a note to link"
                   autoFocus
+                  value={linkSearch}
+                  placeholder="Find a note or board"
+                  onChange={(e) => setLinkSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Escape') return;
+                    e.preventDefault();
+                    setShowLinkPicker(false);
+                  }}
                 />
-                <div style={{ maxHeight: 150, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  {linkableEntries.length === 0 ? (
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: 6 }}>
-                      No matching notes or boards available to link.
-                    </div>
-                  ) : (
-                    linkableEntries.map((entry) => (
-                      <button
-                        key={entry.path}
-                        className="tree-row"
-                        style={{ margin: 0, justifyContent: 'space-between', padding: '5px 8px' }}
-                        onClick={() => {
-                          onUpdateCard({
-                            linkedNotes: Array.from(new Set([...card.linkedNotes, entry.path])),
-                          });
-                          setShowLinkPicker(false);
-                          setLinkSearch('');
-                        }}
-                      >
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 7, color: 'var(--text-primary)' }}>
-                          {renderEntryIcon(entry.path)}
-                          <span>{entry.kind === 'markdown' ? entry.basename : entry.name}</span>
-                        </span>
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{entry.path}</span>
-                      </button>
-                    ))
-                  )}
+                <div>
+                  {linkableEntries.length === 0 && <p className="kb-quiet">Nothing matches.</p>}
+                  {linkableEntries.map((entry) => (
+                    <button
+                      key={entry.path}
+                      title={entry.path}
+                      onClick={() => {
+                        onUpdateCard({ linkedNotes: Array.from(new Set([...card.linkedNotes, entry.path])) });
+                        setShowLinkPicker(false);
+                        setLinkSearch('');
+                      }}
+                    >
+                      <LinkIcon path={entry.path} size={14} />
+                      <span>{linkName(entry.path)}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
-
-            {card.linkedNotes.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                No linked notes or boards yet. Create one directly from this card or link existing vault files.
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                {card.linkedNotes.map((linkPath) => {
-                  const isRenaming = renamingLinkPath === linkPath;
-                  const displayName = linkPath.toLowerCase().endsWith('.md')
-                    ? stripMdExtension(getPosixBasename(linkPath))
-                    : getPosixBasename(linkPath);
-
-                  return (
-                    <div
-                      key={linkPath}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        padding: '6px 9px',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--bg-surface)',
-                        border: isRenaming
-                          ? '1px solid var(--accent-teal)'
-                          : '1px solid var(--border-subtle)',
-                      }}
-                    >
-                      {renderEntryIcon(linkPath)}
-
-                      {isRenaming ? (
-                        <input
-                          ref={inlineRenameInputRef}
-                          className="low-input"
-                          value={renameDraft}
-                          onChange={(e) => setRenameDraft(e.target.value)}
-                          onClick={(e) => e.stopPropagation()}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              void commitInlineRename(false);
-                            } else if (e.key === 'Escape') {
-                              e.preventDefault();
-                              void commitInlineRename(true);
-                            }
-                          }}
-                          onBlur={() => void commitInlineRename(false)}
-                          style={{
-                            flex: 1,
-                            padding: '2px 7px',
-                            fontSize: 13,
-                          }}
-                          placeholder="Name this new note..."
-                        />
-                      ) : (
-                        <button
-                          style={{
-                            flex: 1,
-                            textAlign: 'left',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            color: 'var(--text-primary)',
-                            fontSize: 13,
-                            fontWeight: 500,
-                            cursor: 'pointer',
-                            minWidth: 0,
-                          }}
-                          onClick={() => {
-                            if (Date.now() - justCommittedRenameRef.current < 160) return;
-                            onOpenLinkedFile(linkPath);
-                          }}
-                          title={`Open ${linkPath}`}
-                        >
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {displayName}
-                          </span>
-                          <span style={{ fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>
-                            {linkPath}
-                          </span>
-                          <ExternalLink size={11} color="var(--text-muted)" style={{ marginLeft: 'auto', flexShrink: 0 }} />
-                        </button>
-                      )}
-
-                      {linkPath.toLowerCase().endsWith('.md') && !isRenaming && (
-                        <button
-                          className="icon-btn"
-                          title="Rename Note"
-                          onClick={() => {
-                            setRenamingLinkPath(linkPath);
-                            setRenameDraft(stripMdExtension(getPosixBasename(linkPath)));
-                          }}
-                        >
-                          <Pencil size={12} />
-                        </button>
-                      )}
-
-                      <button
-                        className="icon-btn"
-                        title="Unlink from Card"
-                        onClick={() =>
-                          onUpdateCard({
-                            linkedNotes: card.linkedNotes.filter((p) => p !== linkPath),
-                          })
-                        }
-                      >
-                        <X size={13} />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Comments Section Below Card Details */}
-          <div
-            style={{
-              padding: 12,
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-primary)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <MessageSquare size={14} color="var(--accent-blue)" /> Comments ({card.comments.length})
-            </div>
-
-            {card.comments.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                No comments yet. Leave progress notes, lore questions, or review feedback below.
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {card.comments.map((cm) => (
-                  <div
-                    key={cm.id}
-                    style={{
-                      display: 'flex',
-                      gap: 10,
-                      padding: '8px 10px',
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'var(--bg-surface)',
-                      border: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: 26,
-                        height: 26,
-                        borderRadius: '50%',
-                        background: cm.authorColor,
-                        color: '#fff',
-                        fontSize: 11,
-                        fontWeight: 700,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                        marginTop: 2,
-                      }}
-                    >
-                      {cm.authorInitials}
-                    </span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
-                          {cm.authorName}
-                        </span>
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                          {new Date(cm.createdAt).toLocaleString()}
-                        </span>
-                        <button
-                          className="icon-btn"
-                          style={{ marginLeft: 'auto' }}
-                          title="Delete Comment"
-                          onClick={() => onDeleteComment(cm.id)}
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                      <div
-                        style={{
-                          fontSize: 13,
-                          color: 'var(--text-secondary)',
-                          marginTop: 4,
-                          whiteSpace: 'pre-wrap',
-                          lineHeight: 1.45,
-                        }}
-                      >
-                        {cm.text}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <form onSubmit={handleSubmitComment} style={{ display: 'flex', gap: 8, marginTop: 2 }}>
-              <input
-                className="low-input"
-                style={{ flex: 1 }}
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-                placeholder="Write a comment..."
-              />
-              <button type="submit" className="low-btn primary" disabled={!commentText.trim()}>
-                <Send size={12} /> Post
+            <div className="card-line">
+              <button className="low-btn" aria-expanded={showLinkPicker} onClick={() => setShowLinkPicker((v) => !v)}>
+                <Link2 size={13} /> Link
               </button>
-            </form>
+              <button className="low-btn" title="Make a note and link it here" onClick={() => void handleCreateNoteFromDetails(selectedSnippet || card.title)}>
+                <FilePlus size={13} /> New note
+              </button>
+            </div>
           </div>
-        </div>
+          <footer>
+            <button className="low-btn" onClick={onArchiveCard}>
+              <Archive size={13} /> Archive
+            </button>
+            <button className="low-btn danger" onClick={onDeleteCard}>
+              <Trash2 size={13} /> Delete
+            </button>
+          </footer>
+        </aside>
       </div>
 
-      {/* Right-click menu on selected text inside Detailed Description */}
       {descContextMenu && (
         <div
           className="context-menu"
-          style={{
-            left: Math.min(descContextMenu.x, window.innerWidth - 250),
-            top: Math.min(descContextMenu.y, window.innerHeight - 100),
-            width: 240,
-            zIndex: 4000,
-          }}
+          style={{ left: Math.min(descContextMenu.x, window.innerWidth - 270), top: Math.min(descContextMenu.y, window.innerHeight - 60), zIndex: 4000 }}
           onClick={(e) => e.stopPropagation()}
         >
-          <button
-            className="context-menu-item"
-            onClick={() => void handleCreateNoteFromDetails(descContextMenu.text)}
-          >
-            <FilePlus size={14} color="var(--accent-teal)" /> Create &amp; Link Note &ldquo;
-            {sanitizeNoteTitle(descContextMenu.text).slice(0, 20)}&rdquo;
+          <button className="context-menu-item" onClick={() => void handleCreateNoteFromDetails(descContextMenu.text)}>
+            <FilePlus size={15} /> New linked note “{sanitizeNoteTitle(descContextMenu.text).slice(0, 20)}”
           </button>
         </div>
       )}

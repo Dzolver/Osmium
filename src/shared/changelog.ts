@@ -10,6 +10,38 @@ export interface ReleaseNoteEntry {
 
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.18.0',
+    title: 'Board and Gallery',
+    date: '2026-12-26',
+    highlights: [
+      {
+        category: 'A Lighter Kanban Board',
+        description:
+          'Columns and cards are redrawn without the boxes and rows of buttons. A card shows its color, summary, linked notes and comments, and lifts when you point at it. Drag one and a gap opens where it will land. Column colors, moving, archiving and deleting are under ••• at the top of each column.',
+      },
+      {
+        category: 'Faster to Write',
+        description:
+          'Add a card, type and press Enter; the field stays for the next one. Cards open with Enter and move with Alt and the arrow keys. In an open card you can now pick another column, and everything about the card sits side by side.',
+      },
+      {
+        category: 'Undo on the Board',
+        description:
+          'Deleting or archiving a card, or a whole column, now offers Undo for a few seconds. It puts back only what was taken away, so other changes made in the meantime stay.',
+      },
+      {
+        category: 'A Gallery That Is About the Pictures',
+        description:
+          'Images fill the page with softer corners and small captions, and the tools fit in one row. Sorting, resizing and scrolling sideways work as before, and you can now open images from the keyboard.',
+      },
+      {
+        category: 'A Better View of One Image',
+        description:
+          'Opening an image shows it on black with a strip of its neighbors, its size, and the note it belongs to beside it. Press I to hide the note and give the picture all the room.',
+      },
+    ],
+  },
+  {
     version: '0.17.0',
     title: 'A City of Points',
     date: '2026-12-25',

@@ -958,68 +958,6 @@ input[type='range'] {
   color: var(--accent-rose);
 }
 
-/* Scalable Kanban Board & Smooth Card Animations */
-.kanban-card {
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms ease,
-    opacity 150ms ease,
-    border-color 150ms ease;
-  will-change: transform;
-  animation: kanban-card-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.kanban-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-raised);
-}
-
-.kanban-card.dragging {
-  opacity: 0.42;
-  transform: scale(0.97);
-}
-
-.kanban-column {
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 160ms ease,
-    background 160ms ease;
-}
-
-.kanban-column.col-drop-active {
-  border-color: var(--accent-teal) !important;
-  background: color-mix(in srgb, var(--accent-teal) 7%, var(--bg-elevated)) !important;
-}
-
-.kanban-drop-slot {
-  height: 4px;
-  border-radius: 999px;
-  background: var(--accent-teal);
-  margin: 2px 0;
-  box-shadow: 0 0 8px color-mix(in srgb, var(--accent-teal) 60%, transparent);
-  animation: kanban-slot-pop 140ms ease-out;
-}
-
-@keyframes kanban-card-enter {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes kanban-slot-pop {
-  from {
-    transform: scaleX(0.5);
-    opacity: 0;
-  }
-  to {
-    transform: scaleX(1);
-    opacity: 1;
-  }
-}
-
 /* ---------- Settings tabs & Plugins (v0.8.0) ---------- */
 .settings-tabs {
   display: inline-flex;
@@ -2411,6 +2349,7 @@ textarea.canvas-card-text {
   flex-direction: column;
   background: var(--bg-editor);
 }
+/* The bar above Chronology. */
 .gallery-toolbar {
   display: flex;
   align-items: center;
@@ -2427,14 +2366,9 @@ textarea.canvas-card-text {
   color: var(--text-primary);
   font-size: 13px;
 }
-.gallery-count,
-.gallery-zoom {
+.gallery-count {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
-}
-.gallery-zoom {
-  min-width: 38px;
-  text-align: center;
 }
 .gallery-search {
   display: flex;
@@ -2461,20 +2395,6 @@ textarea.canvas-card-text {
   align-items: center;
   gap: 5px;
   cursor: pointer;
-}
-.gallery-empty {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  color: var(--text-muted);
-  pointer-events: none;
-}
-.gallery-empty-hint {
-  font-size: 12px;
 }
 /* Focus view */
 .lightbox {
@@ -2504,10 +2424,6 @@ textarea.canvas-card-text {
   gap: 8px;
   padding: 10px 14px;
   font-size: 13px;
-}
-.lightbox-counter {
-  font-variant-numeric: tabular-nums;
-  opacity: 0.75;
 }
 .lightbox-name {
   overflow: hidden;
@@ -2589,12 +2505,6 @@ textarea.canvas-card-text {
 .lb-nav.next {
   right: 14px;
 }
-.lightbox-hint {
-  text-align: center;
-  font-size: 12px;
-  opacity: 0.55;
-  padding: 8px;
-}
 .lightbox-side {
   width: 360px;
   flex-shrink: 0;
@@ -2654,12 +2564,6 @@ textarea.canvas-card-text {
 }
 .lb-side-preview img {
   max-width: 100%;
-}
-.lb-side-graph-label {
-  padding: 8px 14px 4px;
-  font-size: 11px;
-  color: var(--text-muted);
-  border-top: 1px solid var(--border-subtle);
 }
 .lb-side-graph {
   height: 240px;
@@ -2898,9 +2802,6 @@ html[data-appearance='eink'] .img-layout-icon::after {
   object-fit: cover;
   pointer-events: none;
 }
-.gg-item.unused img {
-  opacity: 0.55;
-}
 .gg-item.placeholder {
   outline: 2px dashed var(--accent-teal);
   background: color-mix(in srgb, var(--accent-teal) 12%, transparent);
@@ -2928,7 +2829,7 @@ html[data-appearance='eink'] .img-layout-icon::after {
   pointer-events: none;
 }
 .gg-item:hover .gg-caption,
-.gg-item.unused .gg-caption {
+.gg-item:focus-visible .gg-caption {
   opacity: 1;
 }
 .gg-size-badge {
@@ -2979,19 +2880,6 @@ html[data-appearance='eink'] .img-layout-icon::after {
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-.gallery-dir button {
-  gap: 4px;
-  padding: 3px 8px;
-}
-.gallery-size {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-muted);
-}
-.gallery-size input {
-  width: 80px;
 }
 html[data-appearance='eink'] .gg-item {
   border-radius: 2px;

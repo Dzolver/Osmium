@@ -1,27 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import {
-  Archive,
-  ArrowLeft,
-  ArrowRight,
-  FileText,
-  GripVertical,
-  KanbanSquare,
-  LayoutGrid,
-  LayoutList,
-  Link2,
-  MessageSquare,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Search,
-  Trash2,
-  X,
-} from 'lucide-react';
-import {
-  getPosixBasename,
-  KANBAN_CARD_COLORS,
-  stripMdExtension,
-} from '../../../shared/constants';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Archive, ArrowLeft, ArrowRight, Ellipsis, LayoutGrid, LayoutList, ListFilter, Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { getPosixBasename, KANBAN_CARD_COLORS } from '../../../shared/constants';
 import {
   addKanbanCard,
   addKanbanColumn,
@@ -37,17 +16,17 @@ import {
   renameKanbanColumn,
   reorderKanbanColumns,
   restoreArchivedEntry,
+  undoKanbanRemoval,
   updateKanbanCard,
   updateKanbanColumnColor,
+  type KanbanRemoval,
 } from '../../../shared/kanban/kanbanUtils';
-import type {
-  KanbanBoardDocument,
-  KanbanCard,
-  KanbanCardColor,
-  UserProfile,
-  VaultEntry,
-} from '../../../shared/types';
+import type { KanbanBoardDocument, KanbanCard, KanbanCardColor, KanbanColumn, UserProfile, VaultEntry } from '../../../shared/types';
+import { MenuButton, MenuItem } from '../Common/MenuButton';
+import { dayName } from '../../start/StartScreen';
 import { KanbanCardModal } from './KanbanCardModal';
+import { KanbanCardTile, type CardActions } from './KanbanCardTile';
+import { cardTint, COLOR_KEYS, ColorDots, LinkIcon, linkName } from './kanbanParts';
 
 interface KanbanBoardProps {
   boardPath: string;
@@ -60,977 +39,499 @@ interface KanbanBoardProps {
   onOpenFile: (path: string) => void;
 }
 
-export const KanbanBoard: React.FC<KanbanBoardProps> = ({
-  boardPath,
-  rawContent,
-  entries,
-  localProfile,
-  onSaveBoard,
-  onCreateNoteForCard,
-  onRenameVaultFile,
-  onOpenFile,
-}) => {
+const UNDO_FOR = 8000;
+
+function findCard(board: KanbanBoardDocument, id: string | null): { col: KanbanColumn; card: KanbanCard; colIndex: number; index: number } | null {
+  for (let colIndex = 0; id && colIndex < board.columns.length; colIndex++) {
+    const col = board.columns[colIndex];
+    const index = col.cards.findIndex((c) => c.id === id);
+    if (index >= 0) return { col, card: col.cards[index], colIndex, index };
+  }
+  return null;
+}
+
+/** The kanban board (redesigned in 0.18). The file format is unchanged. */
+export const KanbanBoard: React.FC<KanbanBoardProps> = (props) => {
+  const { boardPath, rawContent, entries, localProfile } = props;
   const board = useMemo(() => parseKanbanDocument(rawContent), [rawContent]);
-  const [activeSubTab, setActiveSubTab] = useState<'board' | 'archived'>('board');
-  const [filterQuery, setFilterQuery] = useState('');
+  const [showArchive, setShowArchive] = useState(false);
+  const [query, setQuery] = useState('');
   const [colorFilter, setColorFilter] = useState<KanbanCardColor | 'all'>('all');
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [addingTo, setAddingTo] = useState<string | null>(null);
+  const [addingColumn, setAddingColumn] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const [addingCol, setAddingCol] = useState(false);
-  const [newColTitle, setNewColTitle] = useState('');
-  const [editingColId, setEditingColId] = useState<string | null>(null);
-  const [colTitleDraft, setColTitleDraft] = useState('');
+  const [drag, setDrag] = useState<{ id: string; height: number } | null>(null);
+  const [drop, setDrop] = useState<{ colId: string; index: number } | null>(null);
+  const [dragCol, setDragCol] = useState<number | null>(null);
+  const [dropCol, setDropCol] = useState<number | null>(null);
 
-  const [newCardColId, setNewCardColId] = useState<string | null>(null);
-  const [newCardTitle, setNewCardTitle] = useState('');
-  const [newCardBasicDesc, setNewCardBasicDesc] = useState('');
-
-  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
-
-  // Drag states
-  const [dragCardId, setDragCardId] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<{ colId: string; index: number } | null>(null);
-  const [dragColIdx, setDragColIdx] = useState<number | null>(null);
-  const [dropColIdx, setDropColIdx] = useState<number | null>(null);
-
-  const [archiveSearch, setArchiveSearch] = useState('');
+  const [undo, setUndo] = useState<{ text: string; removal: KanbanRemoval } | null>(null);
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), UNDO_FOR);
+    return () => clearTimeout(t);
+  }, [undo]);
+  useEffect(() => setUndo(null), [boardPath]);
 
   const commit = (next: KanbanBoardDocument) => {
-    onSaveBoard(JSON.stringify(next, null, 2));
+    if (next !== board) props.onSaveBoard(JSON.stringify(next, null, 2));
   };
 
-  const selectedContext = useMemo(() => {
-    if (!selectedCardId) return null;
-    for (const col of board.columns) {
-      const card = col.cards.find((c) => c.id === selectedCardId);
-      if (card) return { col, card };
-    }
-    return null;
-  }, [board.columns, selectedCardId]);
-
-  const cardMatchesFilter = (card: KanbanCard): boolean => {
-    if (colorFilter !== 'all' && card.color !== colorFilter) return false;
-    const q = filterQuery.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      card.title.toLowerCase().includes(q) ||
-      card.basicDescription.toLowerCase().includes(q) ||
-      card.detailedDescription.toLowerCase().includes(q) ||
-      card.linkedNotes.some((p) => p.toLowerCase().includes(q))
-    );
+  // ---- taking things away, always with a way back
+  const archiveCard = (id: string) => {
+    const at = findCard(board, id);
+    if (!at) return;
+    commit(archiveKanbanCard(board, id));
+    setUndo({ text: `Archived “${at.card.title}”`, removal: { kind: 'archived', cards: [{ id, columnId: at.col.id, index: at.index }] } });
   };
-
-  const filteredArchived = useMemo(() => {
-    const q = archiveSearch.trim().toLowerCase();
-    if (!q) return board.archived;
-    return board.archived.filter(
-      (a) =>
-        a.title.toLowerCase().includes(q) ||
-        a.basicDescription.toLowerCase().includes(q) ||
-        a.originalColumnTitle.toLowerCase().includes(q) ||
-        a.linkedNotes.some((p) => p.toLowerCase().includes(q))
-    );
-  }, [board.archived, archiveSearch]);
-
-  const boardTitle = getPosixBasename(boardPath).replace(/\.kanban$/i, '');
-
-  const handleAddColumnSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newColTitle.trim()) return;
-    commit(addKanbanColumn(board, newColTitle));
-    setNewColTitle('');
-    setAddingCol(false);
+  const deleteCard = (id: string) => {
+    const at = findCard(board, id);
+    if (!at) return;
+    commit(deleteKanbanCard(board, id));
+    setUndo({ text: `Deleted “${at.card.title}”`, removal: { kind: 'card', card: at.card, columnId: at.col.id, index: at.index } });
   };
-
-  const handleAddCardSubmit = (e: React.FormEvent, colId: string) => {
-    e.preventDefault();
-    if (!newCardTitle.trim()) return;
-    const res = addKanbanCard(board, colId, {
-      title: newCardTitle,
-      basicDescription: newCardBasicDesc,
+  const archiveColumn = (col: KanbanColumn) => {
+    commit(archiveAllCardsInColumn(board, col.id));
+    setUndo({
+      text: `Archived ${col.cards.length} ${col.cards.length === 1 ? 'card' : 'cards'} from “${col.title}”`,
+      removal: { kind: 'archived', cards: col.cards.map((c, index) => ({ id: c.id, columnId: col.id, index })) },
     });
-    commit(res.doc);
-    setNewCardTitle('');
-    setNewCardBasicDesc('');
-    setNewCardColId(null);
+  };
+  const deleteColumn = (col: KanbanColumn, index: number) => {
+    commit(deleteKanbanColumn(board, col.id));
+    const n = col.cards.length;
+    setUndo({
+      text: n ? `Deleted “${col.title}” and its ${n} ${n === 1 ? 'card' : 'cards'}` : `Deleted “${col.title}”`,
+      removal: { kind: 'column', column: col, index },
+    });
   };
 
-  const renderLinkChipIcon = (p: string) => {
-    const lower = p.toLowerCase();
-    if (lower.endsWith('.kanban')) return <KanbanSquare size={11} color="var(--accent-plum)" />;
-    if (lower.endsWith('.canvas')) return <LayoutGrid size={11} color="var(--accent-amber)" />;
-    return <FileText size={11} color="var(--accent-teal)" />;
+  // ---- cards get one stable set of actions, so moving one doesn't render them all
+  const run: CardActions = {
+    open: setSelectedId,
+    archive: archiveCard,
+    openFile: props.onOpenFile,
+    nudge: (id, dx, dy) => {
+      const at = findCard(board, id);
+      if (!at) return;
+      const target = board.columns[at.colIndex + dx];
+      if (!target) return;
+      const index = dx ? Math.min(at.index, target.cards.length) : dy > 0 ? at.index + 2 : at.index - 1;
+      if (!dx && (index < 0 || index > at.col.cards.length)) return;
+      commit(moveKanbanCard(board, id, target.id, index));
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(id)}"]`)?.focus());
+    },
+    dragStart: (id, height) => {
+      setDragCol(null);
+      // The browser takes the picture of the card first; then it can fade.
+      setTimeout(() => setDrag({ id, height }), 0);
+    },
+    dragOver: (id, after) => {
+      if (!drag) return;
+      const at = findCard(board, id);
+      if (!at) return;
+      const next = { colId: at.col.id, index: at.index + (after ? 1 : 0) };
+      setDrop((prev) => (prev?.colId === next.colId && prev.index === next.index ? prev : next));
+    },
+    dragEnd: () => {
+      setDrag(null);
+      setDrop(null);
+    },
+  };
+  const latest = useRef(run);
+  latest.current = run;
+  const actions = useMemo<CardActions>(
+    () => ({
+      open: (id) => latest.current.open(id),
+      archive: (id) => latest.current.archive(id),
+      openFile: (path) => latest.current.openFile(path),
+      nudge: (id, dx, dy) => latest.current.nudge(id, dx, dy),
+      dragStart: (id, height) => latest.current.dragStart(id, height),
+      dragOver: (id, after) => latest.current.dragOver(id, after),
+      dragEnd: () => latest.current.dragEnd(),
+    }),
+    []
+  );
+
+  const q = query.trim().toLowerCase();
+  const has = (c: Pick<KanbanCard, 'title' | 'basicDescription' | 'detailedDescription' | 'linkedNotes'>, extra = '') =>
+    !q || [c.title, c.basicDescription, c.detailedDescription, extra, ...c.linkedNotes].some((t) => t.toLowerCase().includes(q));
+  const filtering = q !== '' || colorFilter !== 'all';
+  const matches = (c: KanbanCard) => (colorFilter === 'all' || c.color === colorFilter) && has(c);
+  const archived = board.archived.filter((a) => has(a, a.originalColumnTitle));
+
+  const total = board.columns.reduce((n, c) => n + c.cards.length, 0);
+  const detailed = board.displayMode === 'detailed';
+  const selected = findCard(board, selectedId);
+
+  const dropHere = (e: React.DragEvent, col: KanbanColumn, index: number) => {
+    e.preventDefault();
+    if (dragCol !== null) commit(reorderKanbanColumns(board, dragCol, index));
+    else if (drag) commit(moveKanbanCard(board, drag.id, col.id, drop?.colId === col.id ? drop.index : col.cards.length));
+    setDragCol(null);
+    setDropCol(null);
+    actions.dragEnd();
   };
 
-  const totalActiveCards = board.columns.reduce((acc, col) => acc + col.cards.length, 0);
+  // While a gap shows where the card will go, its old place closes, so the columns keep their length.
+  const from = drag ? findCard(board, drag.id) : null;
+  const leaving = Boolean(from && drop && !(drop.colId === from.col.id && (drop.index === from.index || drop.index === from.index + 1)));
+
+  /** Where the card would land; not beside its own place, where nothing would change. */
+  const slotAt = (col: KanbanColumn, index: number) => {
+    if (!drag || drop?.colId !== col.id || drop.index !== index) return null;
+    const own = col.cards.findIndex((c) => c.id === drag.id);
+    if (own >= 0 && (index === own || index === own + 1)) return null;
+    return <div className="kanban-drop-slot" style={{ height: drag.height }} />;
+  };
 
   return (
-    <div
-      style={{
-        flex: 1,
-        minHeight: 0,
-        minWidth: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        background: 'var(--bg-editor)',
-      }}
-    >
-      {/* Top Board Toolbar */}
-      <div
-        style={{
-          padding: '10px 16px',
-          borderBottom: '1px solid var(--border-subtle)',
-          background: 'var(--bg-editor)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <KanbanSquare size={17} color="var(--accent-plum)" />
-          <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>
-            {boardTitle}
-          </span>
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            {board.columns.length} cols · {totalActiveCards} active · {board.archived.length} archived
-          </span>
+    <div className="kb">
+      <div className="view-bar">
+        <h2 title={boardPath}>{getPosixBasename(boardPath).replace(/\.kanban$/i, '')}</h2>
+        <span className="view-count">
+          {showArchive ? `${board.archived.length.toLocaleString()} archived` : `${total.toLocaleString()} ${total === 1 ? 'card' : 'cards'}`}
+        </span>
+        <span className="grow" />
+        <div className="explorer-filter view-filter">
+          <Search size={14} />
+          <input
+            className="low-input"
+            aria-label={showArchive ? 'Filter archived cards' : 'Filter cards'}
+            placeholder={showArchive ? 'Filter archived cards' : 'Filter cards'}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+          />
         </div>
-
-        {/* Board vs Archive Tab Switcher */}
-        <div
-          style={{
-            display: 'inline-flex',
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-subtle)',
-            borderRadius: 'var(--radius-sm)',
-            padding: 2,
-          }}
-        >
-          <button
-            className={`sidebar-tab ${activeSubTab === 'board' ? 'active' : ''}`}
-            style={{ padding: '4px 10px', fontSize: 12 }}
-            onClick={() => setActiveSubTab('board')}
-          >
-            Board
-          </button>
-          <button
-            className={`sidebar-tab ${activeSubTab === 'archived' ? 'active' : ''}`}
-            style={{ padding: '4px 10px', fontSize: 12 }}
-            onClick={() => setActiveSubTab('archived')}
-          >
-            <Archive size={12} /> Archived ({board.archived.length})
-          </button>
-        </div>
-
-        <div style={{ flex: 1 }} />
-
-        {activeSubTab === 'board' && (
+        {!showArchive && (
           <>
-            {/* Search & Color Filter */}
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <Search
-                size={13}
-                color="var(--text-muted)"
-                style={{ position: 'absolute', left: 9 }}
-              />
-              <input
-                className="low-input"
-                value={filterQuery}
-                onChange={(e) => setFilterQuery(e.target.value)}
-                placeholder="Filter cards or linked notes..."
-                style={{ paddingLeft: 28, width: 190, fontSize: 12 }}
-              />
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <button
-                className="low-btn"
-                style={{
-                  padding: '3px 7px',
-                  fontSize: 11,
-                  borderColor: colorFilter === 'all' ? 'var(--accent-teal)' : undefined,
-                }}
-                onClick={() => setColorFilter('all')}
-              >
-                All
-              </button>
-              {(Object.keys(KANBAN_CARD_COLORS) as KanbanCardColor[])
-                .filter((k) => k !== 'default')
-                .map((k) => (
-                  <button
-                    key={k}
-                    title={`Filter by ${KANBAN_CARD_COLORS[k].label}`}
-                    onClick={() => setColorFilter((prev) => (prev === k ? 'all' : k))}
-                    style={{
-                      width: 14,
-                      height: 14,
-                      borderRadius: '50%',
-                      background: KANBAN_CARD_COLORS[k].border,
-                      border:
-                        colorFilter === k
-                          ? '2px solid var(--text-primary)'
-                          : '1px solid rgba(255,255,255,0.2)',
-                    }}
-                  />
-                ))}
-            </div>
-
-            {/* Simple vs Detailed Card Mode Switch */}
-            <div
-              style={{
-                display: 'inline-flex',
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-sm)',
-                padding: 2,
-              }}
-              title="Toggle card display density"
+            <MenuButton
+              title="Show one color"
+              icon={<ListFilter size={15} />}
+              className={`icon-btn${colorFilter !== 'all' ? ' active' : ''}`}
+              align="right"
             >
-              <button
-                className={`sidebar-tab ${board.displayMode === 'simple' ? 'active' : ''}`}
-                style={{ padding: '4px 8px', fontSize: 12 }}
-                onClick={() => commit({ ...board, displayMode: 'simple' })}
-              >
-                <LayoutList size={12} /> Simple
+              {(close) => {
+                const pick = (c: KanbanCardColor | 'all') => () => {
+                  setColorFilter(c);
+                  close();
+                };
+                return (
+                  <>
+                    <MenuItem onPick={pick('all')}>All cards</MenuItem>
+                    {COLOR_KEYS.map((key) => (
+                      <MenuItem key={key} icon={<span className="kb-dot" style={cardTint(key)} />} onPick={pick(key)}>
+                        {key === 'default' ? 'No color' : KANBAN_CARD_COLORS[key].label}
+                      </MenuItem>
+                    ))}
+                  </>
+                );
+              }}
+            </MenuButton>
+            <div className="seg" role="group" aria-label="Card size">
+              <button className={`icon-btn${detailed ? ' active' : ''}`} title="Cards with details" aria-label="Cards with details" aria-pressed={detailed} onClick={() => commit({ ...board, displayMode: 'detailed' })}>
+                <LayoutGrid size={15} />
               </button>
-              <button
-                className={`sidebar-tab ${board.displayMode === 'detailed' ? 'active' : ''}`}
-                style={{ padding: '4px 8px', fontSize: 12 }}
-                onClick={() => commit({ ...board, displayMode: 'detailed' })}
-              >
-                <LayoutGrid size={12} /> Detailed
+              <button className={`icon-btn${detailed ? '' : ' active'}`} title="Titles only" aria-label="Titles only" aria-pressed={!detailed} onClick={() => commit({ ...board, displayMode: 'simple' })}>
+                <LayoutList size={15} />
               </button>
             </div>
           </>
         )}
+        <button className={`tool-text${showArchive ? ' pressed' : ''}`} aria-pressed={showArchive} onClick={() => setShowArchive(!showArchive)}>
+          <Archive size={15} /> {showArchive ? 'Back to the board' : 'Archive'}
+          {!showArchive && board.archived.length > 0 && <span className="view-count">{board.archived.length}</span>}
+        </button>
       </div>
 
-      {/* Main Board Area */}
-      {activeSubTab === 'board' ? (
-        <div
-          style={{
-            flex: 1,
-            minHeight: 0,
-            overflowX: 'auto',
-            overflowY: 'hidden',
-            padding: 16,
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: 14,
-          }}
-        >
-          {board.columns.map((col, colIdx) => {
-            const palette = KANBAN_CARD_COLORS[col.color] ?? KANBAN_CARD_COLORS.default;
-            const visibleCards = col.cards.filter(cardMatchesFilter);
-            const isColDropActive =
-              (dropTarget?.colId === col.id && dragCardId !== null) ||
-              (dropColIdx === colIdx && dragColIdx !== null && dragColIdx !== colIdx);
-
-            return (
-              <div
-                key={col.id}
-                className={`kanban-column ${isColDropActive ? 'col-drop-active' : ''}`}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  if (dragColIdx !== null) {
-                    setDropColIdx(colIdx);
-                  } else if (dragCardId !== null) {
-                    setDropTarget((prev) =>
-                      prev?.colId === col.id
-                        ? prev
-                        : { colId: col.id, index: col.cards.length }
-                    );
-                  }
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  if (dragColIdx !== null) {
-                    commit(reorderKanbanColumns(board, dragColIdx, colIdx));
-                    setDragColIdx(null);
-                    setDropColIdx(null);
-                    return;
-                  }
-                  if (dragCardId) {
-                    const targetIndex =
-                      dropTarget?.colId === col.id ? dropTarget.index : col.cards.length;
-                    commit(moveKanbanCard(board, dragCardId, col.id, targetIndex));
-                    setDragCardId(null);
-                    setDropTarget(null);
-                  }
-                }}
-                style={{
-                  width: 300,
-                  minWidth: 300,
-                  maxHeight: '100%',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  borderRadius: 'var(--radius-lg)',
-                  background: 'var(--bg-elevated)',
-                  border: `1px solid ${palette.border}`,
-                  borderTop: `3px solid ${palette.border}`,
+      {showArchive ? (
+        <div className="kb-archive">
+          {archived.length === 0 && (
+            <p className="kb-quiet">{q ? 'No archived card matches.' : 'Nothing archived yet. Finished cards you archive are kept here, out of the way of the board.'}</p>
+          )}
+          {archived.map((entry) => (
+            <div key={entry.id} className="kb-entry">
+              <span className="kb-dot" style={cardTint(entry.color)} />
+              <div>
+                <b>{entry.title}</b>
+                {entry.basicDescription && <p>{entry.basicDescription}</p>}
+                {entry.linkedNotes.length > 0 && (
+                  <div className="kb-links">
+                    {entry.linkedNotes.map((path) => (
+                      <button key={path} data-peek-path={path} onClick={() => props.onOpenFile(path)}>
+                        <LinkIcon path={path} size={12} />
+                        <span>{linkName(path)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <span className="kb-from" title={new Date(entry.archivedAt).toLocaleString()}>
+                {entry.originalColumnTitle}, {dayName(entry.archivedAt)}
+              </span>
+              <button className="low-btn" disabled={!board.columns.length} onClick={() => commit(restoreArchivedEntry(board, entry.id))}>
+                <RotateCcw size={13} /> Restore
+              </button>
+              <button
+                className="icon-btn"
+                title="Delete"
+                aria-label={`Delete ${entry.title}`}
+                onClick={() => {
+                  commit(deleteArchivedEntry(board, entry.id));
+                  setUndo({ text: `Deleted “${entry.title}”`, removal: { kind: 'entry', entry, index: board.archived.indexOf(entry) } });
                 }}
               >
-                {/* Column Header */}
-                <div
-                  style={{
-                    padding: '10px 10px 8px',
-                    borderBottom: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="kb-columns">
+          {board.columns.map((col, colIdx) => {
+            const cards = filtering ? col.cards.filter(matches) : col.cards;
+            const last = colIdx === board.columns.length - 1;
+            return (
+              <section
+                key={col.id}
+                className={`kanban-column${dragCol === colIdx ? ' moving' : ''}${
+                  dragCol !== null && dropCol === colIdx && dragCol !== colIdx ? (dragCol < colIdx ? ' land-after' : ' land-before') : ''
+                }${drag && drop?.colId === col.id ? ' col-drop-active' : ''}`}
+                aria-label={col.title}
+                style={cardTint(col.color)}
+                onDragOver={(e) => {
+                  if (dragCol === null && !drag) return;
+                  e.preventDefault();
+                  if (dragCol !== null) setDropCol(colIdx);
+                  else {
+                    // Over a card the card decides. Below the last one means the end of the column.
+                    const tiles = e.currentTarget.querySelectorAll('.kanban-card, .kanban-drop-slot');
+                    const below = !tiles.length || e.clientY > tiles[tiles.length - 1].getBoundingClientRect().bottom;
+                    const end = col.cards.length;
+                    setDrop((prev) => (prev?.colId === col.id && (!below || prev.index === end) ? prev : { colId: col.id, index: end }));
+                  }
+                }}
+                onDrop={(e) => dropHere(e, col, colIdx)}
+              >
+                <header
+                  draggable={renaming !== col.id}
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', col.title);
+                    setTimeout(() => setDragCol(colIdx), 0);
+                  }}
+                  onDragEnd={() => {
+                    setDragCol(null);
+                    setDropCol(null);
                   }}
                 >
-                  <span
-                    draggable
-                    onDragStart={(e) => {
-                      e.stopPropagation();
-                      setDragColIdx(colIdx);
-                      setDragCardId(null);
-                    }}
-                    onDragEnd={() => {
-                      setDragColIdx(null);
-                      setDropColIdx(null);
-                    }}
-                    title="Drag column to reorder"
-                    style={{
-                      cursor: 'grab',
-                      color: 'var(--text-muted)',
-                      display: 'inline-flex',
-                    }}
-                  >
-                    <GripVertical size={14} />
-                  </span>
-
-                  {editingColId === col.id ? (
-                    <input
-                      className="low-input"
-                      style={{ flex: 1, fontSize: 13, padding: '2px 6px' }}
-                      value={colTitleDraft}
-                      autoFocus
-                      onChange={(e) => setColTitleDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          commit(renameKanbanColumn(board, col.id, colTitleDraft));
-                          setEditingColId(null);
-                        } else if (e.key === 'Escape') {
-                          setEditingColId(null);
-                        }
-                      }}
-                      onBlur={() => {
-                        commit(renameKanbanColumn(board, col.id, colTitleDraft));
-                        setEditingColId(null);
+                  <span className="kb-dot" />
+                  {renaming === col.id ? (
+                    <ColumnName
+                      value={col.title}
+                      onDone={(title) => {
+                        setRenaming(null);
+                        if (title !== null) commit(renameKanbanColumn(board, col.id, title));
                       }}
                     />
                   ) : (
-                    <div
-                      onDoubleClick={() => {
-                        setEditingColId(col.id);
-                        setColTitleDraft(col.title);
-                      }}
-                      style={{
-                        flex: 1,
-                        fontSize: 13,
-                        fontWeight: 600,
-                        color: 'var(--text-primary)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        cursor: 'text',
-                      }}
-                      title="Double-click to rename column"
-                    >
+                    <h3 title="Double-click to rename, drag to move" onDoubleClick={() => setRenaming(col.id)}>
                       {col.title}
-                    </div>
+                    </h3>
                   )}
-
-                  <span
-                    style={{
-                      fontSize: 11,
-                      padding: '1px 6px',
-                      borderRadius: 999,
-                      background: 'var(--bg-surface)',
-                      color: 'var(--text-secondary)',
+                  <span className="view-count">{filtering ? `${cards.length} of ${col.cards.length}` : col.cards.length}</span>
+                  <MenuButton title="Column options" icon={<Ellipsis size={15} />} align="right">
+                    {(close) => {
+                      const go = (f: () => void) => () => {
+                        close();
+                        f();
+                      };
+                      return (
+                        <>
+                          <MenuItem icon={<Pencil size={15} />} onPick={go(() => setRenaming(col.id))}>Rename</MenuItem>
+                          <MenuItem icon={<ArrowLeft size={15} />} disabled={colIdx === 0} onPick={go(() => commit(reorderKanbanColumns(board, colIdx, colIdx - 1)))}>
+                            Move left
+                          </MenuItem>
+                          <MenuItem icon={<ArrowRight size={15} />} disabled={last} onPick={go(() => commit(reorderKanbanColumns(board, colIdx, colIdx + 1)))}>
+                            Move right
+                          </MenuItem>
+                          <div className="menu-label">Color</div>
+                          <ColorDots value={col.color} label="Column color" onPick={(c) => go(() => commit(updateKanbanColumnColor(board, col.id, c)))()} />
+                          <div className="menu-sep" />
+                          <MenuItem icon={<Archive size={15} />} disabled={!col.cards.length} onPick={go(() => archiveColumn(col))}>
+                            Archive all cards
+                          </MenuItem>
+                          <MenuItem icon={<Trash2 size={15} color="var(--accent-rose)" />} onPick={go(() => deleteColumn(col, colIdx))}>
+                            {col.cards.length ? 'Delete column and cards' : 'Delete column'}
+                          </MenuItem>
+                        </>
+                      );
                     }}
-                  >
-                    {col.cards.length}
-                  </span>
+                  </MenuButton>
+                </header>
 
-                  <button
-                    className="icon-btn"
-                    title="Rename Column"
-                    onClick={() => {
-                      setEditingColId(col.id);
-                      setColTitleDraft(col.title);
-                    }}
-                  >
-                    <Pencil size={12} />
-                  </button>
-
-                  {colIdx > 0 && (
-                    <button
-                      className="icon-btn"
-                      title="Move Column Left"
-                      onClick={() => commit(reorderKanbanColumns(board, colIdx, colIdx - 1))}
-                    >
-                      <ArrowLeft size={12} />
-                    </button>
-                  )}
-                  {colIdx < board.columns.length - 1 && (
-                    <button
-                      className="icon-btn"
-                      title="Move Column Right"
-                      onClick={() => commit(reorderKanbanColumns(board, colIdx, colIdx + 1))}
-                    >
-                      <ArrowRight size={12} />
-                    </button>
-                  )}
-
-                  {col.cards.length > 0 && (
-                    <button
-                      className="icon-btn"
-                      title="Archive All Tasks in Column"
-                      onClick={() => commit(archiveAllCardsInColumn(board, col.id))}
-                    >
-                      <Archive size={12} color="var(--accent-amber)" />
-                    </button>
-                  )}
-
-                  <button
-                    className="icon-btn"
-                    title="Delete Column"
-                    onClick={() => commit(deleteKanbanColumn(board, col.id))}
-                  >
-                    <Trash2 size={12} color="var(--accent-rose)" />
-                  </button>
-                </div>
-
-                {/* Column Accent Quick Swatches */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    padding: '4px 10px',
-                    borderBottom: '1px solid var(--border-subtle)',
-                    background: 'color-mix(in srgb, var(--bg-primary) 50%, transparent)',
-                  }}
-                >
-                  {(Object.keys(KANBAN_CARD_COLORS) as KanbanCardColor[]).map((ck) => (
-                    <button
-                      key={ck}
-                      title={`Column color: ${KANBAN_CARD_COLORS[ck].label}`}
-                      onClick={() => commit(updateKanbanColumnColor(board, col.id, ck))}
-                      style={{
-                        padding: 0,
-                        width: 10,
-                        height: 10,
-                        borderRadius: '50%',
-                        background: KANBAN_CARD_COLORS[ck].border,
-                        opacity: col.color === ck ? 1 : 0.45,
-                        border:
-                          col.color === ck ? '1.5px solid var(--text-primary)' : 'none',
-                      }}
-                    />
+                <div className="kb-cards">
+                  {cards.map((card) => (
+                    <React.Fragment key={card.id}>
+                      {drag && slotAt(col, col.cards.indexOf(card))}
+                      <KanbanCardTile card={card} detailed={detailed} dragging={drag?.id === card.id} away={leaving && drag?.id === card.id} actions={actions} />
+                    </React.Fragment>
                   ))}
-                </div>
-
-                {/* Cards List */}
-                <div
-                  style={{
-                    flex: 1,
-                    minHeight: 60,
-                    overflowY: 'auto',
-                    padding: 8,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 7,
-                  }}
-                >
-                  {visibleCards.map((card, cardIdx) => {
-                    const realIdx = col.cards.findIndex((c) => c.id === card.id);
-                    const cp = KANBAN_CARD_COLORS[card.color] ?? KANBAN_CARD_COLORS.default;
-                    const showSlotBefore =
-                      dragCardId !== null &&
-                      dragCardId !== card.id &&
-                      dropTarget?.colId === col.id &&
-                      dropTarget.index === realIdx;
-
-                    return (
-                      <React.Fragment key={card.id}>
-                        {showSlotBefore && <div className="kanban-drop-slot" />}
-                        <div
-                          className={`kanban-card ${dragCardId === card.id ? 'dragging' : ''}`}
-                          draggable
-                          onDragStart={(e) => {
-                            e.stopPropagation();
-                            setDragCardId(card.id);
-                            setDragColIdx(null);
-                            e.dataTransfer.effectAllowed = 'move';
-                            e.dataTransfer.setData('text/plain', card.id);
-                          }}
-                          onDragOver={(e) => {
-                            if (!dragCardId || dragCardId === card.id) return;
-                            e.preventDefault();
-                            e.stopPropagation();
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            const after = e.clientY - rect.top > rect.height / 2;
-                            setDropTarget({
-                              colId: col.id,
-                              index: after ? realIdx + 1 : realIdx,
-                            });
-                          }}
-                          onDrop={(e) => {
-                            if (!dragCardId) return;
-                            e.preventDefault();
-                            e.stopPropagation();
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            const after = e.clientY - rect.top > rect.height / 2;
-                            commit(
-                              moveKanbanCard(
-                                board,
-                                dragCardId,
-                                col.id,
-                                after ? realIdx + 1 : realIdx
-                              )
-                            );
-                            setDragCardId(null);
-                            setDropTarget(null);
-                          }}
-                          onDragEnd={() => {
-                            setDragCardId(null);
-                            setDropTarget(null);
-                          }}
-                          onClick={() => setSelectedCardId(card.id)}
-                          style={{
-                            padding: board.displayMode === 'simple' ? '8px 10px' : '10px 11px',
-                            borderRadius: 'var(--radius-md)',
-                            background: cp.bg,
-                            border: `1px solid ${cp.border}`,
-                            borderLeft:
-                              card.color !== 'default'
-                                ? `3px solid ${cp.border}`
-                                : `1px solid ${cp.border}`,
-                            cursor: 'pointer',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 6,
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'flex-start',
-                              justifyContent: 'space-between',
-                              gap: 6,
-                            }}
-                          >
-                            <div
-                              style={{
-                                fontSize: 13,
-                                fontWeight: 600,
-                                color: 'var(--text-primary)',
-                                lineHeight: 1.35,
-                              }}
-                            >
-                              {card.title}
-                            </div>
-                            <div
-                              style={{ display: 'flex', gap: 2, flexShrink: 0 }}
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <button
-                                className="icon-btn"
-                                style={{ padding: 2 }}
-                                title="Archive Task"
-                                onClick={() => commit(archiveKanbanCard(board, card.id))}
-                              >
-                                <Archive size={12} color="var(--accent-amber)" />
-                              </button>
-                              <button
-                                className="icon-btn"
-                                style={{ padding: 2 }}
-                                title="Delete Task"
-                                onClick={() => commit(deleteKanbanCard(board, card.id))}
-                              >
-                                <Trash2 size={12} color="var(--accent-rose)" />
-                              </button>
-                            </div>
-                          </div>
-
-                          {board.displayMode === 'detailed' && card.basicDescription && (
-                            <div
-                              style={{
-                                fontSize: 12,
-                                color: 'var(--text-secondary)',
-                                lineHeight: 1.4,
-                              }}
-                            >
-                              {card.basicDescription}
-                            </div>
-                          )}
-
-                          {board.displayMode === 'detailed' && card.linkedNotes.length > 0 && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                              {card.linkedNotes.slice(0, 4).map((lp) => (
-                                <button
-                                  key={lp}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 5,
-                                    padding: '3px 6px',
-                                    borderRadius: 'var(--radius-sm)',
-                                    background: 'rgba(0,0,0,0.2)',
-                                    border: '1px solid var(--border-subtle)',
-                                    color: 'var(--text-primary)',
-                                    fontSize: 12,
-                                    textAlign: 'left',
-                                    cursor: 'pointer',
-                                  }}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onOpenFile(lp);
-                                  }}
-                                  title={`Open ${lp}`}
-                                >
-                                  {renderLinkChipIcon(lp)}
-                                  <span
-                                    style={{
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                      whiteSpace: 'nowrap',
-                                    }}
-                                  >
-                                    {lp.toLowerCase().endsWith('.md')
-                                      ? stripMdExtension(getPosixBasename(lp))
-                                      : getPosixBasename(lp)}
-                                  </span>
-                                </button>
-                              ))}
-                              {card.linkedNotes.length > 4 && (
-                                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                                  +{card.linkedNotes.length - 4} more linked items
-                                </span>
-                              )}
-                            </div>
-                          )}
-
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 10,
-                              fontSize: 11,
-                              color: 'var(--text-muted)',
-                            }}
-                          >
-                            {card.linkedNotes.length > 0 && (
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                                <Link2 size={10} /> {card.linkedNotes.length}
-                              </span>
-                            )}
-                            {card.comments.length > 0 && (
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                                <MessageSquare size={10} /> {card.comments.length}
-                              </span>
-                            )}
-                            {card.detailedDescription && (
-                              <span>Details</span>
-                            )}
-                          </div>
-                        </div>
-                        {cardIdx === visibleCards.length - 1 &&
-                          dragCardId !== null &&
-                          dragCardId !== card.id &&
-                          dropTarget?.colId === col.id &&
-                          dropTarget.index >= col.cards.length && (
-                            <div className="kanban-drop-slot" />
-                          )}
-                      </React.Fragment>
-                    );
-                  })}
-
-                  {visibleCards.length === 0 &&
-                    dragCardId !== null &&
-                    dropTarget?.colId === col.id && <div className="kanban-drop-slot" />}
-                </div>
-
-                {/* Add Card Footer */}
-                <div
-                  style={{
-                    padding: 8,
-                    borderTop: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  {newCardColId === col.id ? (
-                    <form
-                      onSubmit={(e) => handleAddCardSubmit(e, col.id)}
-                      style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
-                    >
-                      <input
-                        className="low-input"
-                        value={newCardTitle}
-                        onChange={(e) => setNewCardTitle(e.target.value)}
-                        placeholder="Card title..."
-                        autoFocus
-                      />
-                      <input
-                        className="low-input"
-                        value={newCardBasicDesc}
-                        onChange={(e) => setNewCardBasicDesc(e.target.value)}
-                        placeholder="Basic description (optional)"
-                      />
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button type="submit" className="low-btn primary" style={{ flex: 1 }}>
-                          Add Card
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          onClick={() => setNewCardColId(null)}
-                        >
-                          <X size={14} />
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <button
-                      className="low-btn"
-                      style={{ width: '100%', fontSize: 12 }}
-                      onClick={() => {
-                        setNewCardColId(col.id);
-                        setNewCardTitle('');
-                        setNewCardBasicDesc('');
-                      }}
-                    >
-                      <Plus size={13} /> Add Card
-                    </button>
+                  {slotAt(col, col.cards.length)}
+                  {cards.length === 0 && !drag && addingTo !== col.id && (
+                    <p className="kb-quiet">{filtering && col.cards.length ? 'No card matches.' : 'No cards yet'}</p>
                   )}
                 </div>
-              </div>
+
+                {addingTo === col.id ? (
+                  <QuickAdd
+                    placeholder="What needs doing?"
+                    label={`New card in ${col.title}`}
+                    onAdd={(title) => commit(addKanbanCard(board, col.id, { title }).doc)}
+                    onClose={() => setAddingTo(null)}
+                  />
+                ) : (
+                  <button className="kb-add" onClick={() => setAddingTo(col.id)}>
+                    <Plus size={15} /> Add a card
+                  </button>
+                )}
+              </section>
             );
           })}
-
-          {/* Add Column Trigger */}
-          <div style={{ width: 260, minWidth: 260 }}>
-            {addingCol ? (
-              <form
-                onSubmit={handleAddColumnSubmit}
-                style={{
-                  padding: 10,
-                  borderRadius: 'var(--radius-lg)',
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                }}
-              >
-                <input
-                  className="low-input"
-                  value={newColTitle}
-                  onChange={(e) => setNewColTitle(e.target.value)}
-                  placeholder="Column title..."
-                  autoFocus
-                />
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button type="submit" className="low-btn primary" style={{ flex: 1 }}>
-                    Create Column
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    onClick={() => setAddingCol(false)}
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              </form>
+          <div className="kb-new-column">
+            {addingColumn ? (
+              <QuickAdd placeholder="Column name" label="New column" onAdd={(title) => commit(addKanbanColumn(board, title))} onClose={() => setAddingColumn(false)} />
             ) : (
-              <button
-                className="low-btn"
-                style={{
-                  width: '100%',
-                  padding: '10px 12px',
-                  borderStyle: 'dashed',
-                }}
-                onClick={() => setAddingCol(true)}
-              >
-                <Plus size={14} /> Add Column
+              <button className="kb-add" onClick={() => setAddingColumn(true)}>
+                <Plus size={15} /> Add a column
               </button>
             )}
           </div>
         </div>
-      ) : (
-        /* Scalable Non-Card Archived Tab View */
-        <div
-          style={{
-            flex: 1,
-            minHeight: 0,
-            overflowY: 'auto',
-            padding: 18,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 12,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>
-                Archived Tasks ({board.archived.length})
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                Completed or shelved tasks live here as lightweight stamped entries so your active Kanban board stays fast and uncluttered.
-              </div>
-            </div>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <Search size={13} color="var(--text-muted)" style={{ position: 'absolute', left: 9 }} />
-              <input
-                className="low-input"
-                value={archiveSearch}
-                onChange={(e) => setArchiveSearch(e.target.value)}
-                placeholder="Search archived history..."
-                style={{ paddingLeft: 28, width: 240 }}
-              />
-            </div>
-          </div>
+      )}
 
-          {filteredArchived.length === 0 ? (
-            <div
-              style={{
-                padding: 28,
-                textAlign: 'center',
-                color: 'var(--text-muted)',
-                borderRadius: 'var(--radius-md)',
-                border: '1px dashed var(--border-subtle)',
-                fontSize: 13,
-              }}
-            >
-              No archived entries yet. Use the Archive button on any card or column to move completed tasks here.
-            </div>
-          ) : (
-            <div
-              style={{
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-elevated)',
-                overflow: 'hidden',
-              }}
-            >
-              {filteredArchived.map((entry, i) => (
-                <div
-                  key={entry.id}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '175px 150px 1fr auto',
-                    alignItems: 'center',
-                    gap: 12,
-                    padding: '9px 14px',
-                    borderTop: i === 0 ? 'none' : '1px solid var(--border-subtle)',
-                    fontSize: 13,
-                  }}
-                >
-                  <span style={{ fontSize: 12, color: 'var(--text-muted)', fontFamily: 'monospace' }}>
-                    {new Date(entry.archivedAt).toLocaleString()}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 12,
-                      padding: '2px 7px',
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'var(--bg-surface)',
-                      color: 'var(--text-secondary)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {entry.originalColumnTitle}
-                  </span>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                      {entry.title}
-                    </div>
-                    {entry.basicDescription && (
-                      <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                        {entry.basicDescription}
-                      </div>
-                    )}
-                    {entry.linkedNotes.length > 0 && (
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-                        {entry.linkedNotes.map((lp) => (
-                          <button
-                            key={lp}
-                            className="tag-pill"
-                            onClick={() => onOpenFile(lp)}
-                            style={{ fontSize: 11 }}
-                          >
-                            {renderLinkChipIcon(lp)}{' '}
-                            {lp.toLowerCase().endsWith('.md')
-                              ? stripMdExtension(getPosixBasename(lp))
-                              : getPosixBasename(lp)}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button
-                      className="low-btn"
-                      style={{ padding: '4px 8px', fontSize: 12 }}
-                      onClick={() => commit(restoreArchivedEntry(board, entry.id))}
-                    >
-                      <RotateCcw size={12} /> Restore
-                    </button>
-                    <button
-                      className="low-btn"
-                      style={{
-                        padding: '4px 8px',
-                        fontSize: 12,
-                        color: 'var(--accent-rose)',
-                      }}
-                      onClick={() => commit(deleteArchivedEntry(board, entry.id))}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+      {undo && (
+        <div className="kb-undo" role="status">
+          <span>{undo.text}</span>
+          <button
+            onClick={() => {
+              commit(undoKanbanRemoval(board, undo.removal));
+              setUndo(null);
+            }}
+          >
+            Undo
+          </button>
         </div>
       )}
 
-      {/* Card Details Modal */}
-      {selectedContext && (
+      {selected && (
         <KanbanCardModal
           boardPath={boardPath}
-          columnTitle={selectedContext.col.title}
-          card={selectedContext.card}
+          columns={board.columns}
+          columnId={selected.col.id}
+          card={selected.card}
           entries={entries}
           localProfile={localProfile}
-          onUpdateCard={(patch) => commit(updateKanbanCard(board, selectedContext.card.id, patch))}
+          onMoveTo={(colId) => commit(moveKanbanCard(board, selected.card.id, colId))}
+          onUpdateCard={(patch) => commit(updateKanbanCard(board, selected.card.id, patch))}
           onArchiveCard={() => {
-            commit(archiveKanbanCard(board, selectedContext.card.id));
-            setSelectedCardId(null);
+            archiveCard(selected.card.id);
+            setSelectedId(null);
           }}
           onDeleteCard={() => {
-            commit(deleteKanbanCard(board, selectedContext.card.id));
-            setSelectedCardId(null);
+            deleteCard(selected.card.id);
+            setSelectedId(null);
           }}
-          onAddComment={(input) => commit(addKanbanComment(board, selectedContext.card.id, input))}
-          onDeleteComment={(commentId) =>
-            commit(deleteKanbanComment(board, selectedContext.card.id, commentId))
-          }
-          onCreateLinkedNoteWithoutOpening={onCreateNoteForCard}
-          onRenameVaultFile={onRenameVaultFile}
+          onAddComment={(input) => commit(addKanbanComment(board, selected.card.id, input))}
+          onDeleteComment={(commentId) => commit(deleteKanbanComment(board, selected.card.id, commentId))}
+          onCreateLinkedNoteWithoutOpening={props.onCreateNoteForCard}
+          onRenameVaultFile={props.onRenameVaultFile}
           onOpenLinkedFile={(path) => {
-            setSelectedCardId(null);
-            onOpenFile(path);
+            setSelectedId(null);
+            props.onOpenFile(path);
           }}
-          onClose={() => setSelectedCardId(null)}
+          onClose={() => setSelectedId(null)}
         />
       )}
     </div>
+  );
+};
+
+const ColumnName: React.FC<{ value: string; onDone: (title: string | null) => void }> = ({ value, onDone }) => {
+  const [text, setText] = useState(value);
+  const done = useRef(false);
+  const finish = (title: string | null) => {
+    if (done.current) return; // Enter, then the blur that follows
+    done.current = true;
+    onDone(title);
+  };
+  return (
+    <input
+      className="low-input"
+      aria-label="Column name"
+      autoFocus
+      value={text}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => finish(text)}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === 'Enter') finish(text);
+        else if (e.key === 'Escape') finish(null);
+      }}
+    />
+  );
+};
+
+/** Type a title and press Enter; the field stays for the next one. Escape or leaving it empty closes it. */
+const QuickAdd: React.FC<{ placeholder: string; label: string; onAdd: (title: string) => void; onClose: () => void }> = ({ placeholder, label, onAdd, onClose }) => {
+  const [text, setText] = useState('');
+  const box = useRef<HTMLFormElement>(null);
+  const add = () => {
+    if (!text.trim()) return;
+    onAdd(text);
+    setText('');
+    requestAnimationFrame(() => box.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  };
+  return (
+    <form
+      ref={box}
+      className="kb-quick"
+      onSubmit={(e) => {
+        e.preventDefault();
+        add();
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget) && !text.trim()) onClose();
+      }}
+    >
+      <textarea
+        className="low-input"
+        rows={2}
+        aria-label={label}
+        placeholder={placeholder}
+        autoFocus
+        value={text}
+        onChange={(e) => setText(e.target.value.replace(/\n/g, ' '))}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            add();
+          } else if (e.key === 'Escape') onClose();
+        }}
+      />
+      <div>
+        <button type="submit" className="low-btn primary" disabled={!text.trim()}>
+          Add
+        </button>
+        <button type="button" className="low-btn" onClick={onClose}>
+          Done
+        </button>
+      </div>
+    </form>
   );
 };

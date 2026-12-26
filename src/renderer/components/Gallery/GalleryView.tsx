@@ -5,11 +5,9 @@ import {
   ArrowRightToLine,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
-  FileText,
-  Images,
   LayoutGrid,
   Minus,
+  PanelRight,
   Plus,
   Search,
   X,
@@ -28,6 +26,8 @@ import {
   resolveGalleryGrid,
   type GalleryGrid,
 } from '../../../shared/galleryGrid';
+import type { CityTower } from '../../../shared/vaultCity';
+import { VaultCloud } from '../../start/VaultCloud';
 import { renderMarkdownToHtml } from '../Editor/markdownRender';
 
 
@@ -38,6 +38,8 @@ export interface GalleryImage {
   /** Notes that embed or link this image (first = primary). */
   notes: Array<{ path: string; line: number }>;
 }
+
+const NO_CITY: CityTower[] = [];
 
 interface Props {
   entries: VaultEntry[];
@@ -306,70 +308,62 @@ export const GalleryView: React.FC<Props> = ({
 
   return (
     <div className="gallery-view">
-      <div className="gallery-toolbar">
-        <Images size={15} />
-        <span className="gallery-title">Gallery</span>
-        <span className="gallery-count">
-          {images.length === allImages.length ? `${allImages.length} images` : `${images.length} of ${allImages.length}`}
+      <div className="view-bar">
+        <h2>Gallery</h2>
+        <span className="view-count">
+          {images.length === allImages.length
+            ? `${allImages.length.toLocaleString()} ${allImages.length === 1 ? 'image' : 'images'}`
+            : `${images.length.toLocaleString()} of ${allImages.length.toLocaleString()}`}
         </span>
-        <div className="gallery-search">
-          <Search size={13} />
+        <span className="grow" />
+        <div className="explorer-filter view-filter">
+          <Search size={14} />
           <input
-            placeholder="Find by image or note name…"
+            className="low-input"
+            aria-label="Filter by image or note name"
+            placeholder="Filter by image or note"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
           />
         </div>
-        <label className="gallery-check" title="Images that no note uses">
-          <input type="checkbox" checked={unusedOnly} onChange={(e) => setUnusedOnly(e.target.checked)} />
-          Unused ({unusedCount})
-        </label>
-        <span style={{ flex: 1 }} />
-        <div className="gc-seg gallery-dir" role="radiogroup" aria-label="Scroll direction">
-          <button
-            role="radio"
-            aria-checked={vertical}
-            className={vertical ? 'active' : ''}
-            title="Scroll down (fixed columns)"
-            onClick={() => updateGrid((g) => ({ ...g, direction: 'vertical' }))}
-          >
-            <ArrowDownToLine size={13} /> Vertical
+        <button
+          className={`tool-text gallery-unused${unusedOnly ? ' pressed' : ''}`}
+          aria-pressed={unusedOnly}
+          title="Show only images that no note uses"
+          onClick={() => setUnusedOnly(!unusedOnly)}
+        >
+          Unused <span className="view-count">{unusedCount}</span>
+        </button>
+        <input
+          className="gallery-cell"
+          type="range"
+          aria-label="Image size"
+          title="Image size"
+          min={GALLERY_CELL_MIN}
+          max={GALLERY_CELL_MAX}
+          step={10}
+          value={grid.cell}
+          onChange={(e) => updateGrid((g) => ({ ...g, cell: Number(e.target.value) }))}
+        />
+        <button className="icon-btn" title="Arrange again: newest first, sized by each picture's shape" aria-label="Arrange again" onClick={autoArrange}>
+          <LayoutGrid size={15} />
+        </button>
+        <div className="seg gallery-dir" role="radiogroup" aria-label="Scroll direction">
+          <button role="radio" aria-checked={vertical} className={`icon-btn${vertical ? ' active' : ''}`} title="Scroll down" aria-label="Scroll down" onClick={() => updateGrid((g) => ({ ...g, direction: 'vertical' }))}>
+            <ArrowDownToLine size={15} />
           </button>
-          <button
-            role="radio"
-            aria-checked={!vertical}
-            className={!vertical ? 'active' : ''}
-            title="Scroll sideways (fixed rows)"
-            onClick={() => updateGrid((g) => ({ ...g, direction: 'horizontal' }))}
-          >
-            <ArrowRightToLine size={13} /> Horizontal
+          <button role="radio" aria-checked={!vertical} className={`icon-btn${vertical ? '' : ' active'}`} title="Scroll sideways" aria-label="Scroll sideways" onClick={() => updateGrid((g) => ({ ...g, direction: 'horizontal' }))}>
+            <ArrowRightToLine size={15} />
           </button>
         </div>
-        <label className="gallery-size" title="Tile size">
-          <Minus size={12} />
-          <input
-            type="range"
-            min={GALLERY_CELL_MIN}
-            max={GALLERY_CELL_MAX}
-            step={10}
-            value={grid.cell}
-            onChange={(e) => updateGrid((g) => ({ ...g, cell: Number(e.target.value) }))}
-          />
-          <Plus size={12} />
-        </label>
-        <button className="icon-btn" title="Auto-arrange (newest first, sizes from each picture's shape)" onClick={autoArrange}>
-          <LayoutGrid size={14} />
-        </button>
       </div>
 
       <div ref={scrollRef} className={`gallery-scroll ${vertical ? 'vertical' : 'horizontal'}`}>
         <div className="gallery-grid" style={gridStyle}>
           {images.map((img) => {
             const [c, r] = spanOf(img.path);
-            const title = img.notes.length
-              ? `${img.name} — in “${notes[img.notes[0].path]?.title ?? img.notes[0].path}”`
-              : `${img.name} — not used in any note`;
+            const note = img.notes.length ? notes[img.notes[0].path]?.title ?? img.notes[0].path : null;
             return (
               <div
                 key={img.path}
@@ -382,7 +376,14 @@ export const GalleryView: React.FC<Props> = ({
                   resizing === img.path ? 'resizing' : ''
                 }`}
                 style={{ gridColumn: `span ${c}`, gridRow: `span ${r}` }}
-                title={title}
+                role="button"
+                tabIndex={0}
+                aria-label={note ? `${img.name}, in ${note}` : `${img.name}, not used in any note`}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' && e.key !== ' ') return;
+                  e.preventDefault();
+                  setFocusIndex(images.indexOf(img));
+                }}
                 onPointerDown={(e) => onTilePointerDown(e, img.path)}
               >
                 <img
@@ -394,21 +395,28 @@ export const GalleryView: React.FC<Props> = ({
                   onLoad={(e) => onImageLoad(img.path, e.currentTarget)}
                 />
                 <div className="gg-caption">
-                  {img.notes.length ? notes[img.notes[0].path]?.title ?? img.notes[0].path : 'Unused'}
+                  <b>{note ?? 'Not in any note'}</b>
+                  <span>{img.name}</span>
                 </div>
+                {!note && <span className="gg-unused">Unused</span>}
                 <div className="gg-size-badge">
                   {c}×{r}
                 </div>
-                <div className="gg-resize" title="Drag to resize" onPointerDown={(e) => onResizeDown(e, img.path)} />
+                <div className="gg-resize" onPointerDown={(e) => onResizeDown(e, img.path)} />
               </div>
             );
           })}
         </div>
-        {allImages.length === 0 && (
-          <div className="gallery-empty">
-            <Images size={28} />
-            <div>No images yet.</div>
-            <div className="gallery-empty-hint">Paste or drop an image into a note (or use the image button in its toolbar) and it appears here.</div>
+        {images.length === 0 && (
+          <div className="graph-empty">
+            {allImages.length === 0 && <VaultCloud city={NO_CITY} place="center" />}
+            <p>
+              {allImages.length === 0
+                ? 'No images yet. Paste or drop one into a note and it appears here.'
+                : unusedOnly && !query.trim()
+                  ? 'Every image is used in a note.'
+                  : 'No image matches.'}
+            </p>
           </div>
         )}
       </div>
@@ -452,6 +460,10 @@ interface LightboxProps {
   renderLocalGraph: (notePath: string) => React.ReactNode;
 }
 
+const PANEL_KEY = 'osmium.gallery.notePanel';
+/** Thumbnails kept on each side of the current one; the pictures are the full files. */
+const STRIP = 7;
+
 const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entries, onIndex, onClose, onOpenNote, renderLocalGraph }) => {
   const img = images[index];
   const [noteIdx, setNoteIdx] = useState(0);
@@ -460,6 +472,16 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [magnifier, setMagnifier] = useState(false);
+  const [showNote, setShowNote] = useState(() => localStorage.getItem(PANEL_KEY) !== 'off');
+  const togglePanel = useCallback(
+    () =>
+      setShowNote((v) => {
+        localStorage.setItem(PANEL_KEY, v ? 'off' : 'on');
+        return !v;
+      }),
+    []
+  );
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [lens, setLens] = useState<{ x: number; y: number; bx: number; by: number } | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -469,6 +491,7 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
     setPan({ x: 0, y: 0 });
     setNoteIdx(0);
     setLens(null);
+    setSize(null);
   }, [index]);
 
   const go = useCallback((d: number) => onIndex((index + d + images.length) % images.length), [index, images.length, onIndex]);
@@ -484,13 +507,14 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
         setZoom(1);
         setPan({ x: 0, y: 0 });
       } else if (e.key.toLowerCase() === 'm') setMagnifier((m) => !m);
+      else if (e.key.toLowerCase() === 'i') togglePanel();
       else return;
       e.preventDefault();
       e.stopPropagation();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [go, onClose]);
+  }, [go, onClose, togglePanel]);
 
   const previewHtml = useMemo(
     () => (note ? renderMarkdownToHtml(note.contentWithoutFrontmatter.slice(0, 20000), entries, notes) : ''),
@@ -542,6 +566,7 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
     setLens({ x: e.clientX - stage.left, y: e.clientY - stage.top, bx: fx, by: fy });
   };
 
+  const first = Math.max(0, Math.min(index - STRIP, images.length - STRIP * 2 - 1));
   const url = window.osmium.getAssetUrl(img.path);
   const LENS = 190;
   const LENS_ZOOM = 3;
@@ -551,34 +576,49 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
     <div className="lightbox" role="dialog" aria-label={`Image ${index + 1} of ${images.length}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="lightbox-main">
         <div className="lightbox-top">
-          <span className="lightbox-counter">
-            {index + 1} / {images.length}
-          </span>
-          <span className="lightbox-name" title={img.path}>
-            {img.name}
-          </span>
-          <span style={{ flex: 1 }} />
-          <button className="lb-btn" title="Zoom out (−)" onClick={() => setZoom((z) => Math.max(1, z / 1.25))}>
-            <Minus size={15} />
-          </button>
-          <span className="lightbox-zoom">{Math.round(zoom * 100)}%</span>
-          <button className="lb-btn" title="Zoom in (+)" onClick={() => setZoom((z) => Math.min(8, z * 1.25))}>
-            <Plus size={15} />
-          </button>
-          <button
-            className={`lb-btn ${magnifier ? 'active' : ''}`}
-            title="Magnifier (M)"
-            aria-pressed={magnifier}
-            onClick={() => {
-              setMagnifier((m) => !m);
-              setLens(null);
-            }}
-          >
-            <ZoomIn size={15} />
-          </button>
-          <button className="lb-btn" title="Close (Esc)" onClick={onClose}>
-            <X size={16} />
-          </button>
+          <div className="lightbox-name" title={img.path}>
+            <b>{img.name}</b>
+            <span>
+              {index + 1} of {images.length}
+              {size && `, ${size.w} × ${size.h}`}
+            </span>
+          </div>
+          <div className="lightbox-tools">
+            <button className="lb-btn" title="Zoom out (−)" aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(1, z / 1.25))}>
+              <Minus size={15} />
+            </button>
+            <button
+              className="lightbox-zoom"
+              title="Fit to the window (0)"
+              onClick={() => {
+                setZoom(1);
+                setPan({ x: 0, y: 0 });
+              }}
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button className="lb-btn" title="Zoom in (+)" aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(8, z * 1.25))}>
+              <Plus size={15} />
+            </button>
+            <button
+              className={`lb-btn ${magnifier ? 'active' : ''}`}
+              title="Magnifier (M)"
+              aria-label="Magnifier"
+              aria-pressed={magnifier}
+              onClick={() => {
+                setMagnifier((m) => !m);
+                setLens(null);
+              }}
+            >
+              <ZoomIn size={15} />
+            </button>
+            <button className={`lb-btn lb-panel ${showNote ? 'active' : ''}`} title="Note beside the image (I)" aria-label="Note beside the image" aria-pressed={showNote} onClick={togglePanel}>
+              <PanelRight size={15} />
+            </button>
+            <button className="lb-btn" title="Close (Esc)" aria-label="Close" onClick={onClose}>
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         <div
@@ -594,7 +634,7 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
             alt={img.name}
             draggable={false}
             onPointerDown={onPointerDown}
-            title={notePath ? 'Click to open the note' : undefined}
+            onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
             style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
           />
           {magnifier && lens && imgRect && (
@@ -611,26 +651,34 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
               }}
             />
           )}
-          <button className="lb-nav prev" title="Previous (←)" onClick={() => go(-1)}>
-            <ChevronLeft size={28} />
+          <button className="lb-nav prev" title="Previous (←)" aria-label="Previous image" disabled={images.length < 2} onClick={() => go(-1)}>
+            <ChevronLeft size={22} />
           </button>
-          <button className="lb-nav next" title="Next (→)" onClick={() => go(1)}>
-            <ChevronRight size={28} />
+          <button className="lb-nav next" title="Next (→)" aria-label="Next image" disabled={images.length < 2} onClick={() => go(1)}>
+            <ChevronRight size={22} />
           </button>
         </div>
-        <div className="lightbox-hint">Click the image to open its note · ← → to browse · scroll to zoom · M for magnifier</div>
+        {images.length > 1 && (
+          <div className="lightbox-strip">
+            {images.slice(first, first + STRIP * 2 + 1).map((other, i) => (
+              <button key={other.path} className={first + i === index ? 'active' : ''} aria-label={other.name} aria-current={first + i === index || undefined} onClick={() => onIndex(first + i)}>
+                <img src={window.osmium.getAssetUrl(other.path)} alt="" decoding="async" draggable={false} />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
+      {showNote && (
       <aside className="lightbox-side">
         {notePath && note ? (
           <>
             <div className="lb-side-head">
-              <FileText size={14} />
               <span className="lb-side-title" title={notePath}>
                 {note.title}
               </span>
-              <button className="low-btn" onClick={() => onOpenNote(notePath, img.notes[noteIdx]?.line)} title="Open this note">
-                <ExternalLink size={13} /> Open
+              <button className="low-btn" onClick={() => onOpenNote(notePath, img.notes[noteIdx]?.line)} title="Or click the image">
+                Open note
               </button>
             </div>
             {img.notes.length > 1 && (
@@ -643,16 +691,16 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
               </div>
             )}
             <div className="lb-side-preview markdown-reading" dangerouslySetInnerHTML={{ __html: previewHtml }} />
-            <div className="lb-side-graph-label">Connected notes</div>
-            <div className="lb-side-graph">{renderLocalGraph(notePath)}</div>
+                        <div className="lb-side-graph">{renderLocalGraph(notePath)}</div>
           </>
         ) : (
           <div className="lb-side-empty">
             <div className="lb-side-title">Not used in any note</div>
-            <div className="lb-side-empty-hint">This image is in your vault but no note shows it. Drag it from the file explorer into a note to use it.</div>
+            <div className="lb-side-empty-hint">This image is in your vault but no note shows it. Drag it from the file list into a note to use it.</div>
           </div>
         )}
       </aside>
+      )}
     </div>,
     document.body
   );

@@ -40,6 +40,14 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.18.0
+
+- **A Lighter Kanban Board.** Columns and cards are redrawn without the boxes and rows of buttons. A card shows its color, summary, linked notes and comments, and lifts when you point at it. Drag one and a gap opens where it will land. Column colors, moving, archiving and deleting are under ••• at the top of each column.
+- **Faster to Write.** Add a card, type and press Enter; the field stays for the next one. Cards open with Enter and move with Alt and the arrow keys. In an open card you can now pick another column, and everything about the card sits side by side.
+- **Undo on the Board.** Deleting or archiving a card, or a whole column, now offers Undo for a few seconds. It puts back only what was taken away, so other changes made in the meantime stay.
+- **A Gallery That Is About the Pictures.** Images fill the page with softer corners and small captions, and the tools fit in one row. Sorting, resizing and scrolling sideways work as before, and you can now open images from the keyboard.
+- **A Better View of One Image.** Opening an image shows it on black with a strip of its neighbors, its size, and the note it belongs to beside it. Press I to hide the note and give the picture all the room.
+
 ## What's new in 0.17.0
 
 - **Your Vault as a City of Points.** Osmium opens with your vault drawn as a small city of points that settle into place: a tower for each note, folders together, dated notes at their time. Then it goes straight to your notes, as before. Click the vault's name at the top left for the start screen, with your recently changed notes and other vaults. Pick a note or a tower to open it, or tick "Show this when Osmium opens" to begin there every time.

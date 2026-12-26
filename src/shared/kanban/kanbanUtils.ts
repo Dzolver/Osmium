@@ -377,6 +377,50 @@ export function deleteArchivedEntry(
   };
 }
 
+/** Something just taken off a board, with enough to put it back where it was. */
+export type KanbanRemoval =
+  | { kind: 'column'; column: KanbanColumn; index: number }
+  | { kind: 'card'; card: KanbanCard; columnId: string; index: number }
+  | { kind: 'entry'; entry: KanbanArchivedEntry; index: number }
+  | { kind: 'archived'; cards: Array<{ id: string; columnId: string; index: number }> };
+
+/**
+ * Undo one removal on the board as it is now, so changes made since then (also by other people in a
+ * live session) are kept. Doing it twice, or after the item came back another way, changes nothing.
+ */
+export function undoKanbanRemoval(doc: KanbanBoardDocument, removal: KanbanRemoval): KanbanBoardDocument {
+  const put = <T>(list: T[], index: number, item: T): T[] => {
+    const next = [...list];
+    next.splice(Math.max(0, Math.min(list.length, index)), 0, item);
+    return next;
+  };
+  const onBoard = (id: string) => doc.columns.some((c) => c.cards.some((k) => k.id === id)) || doc.archived.some((a) => a.id === id);
+  if (removal.kind === 'column') {
+    if (doc.columns.some((c) => c.id === removal.column.id)) return doc;
+    // A card that was moved or restored in the meantime must not appear twice.
+    const column = { ...removal.column, cards: removal.column.cards.filter((k) => !onBoard(k.id)) };
+    return { ...doc, columns: put(doc.columns, removal.index, column) };
+  }
+  if (removal.kind === 'entry') {
+    if (onBoard(removal.entry.id)) return doc;
+    return { ...doc, archived: put(doc.archived, removal.index, removal.entry) };
+  }
+  if (removal.kind === 'card') {
+    if (onBoard(removal.card.id) || !doc.columns.length) return doc;
+    const home = doc.columns.some((c) => c.id === removal.columnId) ? removal.columnId : doc.columns[0].id;
+    return { ...doc, columns: doc.columns.map((c) => (c.id === home ? { ...c, cards: put(c.cards, removal.index, removal.card) } : c)) };
+  }
+  // Archived cards: restore each one, lowest place first, so every index is right again.
+  return [...removal.cards]
+    .sort((a, b) => a.index - b.index)
+    .reduce((d, { id, columnId, index }) => {
+      if (!d.archived.some((a) => a.id === id)) return d;
+      const back = restoreArchivedEntry(d, id, columnId);
+      const col = back.columns.find((c) => c.cards.some((k) => k.id === id));
+      return col ? moveKanbanCard(back, id, col.id, index) : back;
+    }, doc);
+}
+
 export function addKanbanComment(
   doc: KanbanBoardDocument,
   cardId: string,
