@@ -99,6 +99,10 @@ async function exportWindow() {
   await win.keyboard.press('Enter');
   await win.waitForSelector('.export-list li');
   await win.click('.export-looks button:has-text("Novel")');
+  await win.waitForFunction(() => document.querySelector('.preview-frame canvas')?.dataset.page && !document.querySelector('.preview-busy') && !document.querySelector('.preview-pages.stale'), null, { timeout: 60000 });
+  await win.fill('[aria-label="Page number"]', '19');
+  await win.press('[aria-label="Page number"]', 'Enter');
+  await win.waitForTimeout(3000);
   await picture(app, 'export');
   await app.close();
 }

@@ -95,7 +95,9 @@ export interface OsmiumAPI {
   /** Shows the document saved last in the file manager. */
   showExport: () => Promise<void>;
   /** Prints a page made by the export to PDF. */
-  printPdf: (html: string) => Promise<Uint8Array>;
+  printPdf: (html: string, name?: string) => Promise<Uint8Array>;
+  /** Stops the printing with that name, when the preview or the export isn't wanted any more. */
+  stopPrinting: (name: string) => Promise<void>;
   /** `@font-face` rules with the bundled fonts inside. */
   exportFonts: (families: string[]) => Promise<string>;
   readSheet: (relativePath: string) => Promise<SheetFile>;

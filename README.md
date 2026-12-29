@@ -40,6 +40,15 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.33.1
+
+- **Export preview.** New: see the pages before you save. Go back and forth one page at a time, or type a page number. The preview follows every setting, and one button makes it larger.
+- **Fixed: wide tables.** Tables no longer run past the margins. Columns share the width of the page and text wraps inside them; if that is not enough, the text gets smaller.
+- **Very wide tables.** New: in PDF and Word, a table too wide for an upright page gets a landscape page, together with its heading. In a web page it can be scrolled sideways.
+- **Export speed.** A PDF you have previewed is saved right away. Changing a setting no longer reads all notes again.
+
+Guide: [docs/EXPORT.md](docs/EXPORT.md).
+
 ## What's new in 0.33.0
 
 - **Books.** New: a bookshelf for your novels, in the bar on the left. Give a book a cover, a shelf and a goal in words. Each chapter is a note with the tag chapter.
@@ -226,7 +235,7 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 - **CodeMirror 6 editor** — Live Preview, Source, Reading and two-page Book modes; tables with drag-to-reorder rows/columns; page breaks (`---pagebreak---`); columns (`:::columns 2`); colored text; Fix Grammar / Summarize context actions.
 - **Relationship graph** — fluid force-directed graph with global and local views, hover previews, `folder:` / `path:` / `tag:` / `prop:` filters, colour groups (or colour by folder), node shapes and styles, opacity, curved links, link pulses, physics presets, pinning, minimap and saved views.
 - **Books** — a bookshelf, chapters as notes, writing with only the page, and the notes you mention beside it. See [docs/BOOKS.md](docs/BOOKS.md).
-- **Export** — a note, a folder or the whole vault as PDF, Word, EPUB or a web page, as a document, a novel or a manuscript. See [docs/EXPORT.md](docs/EXPORT.md).
+- **Export** — a note, a folder or the whole vault as PDF, Word, EPUB or a web page, as a document, a novel or a manuscript, with a preview of the pages. See [docs/EXPORT.md](docs/EXPORT.md).
 - **Maps** (`.osmap`) — draw your world, put notes on it, write names on it, get location tags by themselves and travel from a world into its towns. See [docs/MAPS.md](docs/MAPS.md).
 - **Sheets** (`.xlsx`, `.csv`) — show a spreadsheet inside a note, search it and edit it with formulas. See [docs/SHEETS.md](docs/SHEETS.md).
 - **Moodboard** (`.canvas`) — cards, flowchart shapes, sticky notes, frames, images, notes and note maps, joined by arrows. Right-click to add; templates to start from; present the frames or save a PNG or PDF. See [docs/MOODBOARD.md](docs/MOODBOARD.md).

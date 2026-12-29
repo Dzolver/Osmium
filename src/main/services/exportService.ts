@@ -32,12 +32,24 @@ async function sweep(): Promise<void> {
 }
 
 let queue: Promise<unknown> = Promise.resolve();
+/** What is waiting or being printed, by the name the window gave it. */
+const running = new Map<string, () => void>();
+export function stopPrinting(name: unknown): void {
+  if (typeof name === 'string') running.get(name)?.();
+}
 
 /** Prints a page of our own making. Scripts are off, and the page's policy allows only what is inside it. */
-export function printPdf(html: unknown): Promise<Uint8Array> {
+export function printPdf(html: unknown, name?: unknown): Promise<Uint8Array> {
   if (typeof html !== 'string' || !/^<!doctype html>/i.test(html)) throw new Error('Nothing to print.');
   if (html.length > MAX_HTML) throw new Error('This is too large for one PDF. Export fewer notes at a time.');
+  let stop = () => undefined as void;
+  const stopped = new Promise<never>((_r, fail) => (stop = () => fail(new Error('Stopped.'))));
+  let over = false;
+  stopped.catch(() => (over = true));
+  const key = typeof name === 'string' ? name.slice(0, 64) : randomUUID();
+  running.set(key, stop);
   const work = queue.then(async () => {
+    if (over) return stopped;
     await sweep();
     const file = path.join(app.getPath('temp'), `osmium-print-${randomUUID()}.html`);
     await fs.writeFile(file, html, { encoding: 'utf-8', mode: 0o600 });
@@ -56,6 +68,7 @@ export function printPdf(html: unknown): Promise<Uint8Array> {
       });
       return await Promise.race([
         late,
+        stopped,
         (async () => {
           await win.loadURL(allowed);
           return new Uint8Array(await win.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true, generateDocumentOutline: true, generateTaggedPDF: true }));
@@ -68,7 +81,7 @@ export function printPdf(html: unknown): Promise<Uint8Array> {
       await fs.rm(file, { force: true }).catch(() => undefined);
     }
   });
-  queue = work.catch(() => undefined);
+  queue = work.catch(() => undefined).finally(() => running.delete(key));
   return work;
 }
 

@@ -1,5 +1,6 @@
 /** Writes an export as HTML: for the PDF, for a web page, and the chapters of an EPUB (as XHTML). */
 import { cleanText, isPicture, PAGE_SIZES, type Block, type Chapter, type ExportBook, type Inline, type PictureRun } from './book';
+import { fitTable, leadOf, pageRoom, TABLE_TEXT, turns, within, type Room } from './fitTable';
 
 export const esc = (s: string): string => cleanText(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -8,6 +9,10 @@ export interface HtmlTarget {
   picture: (id: string) => string;
   /** Address of a place inside the export ("#n2-1"). */
   place: (href: string) => string;
+  /** Room for tables. */
+  room: Room;
+  /** Tables that are too wide can be scrolled instead of broken. */
+  scroll?: boolean;
 }
 
 const color = (c: string | undefined) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : null);
@@ -41,7 +46,7 @@ export function runsHtml(runs: Inline[], book: ExportBook, to: HtmlTarget): stri
 }
 
 export function blocksHtml(blocks: Block[], book: ExportBook, to: HtmlTarget, under = 0): string {
-  const go = (b: Block[]) => blocksHtml(b, book, to, under);
+  const go = (b: Block[], less = 0, parts = 1) => blocksHtml(b, book, { ...to, room: within(to.room, less, parts) }, under);
   const inner = (runs: Inline[]) => runsHtml(runs, book, to);
   return blocks
     .map((b): string => {
@@ -59,13 +64,13 @@ export function blocksHtml(blocks: Block[], book: ExportBook, to: HtmlTarget, un
               const mark = i.check === undefined ? '' : `<span class="check">${i.check ? '☑' : '☐'}</span> `;
               // One paragraph alone needs no paragraph of its own.
               const [first, ...more] = i.blocks;
-              return `<li${mark ? ' class="checked"' : ''}>${mark}${first?.t === 'p' ? inner(first.runs) + go(more) : go(i.blocks)}</li>`;
+              return `<li${mark ? ' class="checked"' : ''}>${mark}${first?.t === 'p' ? inner(first.runs) + go(more, 1.6) : go(i.blocks, 1.6)}</li>`;
             })
             .join('');
           return `<${tag}${b.ordered && b.start !== 1 ? ` start="${b.start}"` : ''}>${items}</${tag}>`;
         }
         case 'quote':
-          return `<blockquote>${go(b.blocks)}</blockquote>`;
+          return `<blockquote>${go(b.blocks, 1.3)}</blockquote>`;
         case 'code':
           return `<pre><code>${esc(b.text)}</code></pre>`;
         case 'table': {
@@ -78,14 +83,20 @@ export function blocksHtml(blocks: Block[], book: ExportBook, to: HtmlTarget, un
               })
               .join('')}</tr>`;
           const head = b.rows[0]?.length && b.rows[0].every((c) => c.head) ? 1 : 0;
-          return `<table>${head ? `<thead>${row(b.rows[0])}</thead>` : ''}<tbody>${b.rows.slice(head).map(row).join('')}</tbody></table>${b.note ? `<p class="small">${esc(b.note)}</p>` : ''}`;
+          const fit = fitTable(b.rows, to.room);
+          const rolls = to.scroll && fit.tight;
+          const all = fit.widths.reduce((n, w) => n + w, 0);
+          const size = fit.scale < 1 && !rolls ? ` style="font-size:${Math.round(fit.scale * TABLE_TEXT * 1000) / 1000}em"` : '';
+          const cols = fit.full && !rolls ? `<colgroup>${fit.widths.map((w) => `<col style="width:${Math.round((w / all) * 10000) / 100}%"/>`).join('')}</colgroup>` : '';
+          const [open, end] = rolls ? ['<div class="rolls">', '</div>'] : ['', ''];
+          return `${open}<table${cols ? ' class="full"' : ''}${size}>${cols}${head ? `<thead>${row(b.rows[0])}</thead>` : ''}<tbody>${b.rows.slice(head).map(row).join('')}</tbody></table>${b.note ? `<p class="small">${esc(b.note)}</p>` : ''}${end}`;
         }
         case 'picture':
           return `<div class="picture ${b.float ? `float-${b.align}` : b.align}"${b.float && b.run.px ? ` style="width:${Math.round(b.run.px)}px"` : b.float && b.run.share ? ` style="width:${b.run.share * 100}%"` : ''}>${pictureHtml(b.float ? { ...b.run, px: undefined, share: 1 } : b.run, book, to, true)}</div>`;
         case 'columns':
-          return `<div class="columns">${b.cols.map((c) => `<div>${go(c)}</div>`).join('')}</div>`;
+          return `<div class="columns">${b.cols.map((c) => `<div>${go(c, 1.6 * (b.cols.length - 1), b.cols.length)}</div>`).join('')}</div>`;
         case 'card':
-          return `<div class="card">${go(b.blocks)}</div>`;
+          return `<div class="card">${go(b.blocks, 2.3)}</div>`;
         case 'line':
           return '<hr/>';
         case 'page':
@@ -97,7 +108,22 @@ export function blocksHtml(blocks: Block[], book: ExportBook, to: HtmlTarget, un
 
 export const chapterHtml = (c: Chapter, book: ExportBook, to: HtmlTarget): string => {
   const n = Math.min(3, c.level);
-  return `<section class="${c.part ? 'part' : 'chapter'}" id="${c.id}"><h${n} class="title">${esc(c.title)}</h${n}>\n${blocksHtml(c.blocks, book, to, n)}</section>`;
+  const title = `<h${n} class="title">${esc(c.title)}</h${n}>`;
+  // Wide tables have pages on their side, together with what introduces them.
+  const parts: string[] = [];
+  let from = 0;
+  let whole = false;
+  c.blocks.forEach((b, i) => {
+    if (!turns(b, to.room)) return;
+    const lead = leadOf(c.blocks.slice(from), i - from);
+    const start = i - lead.count;
+    const first = from === 0 && lead.title;
+    whole ||= first;
+    parts.push(blocksHtml(c.blocks.slice(from, start), book, to, n), `<div class="turned">${first ? title : ''}${blocksHtml(c.blocks.slice(start, i + 1), book, to, n)}</div>`);
+    from = i + 1;
+  });
+  parts.push(blocksHtml(c.blocks.slice(from), book, to, n));
+  return `<section class="${c.part ? 'part' : 'chapter'}" id="${c.id}">${whole ? '' : `${title}\n`}${parts.filter(Boolean).join('\n')}</section>`;
 };
 
 export const contentsHtml = (book: ExportBook, place: (href: string) => string, pages?: Map<string, number>): string =>
@@ -132,7 +158,7 @@ ul, ol { margin: 0 0 0.75em; padding-left: 1.6em; } li { margin: 0.15em 0; } li 
 blockquote { margin: 0.9em 0; padding: 0 0 0 1em; border-left: 3px solid #c9c9c9; color: #3d3d3d; } blockquote > p:last-child { margin-bottom: 0; }
 pre { font-family: 'JetBrains Mono', Consolas, Menlo, monospace; font-size: 0.82em; line-height: 1.45; background: #f5f5f3; border: 1px solid #e3e3df; padding: 0.8em 1em; white-space: pre-wrap; margin: 0.9em 0; }
 code { font-family: 'JetBrains Mono', Consolas, Menlo, monospace; font-size: 0.9em; } pre code { font-size: 1em; }
-table { border-collapse: collapse; margin: 0.9em 0; max-width: 100%; font-size: 0.92em; line-height: 1.4; } td, th { border: 1px solid #c4c4c4; padding: 0.3em 0.6em; text-align: left; vertical-align: top; } th { background: #f0f0ed; font-weight: 700; } tr { break-inside: avoid; page-break-inside: avoid; } thead { display: table-header-group; }
+table { border-collapse: collapse; margin: 0.9em 0; max-width: 100%; font-size: ${TABLE_TEXT}em; line-height: 1.4; overflow-wrap: anywhere; } table.full { width: 100%; table-layout: fixed; } td, th { hyphens: manual; border: 1px solid #c4c4c4; padding: 0.3em 0.6em; text-align: left; vertical-align: top; } th { background: #f0f0ed; font-weight: 700; } tr { break-inside: avoid; page-break-inside: avoid; } thead { display: table-header-group; }
 img { max-width: 100%; height: auto; } img.inline { vertical-align: middle; max-height: 12em; }
 .picture { margin: 0.9em 0; break-inside: avoid; page-break-inside: avoid; } .picture img { max-height: 88vh; object-fit: contain; } .picture.center { text-align: center; } .picture.right { text-align: right; }
 .float-left { float: left; margin: 0.2em 1.2em 0.6em 0; max-width: 50%; } .float-right { float: right; margin: 0.2em 0 0.6em 1.2em; max-width: 50%; }
@@ -141,51 +167,77 @@ img { max-width: 100%; height: auto; } img.inline { vertical-align: middle; max-
 .card { border: 1px solid #cfcfcf; padding: 0.7em 1em; margin: 0.9em 0; break-inside: avoid; page-break-inside: avoid; } .card > p:last-child { margin-bottom: 0; }
 .milestone { font-weight: 700; margin: 1.1em 0 0.3em; break-after: avoid; page-break-after: avoid; } .small { font-size: 0.85em; color: #5a5a5a; }
 .cover { text-align: center; } .cover h1 { font-size: 2.6em; margin: 0 0 0.5em; font-weight: ${novel ? 400 : 700}; } .cover p { font-size: 1.2em; text-indent: 0; }
-.toc { margin: 0.25em 0; text-indent: 0; } .toc a { color: inherit; text-decoration: none; display: flex; justify-content: space-between; gap: 1.5em; } .toc i { font-style: normal; font-variant-numeric: tabular-nums; }
+.toc { margin: 0.25em 0; text-indent: 0; } .toc a { color: inherit; text-decoration: none; display: flex; justify-content: space-between; gap: 1.5em; } .toc span { min-width: 0; } .toc i { font-style: normal; font-variant-numeric: tabular-nums; }
 .toc-2 { padding-left: 1.4em; } .toc-3 { padding-left: 2.8em; } .toc-4 { padding-left: 4.2em; } .toc-part { font-weight: 700; margin-top: 0.8em; }
 `;
 }
 
-/** The page the PDF is printed from. `pages` fills in the contents once the page of each chapter is known. */
-export function printHtml(book: ExportBook, picture: (id: string) => string, fonts: string, pages?: Map<string, number>): string {
-  const size = PAGE_SIZES[book.page];
+/** Room for tables in an EPUB: the width of a small e-reader. */
+export const READER_ROOM: Room = { room: 30, least: 0.7 };
+/** The screen of an e-reader, for the preview. Millimetres. */
+const READER = { w: 122, h: 163, margin: 9 };
+
+export interface Print {
+  /** Page of each chapter, once it is known. */
+  pages?: Map<string, number>;
+  /** Shows how a Word document or an EPUB will look, roughly. */
+  as?: 'docx' | 'epub';
+}
+/** The page the PDF is printed from. */
+export function printHtml(book: ExportBook, picture: (id: string) => string, fonts: string, { pages, as }: Print = {}): string {
+  const reader = as === 'epub';
+  const size = reader ? READER : PAGE_SIZES[book.page];
   const small = size.w < 170;
-  const margin = book.look === 'manuscript' ? '25.4mm' : small ? '18mm 17mm 20mm' : '22mm 23mm 24mm';
-  const to: HtmlTarget = { picture, place: (h) => h };
+  const [top, side, bottom] = reader ? [READER.margin, READER.margin, READER.margin] : book.look === 'manuscript' ? [25.4, 25.4, 25.4] : as === 'docx' ? (small ? [18, 18, 18] : [23, 23, 23]) : small ? [18, 17, 20] : [22, 23, 24];
+  const breaks = book.breaks || reader;
+  const cover = reader && book.cover && book.pictures.has(book.cover) ? book.cover : null;
+  const to: HtmlTarget = { picture, place: (h) => h, room: reader ? { ...READER_ROOM, letter: book.font.letter } : pageRoom(book.size, size.w - 2 * side, size.h - 2 * side, book.font.letter) };
   return `<!doctype html>
 <html lang="${esc(book.language)}"><head><meta charset="utf-8"/>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'"/>
 <title>${esc(book.title)}</title><meta name="author" content="${esc(book.author)}"/>
 <style>${fonts}
-@page { size: ${size.w}mm ${size.h}mm; margin: ${margin}; @bottom-center { content: counter(page); font: 9pt ${book.font.stack}; color: #555; } }
+@page { size: ${size.w}mm ${size.h}mm; margin: ${top}mm ${side}mm ${bottom}mm; ${reader ? '' : `@bottom-center { content: counter(page); font: 9pt ${book.font.stack}; color: #555; }`} }
 @page cover { @bottom-center { content: none; } }
+@page turned { size: ${size.h}mm ${size.w}mm; margin: ${side}mm; }
 html { font-size: ${book.size}pt; } body { margin: 0; }
-${bookCss(book).replace(/(\d+)vh/g, (_m, n: string) => `${Math.round((Number(n) / 100) * (size.h - 46))}mm`)}
-.cover { page: cover; break-after: page; padding-top: ${Math.round(size.h * 0.28)}mm; } .contents { break-after: page; } .contents h1 { margin-top: 0; }
-.part { break-before: page; break-after: page; } ${book.breaks ? '.chapter { break-before: page; }' : '.chapter + .chapter { margin-top: 2.5em; }'}
-${book.breaks ? '' : '.title { margin: 0 0 1em; }'} .page { break-after: page; }
+${bookCss(book).replace(/(\d+)vh/g, (_m, n: string) => (reader && n !== '88' ? '3em' : `${Math.round((Number(n) / 100) * (size.h - top - bottom))}mm`))}
+.cover { page: cover; break-after: page; padding-top: ${Math.round(size.h * (reader ? 0.2 : 0.28))}mm; } .contents { break-after: page; } .contents h1 { margin-top: 0; }
+.front { break-after: page; text-align: center; } .front img { max-height: ${size.h - top - bottom - 2}mm; }
+.turned { page: turned; } .turned .title { margin: 0 0 1em; }
+.part { break-before: page; break-after: page; } ${breaks ? '.chapter { break-before: page; }' : '.chapter + .chapter { margin-top: 2.5em; }'}
+${breaks ? '' : '.title { margin: 0 0 1em; }'} .page { break-after: page; }
 </style></head><body>
+${cover ? `<div class="front"><img src="${esc(picture(cover))}" alt=""/></div>` : ''}
 ${book.titlePage ? `<div class="cover"><h1>${esc(book.title)}</h1>${book.author ? `<p>${esc(book.author)}</p>` : ''}</div>` : ''}
-${book.contents ? `<nav class="contents"><h1>Contents</h1>${contentsHtml(book, (h) => h, pages ?? new Map())}</nav>` : ''}
+${book.contents ? `<nav class="contents"><h1>Contents</h1>${contentsHtml(book, (h) => h, reader ? undefined : (pages ?? new Map()))}</nav>` : ''}
 ${book.chapters.map((c) => chapterHtml(c, book, to)).join('\n')}
 </body></html>`;
 }
 
+const SCREEN = { w: 1120, h: 760 };
 /** One file with everything in it, for a browser. */
-export function webHtml(book: ExportBook, picture: (id: string) => string, fonts: string): string {
+export function webHtml(book: ExportBook, picture: (id: string) => string, fonts: string, preview = false): string {
+  const px = Math.round((book.size * 4) / 3 + 2);
   return `<!doctype html>
 <html lang="${esc(book.language)}"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'"/>
 <title>${esc(book.title)}</title><meta name="author" content="${esc(book.author)}"/>
 <style>${fonts}
-html { font-size: ${Math.round((book.size * 4) / 3 + 2)}px; } body { margin: 0 auto; max-width: 42rem; padding: 3rem 1.25rem 6rem; }
+html { font-size: ${px}px; } body { margin: 0 auto; max-width: 42rem; padding: 3rem 1.25rem 6rem; }
 ${bookCss(book).replace(/(\d+)vh/g, (_m, n: string) => (n === '88' ? '88vh' : '3.5rem'))}
 .contents { margin: 2rem 0 4rem; } .chapter + .chapter, .part + .chapter, .chapter + .part { margin-top: 4.5rem; } .cover { margin: 2rem 0 3rem; }
-@media (max-width: 40rem) { .columns { display: block; } table { display: block; overflow-x: auto; } }
-@media print { html { font-size: ${book.size}pt; } body { max-width: none; padding: 0; } }
+@media (max-width: 40rem) { .columns { display: block; } }
+.rolls { overflow-x: auto; margin: 0.9em 0; } .rolls table { max-width: none; width: max-content; margin: 0; } .rolls :is(td, th) { max-width: 24em; overflow-wrap: break-word; }
+${
+  preview
+    ? // One screen of a browser window for each page
+      `@page { size: ${SCREEN.w}px ${SCREEN.h}px; margin: 0; }`
+    : `@media print { html { font-size: ${book.size}pt; } body { max-width: none; padding: 0; } }`
+}
 </style></head><body>
 ${book.titlePage || book.chapters.length > 1 ? `<header class="cover"><h1>${esc(book.title)}</h1>${book.author ? `<p>${esc(book.author)}</p>` : ''}</header>` : ''}
 ${book.contents ? `<nav class="contents"><h2>Contents</h2>${contentsHtml(book, (h) => h)}</nav>` : ''}
-<main>${book.chapters.map((c) => chapterHtml(c, book, { picture, place: (h) => h })).join('\n')}</main>
+<main>${book.chapters.map((c) => chapterHtml(c, book, { picture, place: (h) => h, room: { room: 39.5 / TABLE_TEXT, least: 0.8, letter: book.font.letter }, scroll: true })).join('\n')}</main>
 </body></html>`;
 }

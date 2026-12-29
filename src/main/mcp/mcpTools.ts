@@ -1114,7 +1114,7 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Export',
       description:
-        'Export notes as a PDF, Word document, EPUB or web page. Opens the export dialog for the user with your choices filled in; the user looks it over, exports, and picks where to save. ' +
+        'Export notes as a PDF, Word document, EPUB or web page. Opens the export dialog for the user with your choices filled in and a preview of the pages; the user looks it over, exports, and picks where to save. ' +
         'scope is a note, a folder, or empty for the whole vault; notes lists chosen notes in the order they should have. look: document (headings left), novel (centered chapter titles, indented paragraphs) or manuscript (double spaced). ' +
         'Pictures, maps and sheets shown in the notes are included, and links between exported notes keep working.',
       inputSchema: {

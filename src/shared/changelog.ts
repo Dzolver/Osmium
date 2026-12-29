@@ -14,6 +14,33 @@ export interface ReleaseNoteEntry {
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.33.1',
+    title: 'Export Preview',
+    date: '2026-12-30',
+    highlights: [
+      {
+        category: 'Export preview',
+        description:
+          'New: see the pages before you save. Go back and forth one page at a time, or type a page number. The preview follows every setting, and one button makes it larger.',
+      },
+      {
+        category: 'Fixed: wide tables',
+        description:
+          'Tables no longer run past the margins. Columns share the width of the page and text wraps inside them; if that is not enough, the text gets smaller.',
+      },
+      {
+        category: 'Very wide tables',
+        description:
+          'New: in PDF and Word, a table too wide for an upright page gets a landscape page, together with its heading. In a web page it can be scrolled sideways.',
+      },
+      {
+        category: 'Export speed',
+        description:
+          'A PDF you have previewed is saved right away. Changing a setting no longer reads all notes again.',
+      },
+    ],
+  },
+  {
     version: '0.33.0',
     title: 'Books',
     date: '2026-12-30',

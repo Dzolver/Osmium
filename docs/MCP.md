@@ -62,7 +62,7 @@ Claude can never modify the hidden `.osmium/` folder (vault config, ownership, h
 | `osmium_delete` | destructive | Move to system trash |
 | `osmium_open` | ui | Open a note/canvas/board in Osmium |
 | `osmium_open_view` | ui | Open Chronology, Strata, the graph, the Gallery or the start screen |
-| `osmium_export` | ui | Open the export window for a note, a folder, chosen notes in order or the whole vault, with format, look, page size, title, author, title page and contents filled in. The user exports and picks where to save; Claude can't write outside the vault |
+| `osmium_export` | ui | Open the export window for a note, a folder, chosen notes in order or the whole vault, with format, look, page size, title, author, title page and contents filled in. The window shows a preview of the pages. The user exports and picks where to save; Claude can't write outside the vault |
 | `osmium_show_graph` | ui | Show global or local graph, optionally with a filter |
 | `osmium_set_view_mode` | ui | Live / source / reading / book |
 | `osmium_edit_selection` | ui + write | Replace the user's selection or insert at the cursor (undoable with Ctrl+Z) |

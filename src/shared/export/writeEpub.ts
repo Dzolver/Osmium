@@ -1,7 +1,7 @@
 /** Writes an EPUB 3 file, with the older table of contents for old readers. */
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { EXTENSION, eachBlock, isPicture, textOf, type Chapter, type ExportBook } from './book';
-import { bookCss, chapterHtml, contentsHtml, esc } from './writeHtml';
+import { bookCss, chapterHtml, contentsHtml, esc, READER_ROOM } from './writeHtml';
 
 const page = (book: ExportBook, title: string, body: string, kind = '') => `<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html>
@@ -29,7 +29,7 @@ export function writeEpub(book: ExportBook, id: string, now = new Date()): Uint8
     });
   const pictures = [...book.pictures.values()].filter((p) => used.has(p.id));
   const pictureFile = (pid: string) => `images/${pid}.${EXTENSION[book.pictures.get(pid)!.type]}`;
-  const to = { picture: pictureFile, place };
+  const to = { picture: pictureFile, place, room: { ...READER_ROOM, letter: book.font.letter } };
   const files: Zippable = {
     // First, and not compressed: that is how readers recognize the format.
     mimetype: [strToU8('application/epub+zip'), { level: 0 }],

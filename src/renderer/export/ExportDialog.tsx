@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, FolderOpen, GripVertical } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, FolderOpen, GripVertical } from 'lucide-react';
 import { PAGE_SIZES, type ExportFormat, type ExportLook, type PageSize } from '../../shared/export/book';
 import type { ExportPreset } from '../../shared/mcp';
 import type { ParsedNote, VaultEntry } from '../../shared/types';
@@ -7,7 +7,8 @@ import { stripMdExtension } from '../../shared/constants';
 import { FontPicker } from '../components/Common/FontPicker';
 import { resolveFont } from '../../shared/fonts';
 import { exportItems, type ExportItem } from './exportList';
-import { ExportCancelled, lookFont, makeExport, type ExportSettings } from './makeExport';
+import { ExportCancelled, Exporter, lookFont, type ExportSettings } from './makeExport';
+import { errorText, ExportPreview } from './ExportPreview';
 import './export.css';
 
 const FORMATS: Array<[ExportFormat, string, string]> = [
@@ -21,6 +22,18 @@ const LOOKS: Array<[ExportLook, string, string]> = [
   ['novel', 'Novel', 'Centered chapter titles, indented paragraphs'],
   ['manuscript', 'Manuscript', 'Double spacing, as publishers ask for'],
 ];
+/** What the preview can't show exactly. */
+const HINTS: Record<ExportFormat, string> = {
+  pdf: '',
+  docx: 'Word may break lines and pages a little differently.',
+  epub: 'E-readers make their own pages, in the size and font their reader has chosen.',
+  html: 'A web page is one long page. Each step here is one screen.',
+};
+/** With more notes than this, the preview waits until it is asked for. */
+const MANY = 150;
+/** Narrower windows show either the settings or the preview. */
+const ROOMY = '(min-width: 1100px)';
+
 type Choices = Omit<ExportSettings, 'title'>;
 const STORE = 'osmium.export';
 const DEFAULTS: Choices = { format: 'pdf', author: '', look: 'document', page: 'A4', font: '', size: 11, titlePage: false, contents: false, breaks: true, parts: true, leaveOutTags: true };
@@ -90,6 +103,19 @@ export const ExportDialog: React.FC<{
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<{ name: string; skipped: string[] } | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const [big, setBig] = useState(false);
+  const [roomy, setRoomy] = useState(() => window.matchMedia(ROOMY).matches);
+  useEffect(() => {
+    const m = window.matchMedia(ROOMY);
+    const on = () => setRoomy(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  // What is still being typed is written first; then notes are read once and kept until the vault changes.
+  const flushed = useRef<Promise<void> | null>(null);
+  const exporter = useMemo(() => new Exporter({ entries, notes }), [entries, notes]);
+  const [version, setVersion] = useState(0);
+  useEffect(() => setVersion((v) => v + 1), [exporter]);
 
   const standard = useMemo<ExportItem[]>(() => {
     if (!preset.paths?.length || scope !== preset.scope) return exportItems(entries, scope, s.parts);
@@ -132,6 +158,9 @@ export const ExportDialog: React.FC<{
     setOut(next);
   }, []);
 
+  const name = (title ?? nameOf(scope)).trim() || nameOf(scope);
+  const settings: ExportSettings = { ...s, title: name, cover: preset.cover };
+  const what = useMemo(() => JSON.stringify([version, s, name, chosen.map((i) => [i.path, i.title])]), [version, s, name, items, out]);
   const close = () => {
     abort.current?.abort();
     onClose();
@@ -157,14 +186,13 @@ export const ExportDialog: React.FC<{
       setBusy({ share, text });
     };
     try {
-      await onFlush();
-      const name = (title ?? nameOf(scope)).trim() || nameOf(scope);
-      const { bytes, skipped } = await makeExport(chosen, { ...s, title: name, cover: preset.cover }, { entries, notes }, progress, ctl.signal);
+      await (flushed.current ??= onFlush());
+      const { bytes, skipped } = await exporter.make(chosen, settings, false, progress, ctl.signal);
       setBusy({ share: 1, text: 'Choose where to save it' });
       const file = await window.osmium.saveDocument(name, bytes, s.format);
       if (file) setSaved({ name: file, skipped });
     } catch (err) {
-      if (!(err instanceof ExportCancelled)) setError((err instanceof Error ? err.message : 'The export did not work.').replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''));
+      if (!(err instanceof ExportCancelled)) setError(errorText(err));
     } finally {
       abort.current = null;
       setBusy(null);
@@ -175,7 +203,7 @@ export const ExportDialog: React.FC<{
   return (
     <div className="modal-backdrop" onClick={busy ? undefined : close}>
       <form
-        className="modal-card export"
+        className={`modal-card export${big ? ' big' : roomy ? ' roomy' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label="Export"
@@ -183,7 +211,7 @@ export const ExportDialog: React.FC<{
         onSubmit={run}
         onKeyDown={(e) => {
           e.stopPropagation();
-          if (e.key === 'Escape' && !e.defaultPrevented) close();
+          if (e.key === 'Escape' && !e.defaultPrevented) big ? setBig(false) : close();
         }}
       >
         <div className="export-form">
@@ -277,10 +305,26 @@ export const ExportDialog: React.FC<{
             )}
             <div className="export-buttons">
               <button type="button" className="low-btn" onClick={busy ? () => abort.current?.abort() : close}>{busy ? 'Stop' : saved ? 'Done' : 'Cancel'}</button>
+              {!roomy && !busy && <button type="button" className="low-btn" disabled={!count} onClick={() => setBig(true)}><Eye size={15} /> Preview</button>}
               <button type="submit" className="low-btn primary" disabled={Boolean(busy) || !count}>{busy ? 'Exporting…' : saved ? 'Export again' : 'Export'}</button>
             </div>
           </div>
         </div>
+        {(roomy || big) && count > 0 && (
+          <ExportPreview
+            what={what}
+            scope={scope}
+            make={async (progress, signal) => {
+              await (flushed.current ??= onFlush());
+              return exporter.make(chosen, settings, true, progress, signal);
+            }}
+            large={count > MANY ? count : null}
+            paused={busy !== null}
+            hint={HINTS[s.format]}
+            big={big}
+            onBig={setBig}
+          />
+        )}
       </form>
     </div>
   );

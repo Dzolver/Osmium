@@ -87,7 +87,7 @@ export interface ExportBook {
   look: ExportLook;
   page: PageSize;
   /** Family and kind of the text's font. */
-  font: { family: string; serif: boolean; mono: boolean; stack: string };
+  font: { family: string; serif: boolean; mono: boolean; stack: string; /** Width of its letters, once measured. */ letter?: import('./fitTable').Letter };
   /** Points. */
   size: number;
   /** Id of the cover picture. */

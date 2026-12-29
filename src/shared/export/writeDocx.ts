@@ -1,6 +1,7 @@
 /** Writes a Word document (.docx) with real headings, lists, tables, pictures and links. */
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { cleanText, EXTENSION, isPicture, PAGE_SIZES, type Block, type ExportBook, type Inline, type PictureRun } from './book';
+import { fitTable, leadOf, pageRoom, placeCells, turns } from './fitTable';
 
 const x = (s: string) => cleanText(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /** Twentieths of a point, from millimetres. */
@@ -14,7 +15,7 @@ const NS =
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 /** Fonts that come with Osmium aren't on other computers: name one that is there and looks alike. */
-function wordFont(book: ExportBook): string {
+export function wordFont(book: ExportBook): string {
   if (book.look === 'manuscript') return 'Times New Roman';
   return book.font.mono ? 'Consolas' : book.font.serif ? 'Georgia' : 'Calibri';
 }
@@ -69,6 +70,8 @@ export function writeDocx(book: ExportBook, now = new Date()): Uint8Array {
     return `<w:r><w:drawing>${open}<wp:docPr id="${n}" name="Picture ${n}" descr="${x(r.alt)}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="Picture ${n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rel}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:${side ? 'anchor' : 'inline'}></w:drawing></w:r>`;
   };
 
+  /** Text of a table that had to become smaller, in half points. */
+  let textSize = 0;
   const runs = (list: Inline[], room: number): string =>
     list
       .map((r) => {
@@ -82,6 +85,7 @@ export function writeDocx(book: ExportBook, now = new Date()): Uint8Array {
           r.i ? '<w:i/>' : '',
           r.s ? '<w:strike/>' : '',
           hex(r.color) ? `<w:color w:val="${hex(r.color)}"/>` : '',
+          textSize ? `<w:sz w:val="${textSize}"/><w:szCs w:val="${textSize}"/>` : '',
           r.u ? '<w:u w:val="single"/>' : '',
           hex(r.back) ? `<w:shd w:val="clear" w:color="auto" w:fill="${hex(r.back)}"/>` : '',
           r.sup ? '<w:vertAlign w:val="superscript"/>' : r.sub ? '<w:vertAlign w:val="subscript"/>' : '',
@@ -106,8 +110,22 @@ export function writeDocx(book: ExportBook, now = new Date()): Uint8Array {
     list?: { id: number; level: number };
     under: number;
     indent?: number;
+    /** Not inside a list, a card or columns: a wide table may turn the page. */
+    top?: boolean;
   }
   const para = (inner: string, props: string) => `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : ''}${inner}</w:p>`;
+
+  const down = tw(size.h - 2 * margin);
+  let sections = 0;
+  /** The end of a stretch of pages that are upright, or on their side. */
+  const section = (turned: boolean) => {
+    const [w, h] = turned ? [size.h, size.w] : [size.w, size.h];
+    return `<w:sectPr><w:footerReference w:type="default" r:id="rId3"/><w:pgSz w:w="${tw(w)}" w:h="${tw(h)}"${turned ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(margin)}" w:right="${tw(margin)}" w:bottom="${tw(margin)}" w:left="${tw(margin)}" w:header="600" w:footer="600" w:gutter="0"/>${sections++ === 0 && book.titlePage ? '<w:titlePg/>' : ''}</w:sectPr>`;
+  };
+  // A paragraph holds it; as low as Word allows, so that it never needs a page of its own.
+  const sectionEnd = (turned: boolean) => `<w:p><w:pPr><w:pStyle w:val="Small"/><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>${section(turned)}</w:pPr></w:p>`;
+  let turnedEnd = '';
+  const roomAt = (room: number, top?: boolean) => pageRoom(book.size, room / 56.7, top ? down / 56.7 : 0, book.font.letter);
 
   const write = (blocks: Block[], at: At): string => {
     let after: Block['t'] | null = null;
@@ -145,17 +163,23 @@ export function writeDocx(book: ExportBook, now = new Date()): Uint8Array {
                 const number = item.check === undefined ? `<w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${id}"/></w:numPr>` : `<w:ind w:left="${left}" w:hanging="360"/>`;
                 const lead = para(check + (first && (first.t === 'p' || first.t === 'h') ? runs(first.runs, at.room - left) : ''), `<w:pStyle w:val="ListParagraph"/>${number}`);
                 const rest = first && first.t !== 'p' && first.t !== 'h' ? item.blocks : more;
-                return lead + write(rest, { ...at, room: at.room - left, list: { id, level }, indent: left, style: 'ListParagraph' });
+                return lead + write(rest, { ...at, top: false, room: at.room - left, list: { id, level }, indent: left, style: 'ListParagraph' });
               })
               .join('');
           }
           case 'quote':
-            return write(b.blocks, { ...at, style: 'Quote', room: at.room - 400 });
+            return write(b.blocks, { ...at, top: false, style: 'Quote', room: at.room - 400 });
           case 'code':
             return para(runs([{ text: b.text.replace(/\n$/, '') }], at.room), `<w:pStyle w:val="Code"/>${indent}`);
           case 'table': {
-            const count = Math.max(1, ...b.rows.map((r) => r.reduce((n, c) => n + (c.cols ?? 1), 0)));
-            const each = Math.floor(at.room / count);
+            const fit = fitTable(b.rows, roomAt(at.room, at.top));
+            const { count } = placeCells(b.rows);
+            const all = fit.widths.reduce((n, w) => n + w, 0);
+            const total = fit.turned ? down : at.room;
+            const grid = fit.widths.map((w) => Math.max(20, Math.floor(fit.full ? (w / all) * total : w * book.size * 0.92 * 20)));
+            const wideOf = (from: number, cols: number) => grid.slice(from, from + cols).reduce((n, w) => n + w, 0);
+            const cellRoom = Math.round(100 * fit.scale);
+            textSize = fit.scale < 1 ? Math.max(8, Math.floor(book.size * 2 * 0.92 * fit.scale)) : 0;
             /** Columns that a cell from a row above still covers. */
             const held = new Map<number, { rows: number; cols: number }>();
             const rowsXml = b.rows.map((r) => {
@@ -164,7 +188,7 @@ export function writeDocx(book: ExportBook, now = new Date()): Uint8Array {
               const skip = () => {
                 for (let h = held.get(col); h && h.rows > 0; h = held.get(col)) {
                   h.rows--;
-                  cells += `<w:tc><w:tcPr><w:tcW w:w="${each * h.cols}" w:type="dxa"/>${h.cols > 1 ? `<w:gridSpan w:val="${h.cols}"/>` : ''}<w:vMerge/></w:tcPr><w:p/></w:tc>`;
+                  cells += `<w:tc><w:tcPr><w:tcW w:w="${wideOf(col, h.cols)}" w:type="dxa"/>${h.cols > 1 ? `<w:gridSpan w:val="${h.cols}"/>` : ''}<w:vMerge/></w:tcPr><w:p/></w:tc>`;
                   col += h.cols;
                 }
               };
@@ -174,20 +198,25 @@ export function writeDocx(book: ExportBook, now = new Date()): Uint8Array {
                 if ((c.rows ?? 1) > 1) held.set(col, { rows: c.rows! - 1, cols });
                 else held.delete(col);
                 const fill = hex(c.fill) ?? (c.head ? 'F0F0ED' : null);
-                const body = runs(c.head ? c.runs.map((q) => (isPicture(q) ? q : { ...q, b: true })) : c.runs, each * cols - 160);
-                cells += `<w:tc><w:tcPr><w:tcW w:w="${each * cols}" w:type="dxa"/>${cols > 1 ? `<w:gridSpan w:val="${cols}"/>` : ''}${(c.rows ?? 1) > 1 ? '<w:vMerge w:val="restart"/>' : ''}${fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>` : ''}</w:tcPr>${para(body, `<w:pStyle w:val="TableText"/>${c.align && c.align !== 'left' ? `<w:jc w:val="${c.align}"/>` : ''}`)}</w:tc>`;
+                const body = runs(c.head ? c.runs.map((q) => (isPicture(q) ? q : { ...q, b: true })) : c.runs, wideOf(col, cols) - 2 * cellRoom);
+                cells += `<w:tc><w:tcPr><w:tcW w:w="${wideOf(col, cols)}" w:type="dxa"/>${cols > 1 ? `<w:gridSpan w:val="${cols}"/>` : ''}${(c.rows ?? 1) > 1 ? '<w:vMerge w:val="restart"/>' : ''}${fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>` : ''}</w:tcPr>${para(body, `<w:pStyle w:val="TableText"/>${c.align && c.align !== 'left' ? `<w:jc w:val="${c.align}"/>` : ''}`)}</w:tc>`;
                 col += cols;
               }
               skip();
               while (col < count) {
-                cells += `<w:tc><w:tcPr><w:tcW w:w="${each}" w:type="dxa"/></w:tcPr><w:p/></w:tc>`;
+                cells += `<w:tc><w:tcPr><w:tcW w:w="${grid[col]}" w:type="dxa"/></w:tcPr><w:p/></w:tc>`;
                 col++;
               }
               return `<w:tr><w:trPr><w:cantSplit/>${r.length && r.every((c) => c.head) ? '<w:tblHeader/>' : ''}</w:trPr>${cells}</w:tr>`;
             });
-            return `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${each}"/>`.repeat(count)}</w:tblGrid>${rowsXml.join('')}</w:tbl>${
+            textSize = 0;
+            const margins = fit.scale < 1 ? `<w:tblCellMar><w:left w:w="${cellRoom}" w:type="dxa"/><w:right w:w="${cellRoom}" w:type="dxa"/></w:tblCellMar>` : '';
+            const table = `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="${fit.full ? wideOf(0, count) : 0}" w:type="${fit.full ? 'dxa' : 'auto'}"/>${fit.full ? '<w:tblLayout w:type="fixed"/>' : ''}${margins}</w:tblPr><w:tblGrid>${grid.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rowsXml.join('')}</w:tbl>${
               b.note ? para(runs([{ text: b.note }], at.room), '<w:pStyle w:val="Small"/>') : '<w:p><w:pPr><w:pStyle w:val="Small"/></w:pPr></w:p>'
             }`;
+            if (!fit.turned) return table;
+            turnedEnd = sectionEnd(true);
+            return `${table}${turnedEnd}`;
           }
           case 'picture':
             if (b.float && b.align !== 'center') {
@@ -203,7 +232,7 @@ export function writeDocx(book: ExportBook, now = new Date()): Uint8Array {
             const border = b.t === 'card' ? '<w:tblStyle w:val="TableGrid"/>' : '';
             // A cell must end with a paragraph.
             const body = (c: Block[]) => {
-              const inner = write(c, { ...at, room: each - 200, list: undefined, indent: undefined });
+              const inner = write(c, { ...at, top: false, room: each - 200, list: undefined, indent: undefined });
               return /<\/w:p>$|<w:p\/>$/.test(inner) ? inner : `${inner}<w:p/>`;
             };
             return `<w:tbl><w:tblPr>${border}<w:tblW w:w="${each * cols.length}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${each}"/>`.repeat(cols.length)}</w:tblGrid><w:tr>${cols
@@ -242,6 +271,19 @@ export function writeDocx(book: ExportBook, now = new Date()): Uint8Array {
       .join('');
   }
   book.chapters.forEach((c, i) => {
+    // Where the pages begin that a wide table turns on their side: before its heading
+    const starts = new Set<number>();
+    let done = 0;
+    let withTitle = false;
+    c.blocks.forEach((b, k) => {
+      if (!turns(b, roomAt(wide, true))) return;
+      const lead = leadOf(c.blocks.slice(done), k - done);
+      if (done === 0 && lead.title) withTitle = true;
+      // Two in a row: the pages before are at their end already.
+      else if (k - lead.count > done || done === 0) starts.add(k - lead.count);
+      done = k + 1;
+    });
+    if (withTitle && body && !(turnedEnd && body.endsWith(turnedEnd))) body += sectionEnd(false);
     const level = Math.min(3, c.level);
     const fresh = c.part || (i === 0 ? book.titlePage || book.contents : book.breaks || Boolean(book.chapters[i - 1].part));
     const space = c.part ? tw(size.h * 0.3) : novel && book.breaks ? tw(size.h * (book.look === 'manuscript' ? 0.25 : 0.14)) : null;
@@ -252,7 +294,12 @@ export function writeDocx(book: ExportBook, now = new Date()): Uint8Array {
       bookmark(c.id, `<w:r>${plain}<w:t xml:space="preserve">${x(c.title)}</w:t></w:r>`),
       `<w:pStyle w:val="Heading${level}"/>${fresh && space === null ? '<w:pageBreakBefore/>' : ''}${space !== null ? '<w:spacing w:before="0" w:after="480"/>' : ''}${novel || c.part ? '<w:jc w:val="center"/>' : ''}`
     );
-    body += write(c.blocks, { room: wide, under: level });
+    let from = 0;
+    for (const k of [...starts, c.blocks.length]) {
+      body += write(c.blocks.slice(from, k), { room: wide, under: level, top: true });
+      if (k < c.blocks.length) body += sectionEnd(false);
+      from = k;
+    }
   });
 
   const font = wordFont(book);
@@ -299,8 +346,12 @@ ${style('Footer', 'footer', `<w:spacing w:after="0"/>${flush}<w:jc w:val="center
   files['word/footer1.xml'] = strToU8(
     `${HEAD}<w:ftr ${NS}><w:p><w:pPr><w:pStyle w:val="Footer"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>`
   );
+  // A wide table at the very end: its pages are the last ones, without an empty one after them.
+  const endsTurned = turnedEnd !== '' && body.endsWith(turnedEnd);
+  const main = endsTurned ? body.slice(0, -turnedEnd.length) : body;
+  const last = endsTurned ? /<w:sectPr>.*<\/w:sectPr>/.exec(turnedEnd)![0] : section(false);
   files['word/document.xml'] = strToU8(
-    `${HEAD}<w:document ${NS}><w:body>${body}<w:sectPr><w:footerReference w:type="default" r:id="rId3"/><w:pgSz w:w="${tw(size.w)}" w:h="${tw(size.h)}"/><w:pgMar w:top="${tw(margin)}" w:right="${tw(margin)}" w:bottom="${tw(margin)}" w:left="${tw(margin)}" w:header="600" w:footer="600" w:gutter="0"/>${book.titlePage ? '<w:titlePg/>' : ''}</w:sectPr></w:body></w:document>`
+    `${HEAD}<w:document ${NS}><w:body>${main}${last}</w:body></w:document>`
   );
   files['word/settings.xml'] = strToU8(`${HEAD}<w:settings ${NS}><w:defaultTabStop w:val="720"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`);
   files['word/_rels/document.xml.rels'] = strToU8(

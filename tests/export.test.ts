@@ -112,7 +112,7 @@ describe('writing exports (0.32)', () => {
   });
   it('HTML: escapes names, allows no scripts, and follows the page size', async () => {
     const b = await sample();
-    const html = printHtml(b, () => 'data:image/png;base64,AA', '', new Map([['n2', 4]]));
+    const html = printHtml(b, () => 'data:image/png;base64,AA', '', { pages: new Map([['n2', 4]]) });
     expect(html).toContain('The &lt;Harbor&gt; &amp; Co');
     expect(html).toContain("default-src 'none'");
     expect(html).toContain('size: 148mm 210mm');

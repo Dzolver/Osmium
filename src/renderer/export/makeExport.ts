@@ -2,7 +2,7 @@
 import type { ParsedNote, VaultEntry } from '../../shared/types';
 import { eachBlock, isPicture, resolveLinks, takeTitle, type Block, type Chapter, type ExportBook, type ExportFormat, type ExportLook, type PageSize, type Picture, type TableCell } from '../../shared/export/book';
 import { pdfPlaces } from '../../shared/export/pdfPlaces';
-import { writeDocx } from '../../shared/export/writeDocx';
+import { wordFont, writeDocx } from '../../shared/export/writeDocx';
 import { writeEpub } from '../../shared/export/writeEpub';
 import { printHtml, webHtml } from '../../shared/export/writeHtml';
 import { isMapPath } from '../../shared/map/mapTypes';
@@ -14,6 +14,7 @@ import { drawWholeMap, mapArtReady } from '../map/mapPicture';
 import { mapFontsReady } from '../map/drawText';
 import { watchSheet } from '../sheet/sheetStore';
 import { FONT_CATALOG, resolveFont, type FontOption } from '../../shared/fonts';
+import type { Letter } from '../../shared/export/fitTable';
 import { readNoteBlocks } from './readNotes';
 import type { ExportItem } from './exportList';
 
@@ -177,131 +178,223 @@ async function mapImage(path: string, id: string): Promise<Picture> {
 const LOOK_FONTS: Record<ExportLook, string> = { document: 'source-serif-4', novel: 'literata', manuscript: '' };
 export const lookFont = (look: ExportLook, font: string): FontOption | null => (look === 'manuscript' ? null : resolveFont(font) ?? resolveFont(LOOK_FONTS[look]));
 
-export async function makeExport(
-  items: ExportItem[],
-  s: ExportSettings,
-  vault: { entries: VaultEntry[]; notes: Record<string, ParsedNote> },
-  onProgress: (share: number, text: string) => void,
-  signal: AbortSignal
-): Promise<{ bytes: Uint8Array; skipped: string[] }> {
-  const check = () => {
-    if (signal.aborted) throw new ExportCancelled();
+/** Measures letters, so that the columns of tables suit the font. */
+async function lettersOf(stack: string): Promise<Letter | undefined> {
+  const g = document.createElement('canvas').getContext('2d');
+  if (!g) return undefined;
+  await Promise.all(['400', '700'].map((w) => document.fonts.load(`${w} 20px ${stack}`).catch(() => undefined)));
+  const known = [new Map<string, number>(), new Map<string, number>()];
+  return (c, bold) => {
+    const map = known[bold ? 1 : 0];
+    let w = map.get(c);
+    if (w === undefined) {
+      g.font = `${bold ? 700 : 400} 100px ${stack}`;
+      map.set(c, (w = g.measureText(c).width / 100));
+    }
+    return w;
   };
-  const pictures = new Map<string, Picture>();
-  const byAddress = new Map<string, Promise<Picture | null>>();
-  let nextPicture = 1;
-  const keep = (key: string, make: (id: string) => Promise<Picture | null>): Promise<Picture | null> => {
-    let known = byAddress.get(key);
+}
+
+type Progress = (share: number, text: string) => void;
+export interface Made {
+  bytes: Uint8Array;
+  /** Notes that could not be read. */
+  skipped: string[];
+}
+
+/**
+ * Makes exports and their previews. Notes are read once and kept, so that changing the font or the
+ * paper only sets the pages again. Make a new one when the vault has changed.
+ */
+export class Exporter {
+  private readonly pictures = new Map<string, Picture>();
+  private readonly byAddress = new Map<string, Promise<Picture | null>>();
+  private readonly read = new Map<string, Block[] | null>();
+  private readonly urls = new Map<string, string>();
+  /** Pages of the chapters, as the last export had them. */
+  private places = new Map<string, number>();
+  private last: { key: string; made: Made } | null = null;
+
+  constructor(private readonly vault: { entries: VaultEntry[]; notes: Record<string, ParsedNote> }) {}
+
+  private picture(key: string, make: (id: string) => Promise<Picture | null>): Promise<Picture | null> {
+    let known = this.byAddress.get(key);
     if (!known) {
-      known = make(`p${nextPicture++}`).then((p) => {
-        if (p) pictures.set(p.id, p);
+      known = make(`p${this.byAddress.size + 1}`).then((p) => {
+        if (p) this.pictures.set(p.id, p);
         return p;
       });
-      byAddress.set(key, known);
+      this.byAddress.set(key, known);
     }
     return known;
-  };
-  const skipped: string[] = [];
-  const nameOf = (path: string) => path.split('/').pop()!.replace(/\.osmap$/i, '');
-  const chapters: Chapter[] = [];
-  let n = 0;
-  for (const [i, item] of items.entries()) {
-    check();
-    onProgress((i / items.length) * 0.8, `Reading ${item.title}`);
-    if (i % 8 === 0) await new Promise((r) => setTimeout(r, 0));
-    const id = `n${++n}`;
-    if (item.part) {
-      chapters.push({ id, title: item.title, path: '', level: item.level, part: true, blocks: [] });
-      continue;
-    }
+  }
+
+  /** What a note consists of, or null when it can't be read. */
+  private async blocks(path: string, leaveOutTags: boolean): Promise<Block[] | null> {
+    const key = `${leaveOutTags ? '-' : '#'}${path}`;
+    const known = this.read.get(key);
+    if (known !== undefined) return known;
     let content: string;
     try {
-      content = await window.osmium.readFile(item.path);
+      content = await window.osmium.readFile(path);
     } catch {
-      skipped.push(item.title);
-      n--;
-      continue;
+      this.read.set(key, null);
+      return null;
     }
+    const nameOf = (p: string) => p.split('/').pop()!.replace(/\.osmap$/i, '');
     const blocks = await readNoteBlocks(content, {
-      ...vault,
-      leaveOutTags: s.leaveOutTags,
-      picture: (src) => keep(src, (pid) => readPicture(src, pid)),
-      shown: async (path, target) => {
+      ...this.vault,
+      leaveOutTags,
+      picture: (src) => this.picture(src, (id) => readPicture(src, id)),
+      shown: async (p, target) => {
         try {
-          if (isMapPath(path)) {
-            const pic = await keep(`map:${path}`, (pid) => mapImage(path, pid));
-            return pic ? [{ t: 'picture', run: { picture: pic.id, alt: `Map: ${nameOf(path)}`, share: 1 }, align: 'center' }] : [];
+          if (isMapPath(p)) {
+            const pic = await this.picture(`map:${p}`, (id) => mapImage(p, id));
+            return pic ? [{ t: 'picture', run: { picture: pic.id, alt: `Map: ${nameOf(p)}`, share: 1 }, align: 'center' }] : [];
           }
-          return sheetTable(await readBook(path), target);
+          return sheetTable(await readBook(p), target);
         } catch {
-          return [{ t: 'p', kind: 'small', runs: [{ text: `[${nameOf(path)} could not be read]` }] }];
+          return [{ t: 'p', kind: 'small', runs: [{ text: `[${nameOf(p)} could not be read]` }] }];
         }
       },
     });
-    const own = takeTitle(item.title, blocks);
-    chapters.push({ id, title: own.title, path: item.path, level: item.level, blocks: own.blocks });
+    this.read.set(key, blocks);
+    return blocks;
   }
-  check();
-  if (!chapters.some((c) => !c.part)) throw new Error('There is nothing to export.');
 
-  const font = lookFont(s.look, s.font);
-  const book: ExportBook = {
-    title: s.title.trim() || chapters.find((c) => !c.part)!.title,
-    author: s.author.trim(),
-    language: languageOf(chapters),
-    look: s.look,
-    page: s.page,
-    size: s.size,
-    font: font
-      ? { family: font.family, stack: `${font.stack.replace(/"/g, "'")}`, serif: font.category === 'serif' || font.category === 'display', mono: font.category === 'mono' }
-      : { family: 'Times New Roman', stack: "'Times New Roman', 'Liberation Serif', Times, serif", serif: true, mono: false },
-    titlePage: s.titlePage,
-    contents: s.contents,
-    breaks: s.breaks,
-    chapters,
-    pictures,
-  };
-  if (s.cover && s.format === 'epub') book.cover = (await keep(window.osmium.getAssetUrl(s.cover), (id) => readPicture(window.osmium.getAssetUrl(s.cover!), id)))?.id;
-  resolveLinks(book);
-  onProgress(0.85, 'Writing the file');
-  await new Promise((r) => setTimeout(r, 0));
-  if (s.format === 'docx') return { bytes: writeDocx(book), skipped };
-  if (s.format === 'epub') return { bytes: writeEpub(book, `urn:uuid:${crypto.randomUUID()}`), skipped };
-
-  // The PDF and the web page carry the fonts they use.
-  const used = new Set<string>([book.font.family]);
-  let mono = false;
-  for (const c of chapters)
-    eachBlock(c.blocks, (b) => {
-      if (b.t === 'code') mono = true;
-      const runs = 'runs' in b ? b.runs : b.t === 'table' ? b.rows.flatMap((r) => r.flatMap((x) => x.runs)) : [];
-      for (const r of runs) if (!isPicture(r)) (mono ||= Boolean(r.code)), r.font && used.add(r.font);
-    });
-  if (mono) used.add('JetBrains Mono');
-  const fonts = await window.osmium.exportFonts([...used].filter((f) => FONT_CATALOG.some((x) => x.family === f)));
-  const urls = new Map<string, string>();
-  for (const p of pictures.values()) {
-    const blob = new Blob([p.bytes as BlobPart], { type: p.type });
-    urls.set(p.id, await new Promise<string>((r, fail) => {
-      const reader = new FileReader();
-      reader.onload = () => r(String(reader.result));
-      reader.onerror = () => fail(new Error('A picture could not be read.'));
-      reader.readAsDataURL(blob);
-    }));
-  }
-  const url = (id: string) => urls.get(id) ?? '';
-  check();
-  if (s.format === 'html') return { bytes: new TextEncoder().encode(webHtml(book, url, fonts)), skipped };
-  onProgress(0.88, 'Making the pages');
-  let bytes = await window.osmium.printPdf(printHtml(book, url, fonts));
-  if (book.contents) {
+  private async book(items: ExportItem[], s: ExportSettings, onProgress: Progress, check: () => void): Promise<{ book: ExportBook; skipped: string[] }> {
+    const skipped: string[] = [];
+    const chapters: Chapter[] = [];
+    let n = 0;
+    for (const [i, item] of items.entries()) {
+      check();
+      onProgress((i / items.length) * 0.8, `Reading ${item.title}`);
+      if (i % 8 === 0) await new Promise((r) => setTimeout(r, 0));
+      if (item.part) {
+        chapters.push({ id: `n${++n}`, title: item.title, path: '', level: item.level, part: true, blocks: [] });
+        continue;
+      }
+      const blocks = await this.blocks(item.path, s.leaveOutTags);
+      if (!blocks) {
+        skipped.push(item.title);
+        continue;
+      }
+      // The kept ones stay as they are: links are different in every export.
+      const own = takeTitle(item.title, structuredClone(blocks));
+      chapters.push({ id: `n${++n}`, title: own.title, path: item.path, level: item.level, blocks: own.blocks });
+    }
     check();
-    // Only now is it known on which page each chapter is.
-    onProgress(0.94, 'Adding the page numbers');
-    bytes = await window.osmium.printPdf(printHtml(book, url, fonts, pdfPlaces(bytes)));
+    if (!chapters.some((c) => !c.part)) throw new Error('There is nothing to export.');
+
+    const font = lookFont(s.look, s.font);
+    const book: ExportBook = {
+      title: s.title.trim() || chapters.find((c) => !c.part)!.title,
+      author: s.author.trim(),
+      language: languageOf(chapters),
+      look: s.look,
+      page: s.page,
+      size: s.size,
+      font: font
+        ? { family: font.family, stack: `${font.stack.replace(/"/g, "'")}`, serif: font.category === 'serif' || font.category === 'display', mono: font.category === 'mono' }
+        : { family: 'Times New Roman', stack: "'Times New Roman', 'Liberation Serif', Times, serif", serif: true, mono: false },
+      titlePage: s.titlePage,
+      contents: s.contents,
+      breaks: s.breaks,
+      chapters,
+      pictures: this.pictures,
+    };
+    if (s.cover && s.format === 'epub') {
+      const address = window.osmium.getAssetUrl(s.cover);
+      book.cover = (await this.picture(address, (id) => readPicture(address, id)))?.id;
+    }
+    resolveLinks(book);
+    return { book, skipped };
   }
-  check();
-  return { bytes, skipped };
+
+  /** The fonts and pictures that PDF and web page carry in them. */
+  private async parts(book: ExportBook): Promise<{ url: (id: string) => string; fonts: string }> {
+    const used = new Set<string>([book.font.family]);
+    const shown = new Set<string>(book.cover ? [book.cover] : []);
+    let mono = false;
+    for (const c of book.chapters)
+      eachBlock(c.blocks, (b) => {
+        if (b.t === 'code') mono = true;
+        if (b.t === 'picture') shown.add(b.run.picture);
+        const runs = 'runs' in b ? b.runs : b.t === 'table' ? b.rows.flatMap((r) => r.flatMap((x) => x.runs)) : [];
+        for (const r of runs) isPicture(r) ? shown.add(r.picture) : ((mono ||= Boolean(r.code)), r.font && used.add(r.font));
+      });
+    if (mono) used.add('JetBrains Mono');
+    const fonts = await window.osmium.exportFonts([...used].filter((f) => FONT_CATALOG.some((x) => x.family === f)));
+    for (const id of shown) {
+      const p = this.pictures.get(id);
+      if (!p || this.urls.has(id)) continue;
+      const blob = new Blob([p.bytes as BlobPart], { type: p.type });
+      this.urls.set(id, await new Promise<string>((r, fail) => {
+        const reader = new FileReader();
+        reader.onload = () => r(String(reader.result));
+        reader.onerror = () => fail(new Error('A picture could not be read.'));
+        reader.readAsDataURL(blob);
+      }));
+    }
+    return { url: (id) => this.urls.get(id) ?? '', fonts };
+  }
+
+  private async pdf(html: (pages?: Map<string, number>) => string, numbered: boolean, onProgress: Progress, signal: AbortSignal): Promise<Uint8Array> {
+    const print = async (page: string) => {
+      const name = crypto.randomUUID();
+      const stop = () => void window.osmium.stopPrinting(name);
+      signal.addEventListener('abort', stop, { once: true });
+      try {
+        return await window.osmium.printPdf(page, name);
+      } catch (err) {
+        throw signal.aborted ? new ExportCancelled() : err;
+      } finally {
+        signal.removeEventListener('abort', stop);
+      }
+    };
+    onProgress(0.88, 'Making the pages');
+    if (!numbered) return print(html());
+    const guess = this.places;
+    const bytes = await print(html(guess));
+    if (signal.aborted) throw new ExportCancelled();
+    // Only now is it known on which page each chapter is. Often it is the same one as before.
+    this.places = pdfPlaces(bytes);
+    if (guess.size === this.places.size && [...guess].every(([id, page]) => this.places.get(id) === page)) return bytes;
+    onProgress(0.94, 'Adding the page numbers');
+    return print(html(this.places));
+  }
+
+  /** The file, or for the preview its pages as a PDF. A PDF that was previewed isn't made twice. */
+  async make(items: ExportItem[], s: ExportSettings, preview: boolean, onProgress: Progress, signal: AbortSignal): Promise<Made> {
+    const check = () => {
+      if (signal.aborted) throw new ExportCancelled();
+    };
+    const key = JSON.stringify([s, items.map((i) => [i.path, i.title, i.level])]);
+    if (s.format === 'pdf' && this.last?.key === key) return this.last.made;
+    const { book, skipped } = await this.book(items, s, onProgress, check);
+    onProgress(0.85, preview ? 'Making the pages' : 'Writing the file');
+    await new Promise((r) => setTimeout(r, 0));
+    if (s.format === 'docx') {
+      // The font Word will use, not the one of the look
+      const family = wordFont(book);
+      book.font = { ...book.font, family, stack: `'${family}', ${book.font.mono ? 'monospace' : book.font.serif ? 'serif' : 'Carlito, sans-serif'}` };
+    }
+    book.font.letter = await lettersOf(book.font.stack);
+    if (!preview && s.format === 'docx') return { bytes: writeDocx(book), skipped };
+    if (!preview && s.format === 'epub') return { bytes: writeEpub(book, `urn:uuid:${crypto.randomUUID()}`), skipped };
+    const { url, fonts } = await this.parts(book);
+    check();
+    if (s.format === 'html') {
+      if (!preview) return { bytes: new TextEncoder().encode(webHtml(book, url, fonts)), skipped };
+      return { bytes: await this.pdf(() => webHtml(book, url, fonts, true), false, onProgress, signal), skipped };
+    }
+    const as = s.format === 'pdf' ? undefined : s.format;
+    const bytes = await this.pdf((pages) => printHtml(book, url, fonts, { pages, as }), book.contents && as !== 'epub', onProgress, signal);
+    check();
+    const made = { bytes, skipped };
+    if (s.format === 'pdf') this.last = { key, made };
+    return made;
+  }
 }
 
 /** For hyphens and screen readers. Told by the letters; anything in Latin letters counts as English. */

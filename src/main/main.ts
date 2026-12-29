@@ -32,7 +32,7 @@ import { cleanupOf } from '../shared/speechCleanup';
 import { clampUiScale } from '../shared/uiScale';
 import { DEFAULT_THEME_SETTINGS, isColorSafeTheme, resolveTheme } from '../shared/themes';
 import { createSampleWorldbuildingVault } from './services/sampleVault';
-import { fontCss, printPdf } from './services/exportService';
+import { fontCss, printPdf, stopPrinting } from './services/exportService';
 import { DictationService } from './services/dictationService';
 import {
   createSignedOwnership,
@@ -1033,7 +1033,8 @@ function registerIpcHandlers(): void {
   secureHandle('osmium:showExport', (): void => {
     if (lastExport) shell.showItemInFolder(lastExport);
   });
-  secureHandle('osmium:printPdf', (_e, html: unknown) => printPdf(html));
+  secureHandle('osmium:printPdf', (_e, html: unknown, name: unknown) => printPdf(html, name));
+  secureHandle('osmium:stopPrinting', (_e, name: unknown) => stopPrinting(name));
   secureHandle('osmium:exportFonts', (_e, families: unknown) => fontCss(path.join(process.env.OSMIUM_APP_ROOT || path.resolve(__dirname, '..'), 'dist', 'assets'), families));
   secureHandle('osmium:copyPicture', (_e, png: unknown): void => {
     if (!(png instanceof Uint8Array) || png.length > MAX_EXPORT_BYTES || !startsWith(png, PNG_SIGNATURE)) throw new Error('No picture to copy.');

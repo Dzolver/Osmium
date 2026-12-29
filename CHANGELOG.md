@@ -2,6 +2,13 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.33.1 — Export Preview (2026-12-30)
+
+- **Export preview:** New: see the pages before you save. Go back and forth one page at a time, or type a page number. The preview follows every setting, and one button makes it larger.
+- **Fixed: wide tables:** Tables no longer run past the margins. Columns share the width of the page and text wraps inside them; if that is not enough, the text gets smaller.
+- **Very wide tables:** New: in PDF and Word, a table too wide for an upright page gets a landscape page, together with its heading. In a web page it can be scrolled sideways.
+- **Export speed:** A PDF you have previewed is saved right away. Changing a setting no longer reads all notes again.
+
 ## 0.33.0 — Books (2026-12-30)
 
 - **Books:** New: a bookshelf for your novels, in the bar on the left. Give a book a cover, a shelf and a goal in words. Each chapter is a note with the tag chapter.
