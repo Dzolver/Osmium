@@ -10,6 +10,8 @@ export default defineConfig({
     },
   },
   test: {
+    // GitHub's Windows machines are several times slower than a normal computer.
+    testTimeout: 30_000,
     environment: 'node',
     include: ['tests/**/*.test.ts'],
   },
