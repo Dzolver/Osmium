@@ -1,6 +1,6 @@
 import type { ChronologyIndex } from '../../../shared/chronology/chronology';
 import { listEditing, toggleListKind } from './listEditing';
-import { joinDictation } from '../../../shared/dictationText';
+import { joinDictationEdit } from '../../../shared/dictationText';
 import type { ListKind } from '../../../shared/lists';
 import { dictationPreview, setPreview } from './dictationPreview';
 import { formEdit, hiddenProperties, hiddenUntil, textChange } from './hiddenProperties';
@@ -2007,14 +2007,14 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           // Only text dictated just now, with the cursor still behind it, is continued.
           const follows = dictated.end === sel.from && sel.empty && dictated.length === view.state.doc.length;
           if (!text && !follows) return;
-          const insert = joinDictation({ before: view.state.doc.sliceString(Math.max(0, sel.from - 400), sel.from), text, pause: follows ? pause ?? 0 : null });
+          const { back, insert } = joinDictationEdit({ before: view.state.doc.sliceString(Math.max(0, sel.from - 400), sel.from), text, pause: follows ? pause ?? 0 : null });
           view.dispatch({
-            changes: { from: sel.from, to: sel.to, insert },
-            selection: { anchor: sel.from + insert.length },
-            effects: [setPreview.of(null), EditorView.scrollIntoView(sel.from + insert.length, { y: 'nearest', yMargin: 60 })],
+            changes: { from: sel.from - back, to: sel.to, insert },
+            selection: { anchor: sel.from - back + insert.length },
+            effects: [setPreview.of(null), EditorView.scrollIntoView(sel.from - back + insert.length, { y: 'nearest', yMargin: 60 })],
             userEvent: 'input.dictation',
           });
-          dictated = { end: sel.from + insert.length, length: view.state.doc.length };
+          dictated = { end: sel.from - back + insert.length, length: view.state.doc.length };
         },
         insertTextAtCursor: (text: string) => {
           const sel = view.state.selection.main;

@@ -58,6 +58,7 @@ import {
 } from '../../shared/graph/graphSettings';
 import { isMapPath } from '../../shared/map/mapTypes';
 import { registerMapTool } from './mapTool';
+import type { ExportFormat, ExportLook, PageSize } from '../../shared/export/book';
 import { FONT_CATALOG } from '../../shared/fonts';
 import { findEmptyNotes } from '../../shared/emptyNotes';
 import { templateContent, type TemplateId } from '../../shared/noteTemplates';
@@ -1105,6 +1106,39 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
   );
 
   registerMapTool(server, { runtime, readFile: (p) => reader.readFile(p), snap, resolve: resolveNotePath, client, text, fail });
+
+  server.registerTool(
+    'osmium_export',
+    {
+      title: 'Export',
+      description:
+        'Export notes as a PDF, Word document, EPUB or web page. Opens the export dialog for the user with your choices filled in; the user looks it over, exports, and picks where to save. ' +
+        'scope is a note, a folder, or empty for the whole vault; notes lists chosen notes in the order they should have. look: document (headings left), novel (centered chapter titles, indented paragraphs) or manuscript (double spaced). ' +
+        'Pictures, maps and sheets shown in the notes are included, and links between exported notes keep working.',
+      inputSchema: {
+        scope: z.string().optional().describe('Path of a note or folder; empty: the whole vault'),
+        notes: z.array(z.string()).min(1).max(500).optional().describe('Chosen notes (paths or titles) in order, instead of scope'),
+        format: z.enum(['pdf', 'docx', 'epub', 'html']).optional(),
+        look: z.enum(['document', 'novel', 'manuscript']).optional(),
+        page: z.enum(['A4', 'Letter', 'A5', '6x9']).optional(),
+        title: z.string().max(200).optional(),
+        author: z.string().max(200).optional(),
+        titlePage: z.boolean().optional(),
+        contents: z.boolean().optional(),
+      },
+    },
+    guarded(async (a: { scope?: string; notes?: string[]; format?: ExportFormat; look?: ExportLook; page?: PageSize; title?: string; author?: string; titlePage?: boolean; contents?: boolean }) => {
+      runtime.ensureAllowed('ui');
+      const paths = a.notes?.map((n) => resolveNotePath(n));
+      const want = (a.scope ?? '').trim().replace(/^\/+|\/+$/g, '');
+      const folder = want ? snap().entries.find((e) => e.kind === 'folder' && e.path.toLowerCase() === want.toLowerCase()) : undefined;
+      const scope = paths ? paths[0] : !want ? '' : folder ? folder.path : resolveNotePath(want);
+      const { scope: _s, notes: _n, ...look } = a;
+      await runtime.ui({ kind: 'openExport', preset: { scope, ...(paths ? { paths } : {}), ...look } });
+      runtime.note('osmium_export', 'ui', `Opened the export of ${paths ? `${paths.length} notes` : scope || 'the whole vault'}`);
+      return text('The export dialog is open. The user presses Export and picks where to save the file.');
+    })
+  );
 
   const cellValue = z.union([z.string().max(32_000), z.number(), z.boolean(), z.null()]);
   const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);

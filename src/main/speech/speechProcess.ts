@@ -19,6 +19,8 @@ port.on('message', ({ data }: { data: ToSpeech }) => {
           final: (text, pause) => send({ type: 'final', text, pause }),
         });
         send({ type: 'ready' });
+      } else if (data.type === 'cleanup') {
+        if (session) session.cleanup = data.how;
       } else if (data.type === 'audio') {
         session?.feed(data.samples);
       } else if (data.type === 'finish') {

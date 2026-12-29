@@ -14,6 +14,48 @@ export interface ReleaseNoteEntry {
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.32.0',
+    title: 'Export',
+    date: '2026-12-29',
+    highlights: [
+      {
+        category: 'Export',
+        description:
+          'New: save notes as PDF, Word, EPUB or a web page. Choose one note, a folder or the whole vault, from the ⋯ menu of a note, a right-click in the file list or the command palette.',
+      },
+      {
+        category: 'Looks and pages',
+        description:
+          'New: three looks: document, novel and manuscript. Choose the page size (A4, Letter, A5, 6 × 9), font and text size, a title page and contents with page numbers. Drag notes into the order you want.',
+      },
+      {
+        category: 'What comes along',
+        description:
+          'Pictures, maps, sheets, tables, code and columns are in the export. Links between exported notes work in it. Tags are left out unless you want them.',
+      },
+      {
+        category: 'Dictation: numbers',
+        description:
+          'New: numbers are written as digits: 2016, 1.5 million, 25%, 5:30, March 3. Counts below ten stay words. English only; switch it off in Settings, under Notes.',
+      },
+      {
+        category: 'Dictation: clean text',
+        description:
+          'New: “uh”, “um”, “oh” and words said twice are left out. English only; switch it off in Settings, under Notes.',
+      },
+      {
+        category: 'Dictation: sentences',
+        description:
+          'Fixed: long speech is no longer cut in the middle of a sentence, a short pause no longer ends one that goes on with “and” or “because”, and spoken questions get a question mark.',
+      },
+      {
+        category: 'Claude (MCP)',
+        description:
+          'New tool osmium_export: opens the export window with your notes, format and look filled in. You press Export and choose where to save.',
+      },
+    ],
+  },
+  {
     version: '0.31.0',
     title: 'Maps in Notes',
     date: '2026-12-29',

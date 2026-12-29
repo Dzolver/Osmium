@@ -554,6 +554,8 @@ export interface AppConfig {
   noteMargins?: NoteMargins;
   /** Which speech model dictation uses (0.15); the built-in one when unset. */
   speechModel?: string;
+  /** How dictated text is cleaned up (0.32); everything on when unset. */
+  dictation?: import('./speechCleanup').DictationCleanup;
   updateFeedUrl?: string;
   lastSeenVersion?: string;
   /** The welcome tour was finished or skipped (0.13.2); About ▸ Take the tour replays it. */

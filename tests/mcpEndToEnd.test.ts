@@ -31,6 +31,7 @@ let runtime: McpRuntime;
 let token = generateMcpToken();
 let settings: McpSettings = { ...DEFAULT_MCP_SETTINGS, enabled: true, approvalMode: 'auto' };
 const approvals: McpApprovalRequest[] = [];
+const uiCommands: Array<{ kind: string }> = [];
 let approveNext = true;
 
 async function connect(env: Record<string, string> = {}) {
@@ -95,7 +96,7 @@ beforeAll(async () => {
       approvals.push(req);
       return { approved: approveNext };
     },
-    runUi: async (cmd) => (cmd.kind === 'getActiveContext'
+    runUi: async (cmd) => (uiCommands.push(cmd), cmd.kind === 'getActiveContext'
       ? { activePath: 'Characters/Aria.md', viewMode: 'live', openTabs: [], selection: null, cursor: null }
       : { ok: true }),
   });
@@ -555,6 +556,22 @@ describe('Osmium MCP bridge (end-to-end)', () => {
     settings = { ...settings, enabled: true, approvalMode: 'auto' };
     await client.close();
   }, 30_000);
+
+  it('0.32: opens the export window for notes, folders and the whole vault', async () => {
+    const client = await connect();
+    const run = async (args: Record<string, unknown>) => {
+      uiCommands.length = 0;
+      const r = await client.callTool({ name: 'osmium_export', arguments: args });
+      return { r, preset: uiCommands.find((c) => c.kind === 'openExport') as unknown };
+    };
+    expect((await run({ scope: 'characters', format: 'epub', look: 'novel' })).preset).toEqual({ kind: 'openExport', preset: { scope: 'Characters', format: 'epub', look: 'novel' } });
+    expect((await run({ notes: ['Aria'], format: 'pdf' })).preset).toEqual({ kind: 'openExport', preset: { scope: 'Characters/Aria.md', paths: ['Characters/Aria.md'], format: 'pdf' } });
+    expect((await run({})).preset).toEqual({ kind: 'openExport', preset: { scope: '' } });
+    const missing = await run({ scope: 'No such note' });
+    expect(missing.r.isError).toBe(true);
+    expect(missing.preset).toBeUndefined();
+    await client.close();
+  });
 
   it('drops sessions on token rotation and serves an offline status when Osmium is unreachable', async () => {
     token = generateMcpToken();

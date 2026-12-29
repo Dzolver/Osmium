@@ -103,7 +103,7 @@ import { AboutMenu } from './components/Common/AboutMenu';
 import { TerminalPanel } from './components/Terminal/TerminalPanel';
 import { loadTerminalLayout, saveTerminalLayout, type TerminalDock } from './components/Terminal/terminalDock';
 import { getEditorView } from './components/Editor/editorRegistry';
-import type { McpActiveContext, McpApprovalDecision, McpUiRequest } from '../shared/mcp';
+import type { ExportPreset, McpActiveContext, McpApprovalDecision, McpUiRequest } from '../shared/mcp';
 
 type LeftTab = 'files' | 'search' | 'tags' | 'starred';
 
@@ -151,6 +151,7 @@ function createTabFromId(tabId: string, entries: VaultEntry[]): OpenTab | null {
 }
 
 const NewMapDialog = React.lazy(() => import('./map/NewMapDialog').then((m) => ({ default: m.NewMapDialog })));
+const ExportDialog = React.lazy(() => import('./export/ExportDialog').then((m) => ({ default: m.ExportDialog })));
 const MapView = React.lazy(() => import('./map/MapView').then((m) => ({ default: m.MapView })));
 
 const CITY_KEY = 'osmium.start.city';
@@ -182,6 +183,7 @@ export const App: React.FC = () => {
   const [showTour, setShowTour] = useState(false);
   /** The folder for a new map while its dialog is open. */
   const [newMapIn, setNewMapIn] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<ExportPreset | null>(null);
   /** A note to point out on a map, after "Show on map". */
   const [mapFocus, setMapFocus] = useState<{ map: string; what: MapSpot; at: number } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -1133,6 +1135,22 @@ export const App: React.FC = () => {
 
   /** The profile was asked for on the way to a live session: go on to it once it is saved. */
   const shareAfterProfile = useRef(false);
+  /** Writes what is still being typed to disk. */
+  const flushEverything = async () => {
+    await Promise.all([flushBoards(), flushSheets(), flushMaps()]);
+    for (const [relPath, timer] of Array.from(saveTimersRef.current.entries())) {
+      clearTimeout(timer);
+      saveTimersRef.current.delete(relPath);
+      const pendingText = fileContents[relPath];
+      if (pendingText !== undefined) await window.osmium.writeFile(relPath, pendingText).catch(() => {});
+    }
+  };
+  const startExport = (preset: ExportPreset) => {
+    // The notes of a live session belong to its host.
+    if (syncState.mode === 'connected') showToast('Only the host can export during a live session.');
+    else setExporting(preset);
+  };
+
   const handleClickSSS = async () => {
     if (!snapshot) return;
     if (!appConfig.userProfile) {
@@ -1145,15 +1163,7 @@ export const App: React.FC = () => {
     }
     if ((syncState.mode === 'idle' || syncState.mode === 'offline' || syncState.mode === 'error') && syncState.isMasterOfVault) {
       // Flush any pending unsaved local typing before loading virtual MasterDocStore
-      await Promise.all([flushBoards(), flushSheets(), flushMaps()]);
-      for (const [relPath, timer] of Array.from(saveTimersRef.current.entries())) {
-        clearTimeout(timer);
-        saveTimersRef.current.delete(relPath);
-        const pendingText = fileContents[relPath];
-        if (pendingText !== undefined) {
-          await window.osmium.writeFile(relPath, pendingText).catch(() => {});
-        }
-      }
+      await flushEverything();
       try {
         await window.osmium.startSyncSession({ enableTunnel: false });
         showToast('The live session is on. Copy the invite link to share it.');
@@ -1517,7 +1527,7 @@ export const App: React.FC = () => {
 
   // ---------------- Claude (MCP) bridge: UI commands + approval queue ----------------
   const [mcpApprovals, setMcpApprovals] = useState<McpUiRequest[]>([]);
-  const mcpViewsRef = useRef<{ chronology: () => void; strata: () => void } | null>(null);
+  const mcpViewsRef = useRef<{ chronology: () => void; strata: () => void; export: (preset: ExportPreset) => void } | null>(null);
   const mcpCtxRef = useRef({
     openFileTab,
     openGalleryTab,
@@ -1591,6 +1601,9 @@ export const App: React.FC = () => {
             else if (cmd.view === 'gallery') ctx.openGalleryTab();
             else if (cmd.view === 'graph') ctx.openGlobalGraphTab();
             else setShowVaultPicker(true);
+            return reply({ ok: true });
+          case 'openExport':
+            mcpViewsRef.current?.export(cmd.preset);
             return reply({ ok: true });
           case 'openGallery':
             ctx.openGalleryTab(cmd.focusPath ?? undefined);
@@ -1679,7 +1692,7 @@ export const App: React.FC = () => {
     openChronologyTab();
     window.setTimeout(() => window.dispatchEvent(new CustomEvent('osmium:chronology-mode', { detail: 'list' })), 0);
   };
-  mcpViewsRef.current = { chronology: openChronologyList, strata: openStrata };
+  mcpViewsRef.current = { chronology: openChronologyList, strata: openStrata, export: startExport };
   const closeTabs = (mode: CloseMode) => {
     if (!activeColumn?.activeTabId) return;
     const tabId = activeColumn.activeTabId;
@@ -1704,8 +1717,10 @@ export const App: React.FC = () => {
       add({ id: 'kanban.new', section: 'Notes', title: 'New kanban board', keywords: 'tasks todo columns', run: () => void handleCreateKanban() });
       add({ id: 'sheet.new', section: 'Notes', title: 'New sheet', keywords: 'spreadsheet excel google sheets table xlsx csv cells formula', run: () => void handleCreateSheet() });
       add({ id: 'search', section: 'Notes', title: 'Search the vault', shortcut: 'Mod+Shift+F', keywords: 'find text tag', run: () => { setLeftOpen(true); setLeftTab('search'); } });
+      add({ id: 'export.vault', section: 'Notes', title: 'Export the whole vault…', keywords: 'pdf word docx epub ebook print book html save as', run: () => startExport({ scope: '' }) });
       if (activeFilePath?.toLowerCase().endsWith('.md')) {
         const p = activeFilePath;
+        add({ id: 'export.note', section: 'Notes', title: 'Export this note…', keywords: 'pdf word docx epub ebook print book html save as', run: () => startExport({ scope: p }) });
         add({ id: 'map.show', section: 'Notes', title: 'Show this note on the map', keywords: 'location where place world', run: () => void handleShowOnMap(p) });
         add({ id: 'note.milestone', section: 'Time', title: 'Add a milestone to this note', keywords: '@@ date event chronology', run: () => window.dispatchEvent(new CustomEvent('osmium:add-milestone', { detail: { path: p } })) });
       }
@@ -2132,6 +2147,7 @@ export const App: React.FC = () => {
                   onCreateCanvas={(dir) => void handleCreateCanvas(dir)}
                   onCreateMap={setNewMapIn}
                   onCreateSheet={(dir) => void handleCreateSheet(dir)}
+                  onExport={(path) => startExport({ scope: path })}
                   onCreateKanban={(dir) => void handleCreateKanban(dir)}
                   onRenameRequest={(entry) => setRenameTarget(entry)}
                   onMoveEntry={(oldP, dir) => void handleMoveEntry(oldP, dir)}
@@ -2590,6 +2606,7 @@ export const App: React.FC = () => {
                       }
                       onSyncError={(msg) => showToast(msg)}
                       onOpenHistory={(p) => setHistoryNotePath(p)}
+                      onExport={(p) => startExport({ scope: p })}
                       onOpenNoteSettings={() => {
                         setSettingsTab('notes');
                         setShowSettings(true);
@@ -2725,6 +2742,20 @@ export const App: React.FC = () => {
             await openFileTab(res.path);
           }}
         />
+        </React.Suspense>
+      )}
+      {exporting && snapshot && (
+        <React.Suspense fallback={null}>
+          <ExportDialog
+            key={JSON.stringify(exporting)}
+            preset={exporting}
+            entries={snapshot.entries}
+            notes={snapshot.notes}
+            vaultName={snapshot.vaultName}
+            author={appConfig.userProfile?.displayName ?? ''}
+            onFlush={flushEverything}
+            onClose={() => setExporting(null)}
+          />
         </React.Suspense>
       )}
       {renameTarget && (

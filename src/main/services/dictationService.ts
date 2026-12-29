@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { DictationEvent } from '../../shared/types';
 import { findSpeechModel, isSpeechModelId, SPEECH_MODELS, VAD_FILE, type SpeechModelId, type SpeechModelState } from '../../shared/speechModels';
+import { cleanupOf, type DictationCleanup } from '../../shared/speechCleanup';
 import { modelInstalled } from '../speech/modelStore';
 import type { FromSpeech, ToSpeech } from '../speech/protocol';
 
@@ -33,11 +34,12 @@ export class DictationService {
   private waiting: Float32Array[] = [];
   private waitingSamples = 0;
   private onFinished: (() => void) | null = null;
+  private cleanup: DictationCleanup = cleanupOf(null);
   private idle: NodeJS.Timeout | null = null;
   private downloads = new Map<SpeechModelId, { child: UtilityProcess; progress: number }>();
   private errors = new Map<SpeechModelId, string>();
 
-  constructor(private readonly onEvent: (ev: DictationEvent) => void, private readonly chosenModel: () => Promise<unknown>) {}
+  constructor(private readonly onEvent: (ev: DictationEvent) => void, private readonly settings: () => Promise<{ model: unknown; cleanup: unknown }>) {}
 
   private modelDir(id: SpeechModelId): string {
     return findSpeechModel(id).bundled ? path.join(speechRoot(), 'models', id) : path.join(app.getPath('userData'), 'speech-models', id);
@@ -115,7 +117,7 @@ export class DictationService {
   // ----- dictation -----------------------------------------------------------------------------
 
   private async pickModel(): Promise<SpeechModelId> {
-    const id = await this.chosenModel();
+    const id = (await this.settings()).model;
     // A model that was removed or didn't finish downloading falls back to the built-in one.
     if (isSpeechModelId(id) && (await modelInstalled(this.modelDir(id), findSpeechModel(id)))) return id;
     return 'english';
@@ -135,6 +137,7 @@ export class DictationService {
         if (m.type === 'ready') {
           clearTimeout(timer);
           this.loaded = true;
+          child.postMessage({ type: 'cleanup', how: this.cleanup } satisfies ToSpeech);
           for (const samples of this.waiting) child.postMessage({ type: 'audio', samples } satisfies ToSpeech);
           this.waiting = [];
           this.waitingSamples = 0;
@@ -180,6 +183,8 @@ export class DictationService {
     this.active = true;
     try {
       const model = await this.pickModel();
+      this.cleanup = cleanupOf((await this.settings()).cleanup);
+      if (this.loaded && this.childModel === model) this.child?.postMessage({ type: 'cleanup', how: this.cleanup } satisfies ToSpeech);
       if (!this.active) return { ok: false };
       await this.load(model);
       return { ok: true, model };

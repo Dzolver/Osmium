@@ -60,6 +60,7 @@ interface NoteWorkspaceProps {
   onLockedEditBlocked?: (lock: TextSelectionLock) => void;
   onSyncError?: (message: string) => void;
   onOpenHistory?: (path: string) => void;
+  onExport?: (path: string) => void;
   onRecorderOpened?: () => void;
   /** Settings → Notes. */
   onOpenNoteSettings: () => void;
@@ -100,6 +101,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   onLockedEditBlocked,
   onSyncError,
   onOpenHistory,
+  onExport,
   onRecorderOpened,
   onOpenNoteSettings,
   onViewModeChange,
@@ -260,6 +262,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
         isStarred={isStarred}
         onToggleStar={() => onToggleStar(notePath)}
         onOpenHistory={() => onOpenHistory?.(notePath)}
+        onExport={() => onExport?.(notePath)}
         onOpenLocalGraph={() => onOpenLocalGraph(notePath)}
       />
 

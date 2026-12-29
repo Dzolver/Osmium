@@ -3,7 +3,7 @@
 // Needs playwright-core (PLAYWRIGHT=<path to playwright-core/index.mjs> or a local install), ffmpeg on
 // PATH, and a display (xvfb-run on Linux). OSM_EXE=<packaged binary> captures a packaged build;
 // OSM_ARGS=<more switches> helps on computers without a graphics card (maps need WebGL 2).
-// `node capture.mjs maps` makes only the pictures of sheets and maps.
+// `node capture.mjs maps` makes only the pictures of sheets and maps, `export` only the one of the export window.
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -49,8 +49,30 @@ const picture = async (from, name) => {
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', png, '-vf', 'scale=1920:-2', '-c:v', 'libwebp', '-quality', '80', path.join(out, `${name}.webp`)]);
   console.log('shot', name);
 };
-if (process.argv[2] !== 'maps') await rest();
-await sheetsAndMaps();
+async function exportWindow() {
+  const [app, win] = await launch();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 810));
+  await win.waitForSelector('.tree-row', { timeout: 120000 });
+  await win.waitForTimeout(800);
+  await win.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+p`);
+  await win.waitForSelector('.command-palette', { timeout: 5000 });
+  await win.keyboard.type('Export the whole vault');
+  await win.waitForTimeout(400);
+  await win.keyboard.press('Enter');
+  await win.waitForSelector('.export-list li');
+  await win.click('.export-looks button:has-text("Novel")');
+  await picture(app, 'export');
+  await app.close();
+}
+const part = process.argv[2];
+if (part === 'export') await exportWindow();
+else {
+  if (part !== 'maps') {
+    await rest();
+    await exportWindow();
+  }
+  await sheetsAndMaps();
+}
 if (errors.length) console.log('page errors:', errors);
 await fs.rm(home, { recursive: true, force: true });
 

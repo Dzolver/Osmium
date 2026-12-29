@@ -2,6 +2,16 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.32.0 — Export (2026-12-29)
+
+- **Export:** New: save notes as PDF, Word, EPUB or a web page. Choose one note, a folder or the whole vault, from the ⋯ menu of a note, a right-click in the file list or the command palette.
+- **Looks and pages:** New: three looks: document, novel and manuscript. Choose the page size (A4, Letter, A5, 6 × 9), font and text size, a title page and contents with page numbers. Drag notes into the order you want.
+- **What comes along:** Pictures, maps, sheets, tables, code and columns are in the export. Links between exported notes work in it. Tags are left out unless you want them.
+- **Dictation: numbers:** New: numbers are written as digits: 2016, 1.5 million, 25%, 5:30, March 3. Counts below ten stay words. English only; switch it off in Settings, under Notes.
+- **Dictation: clean text:** New: “uh”, “um”, “oh” and words said twice are left out. English only; switch it off in Settings, under Notes.
+- **Dictation: sentences:** Fixed: long speech is no longer cut in the middle of a sentence, a short pause no longer ends one that goes on with “and” or “because”, and spoken questions get a question mark.
+- **Claude (MCP):** New tool osmium_export: opens the export window with your notes, format and look filled in. You press Export and choose where to save.
+
 ## 0.31.0 — Maps in Notes (2026-12-29)
 
 - **Find on the map:** New: search notes, places and borders in the map and go straight to them, also on other maps. Ctrl+F opens it. A button shows or hides the borders.

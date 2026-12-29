@@ -9,6 +9,7 @@ import {
   ChevronsUpDown,
   FileImage,
   FileMusic,
+  FileDown,
   FilePlus,
   FileText,
   FolderPlus,
@@ -39,6 +40,8 @@ interface FileExplorerProps {
   onCreateKanban: (folderPath: string) => void;
   onCreateMap: (folderPath: string) => void;
   onCreateSheet: (folderPath: string) => void;
+  /** A note, a folder, or '' for everything. */
+  onExport: (path: string) => void;
   onRenameRequest: (entry: VaultEntry) => void;
   onMoveEntry: (oldPath: string, targetFolder: string) => void;
   onDeleteEntry: (entry: VaultEntry) => void;
@@ -152,6 +155,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   onCreateMap,
   onCreateKanban,
   onCreateSheet,
+  onExport,
   onRenameRequest,
   onMoveEntry,
   onDeleteEntry,
@@ -405,7 +409,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             className="context-menu"
             style={{
               left: Math.min(contextMenu.x, window.innerWidth - 210),
-              top: Math.min(contextMenu.y, window.innerHeight - 230),
+              top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - (contextMenu.entry ? 385 : 270))),
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -499,6 +503,19 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             >
               <Sheet size={14} /> New Sheet
             </button>
+
+            {(!contextMenu.entry || contextMenu.entry.kind === 'markdown' || contextMenu.entry.kind === 'folder') && (
+              <button
+                className="context-menu-item"
+                onClick={() => {
+                  const target = contextMenu.entry?.path ?? '';
+                  setContextMenu(null);
+                  onExport(target);
+                }}
+              >
+                <FileDown size={14} /> Export…
+              </button>
+            )}
 
             {contextMenu.entry && (
               <>

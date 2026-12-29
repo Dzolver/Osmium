@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, Trash2, X } from 'lucide-react';
 import { useSpeechModels } from '../../dictation/useSpeechModels';
+import { cleanupOf, type DictationCleanup } from '../../../shared/speechCleanup';
 import { DEFAULT_SPEECH_MODEL, SPEECH_MODELS } from '../../../shared/speechModels';
 
 const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
@@ -8,6 +9,13 @@ const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 /** Settings → Notes → Dictation (0.15): which speech model to use, and getting or removing them. */
 export const DictationSettings: React.FC<{ onToast: (message: string) => void }> = ({ onToast }) => {
   const { models, active, choose } = useSpeechModels();
+  const [cleanup, setCleanup] = useState<DictationCleanup>(() => cleanupOf(null));
+  useEffect(() => void window.osmium.getAppConfig().then((c) => setCleanup(cleanupOf(c.dictation))), []);
+  const change = (part: Partial<DictationCleanup>) => {
+    const next = { ...cleanup, ...part };
+    setCleanup(next);
+    void window.osmium.saveAppConfig({ dictation: next });
+  };
   return (
     <section>
       <div className="settings-label">Dictation</div>
@@ -64,6 +72,20 @@ export const DictationSettings: React.FC<{ onToast: (message: string) => void }>
           );
         })}
       </div>
+      <label className="speech-option">
+        <input type="checkbox" checked={cleanup.numbers} onChange={(e) => change({ numbers: e.target.checked })} />
+        <span>
+          Write numbers as digits
+          <small>“two thousand and sixteen” becomes 2016. Counts below ten stay words. English only.</small>
+        </span>
+      </label>
+      <label className="speech-option">
+        <input type="checkbox" checked={cleanup.fillers} onChange={(e) => change({ fillers: e.target.checked })} />
+        <span>
+          Leave out “uh”, “um” and repeated words
+          <small>Also when a word breaks off and starts again. English only.</small>
+        </span>
+      </label>
       <div className="settings-hint">
         Your voice is turned into text on this computer and is never sent anywhere or saved. Downloads come from the open-source sherpa-onnx project on GitHub and are checked before
         use.

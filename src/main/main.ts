@@ -28,9 +28,11 @@ import type {
 } from '../shared/types';
 import { cleanNoteMargins, cleanTextStyles } from '../shared/textStyles';
 import { isSpeechModelId } from '../shared/speechModels';
+import { cleanupOf } from '../shared/speechCleanup';
 import { clampUiScale } from '../shared/uiScale';
 import { DEFAULT_THEME_SETTINGS, isColorSafeTheme, resolveTheme } from '../shared/themes';
 import { createSampleWorldbuildingVault } from './services/sampleVault';
+import { fontCss, printPdf } from './services/exportService';
 import { DictationService } from './services/dictationService';
 import {
   createSignedOwnership,
@@ -104,7 +106,10 @@ const dictationService = new DictationService((ev) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('osmium:dictationEvent', ev);
   }
-}, async () => (await readAppConfig()).speechModel);
+}, async () => {
+  const c = await readAppConfig();
+  return { model: c.speechModel, cleanup: c.dictation };
+});
 
 /**
  * Vault snapshots go to the window as deltas: only what changed since the last one it got
@@ -261,6 +266,7 @@ async function readAppConfig(): Promise<AppConfig> {
       textStyles: cleanTextStyles(parsed.textStyles),
       noteMargins: cleanNoteMargins(parsed.noteMargins),
       speechModel: isSpeechModelId(parsed.speechModel) ? parsed.speechModel : undefined,
+      dictation: cleanupOf(parsed.dictation),
       updateFeedUrl: typeof parsed.updateFeedUrl === 'string' ? parsed.updateFeedUrl : '',
       lastSeenVersion:
         typeof parsed.lastSeenVersion === 'string' ? parsed.lastSeenVersion : undefined,
@@ -633,6 +639,7 @@ function registerIpcHandlers(): void {
         textStyles?: unknown;
         noteMargins?: unknown;
         speechModel?: unknown;
+        dictation?: unknown;
         updateFeedUrl?: string;
         lastSeenVersion?: string;
         tourSeen?: boolean;
@@ -661,6 +668,7 @@ function registerIpcHandlers(): void {
         ...(partial.textStyles !== undefined ? { textStyles: cleanTextStyles(partial.textStyles) } : {}),
         ...(partial.noteMargins !== undefined ? { noteMargins: cleanNoteMargins(partial.noteMargins) } : {}),
         ...(isSpeechModelId(partial.speechModel) ? { speechModel: partial.speechModel } : {}),
+        ...(partial.dictation ? { dictation: cleanupOf(partial.dictation) } : {}),
         ...(partial.updateFeedUrl !== undefined ? { updateFeedUrl: partial.updateFeedUrl } : {}),
         ...(partial.lastSeenVersion !== undefined
           ? { lastSeenVersion: partial.lastSeenVersion }
@@ -996,6 +1004,37 @@ function registerIpcHandlers(): void {
     await fs.writeFile(target, bytes);
     return true;
   });
+  // Notes exported as documents. As above: the person picks the place, and the content must be what the ending says.
+  const DOCUMENTS: Record<string, { name: string; is: (b: Buffer) => boolean }> = {
+    pdf: { name: 'PDF', is: (b) => b.subarray(0, 5).toString('latin1') === '%PDF-' },
+    docx: { name: 'Word document', is: (b) => b.subarray(0, 4).toString('latin1') === 'PK\u0003\u0004' && b.includes('word/document.xml') },
+    epub: { name: 'EPUB book', is: (b) => b.subarray(0, 4).toString('latin1') === 'PK\u0003\u0004' && b.subarray(0, 120).includes('application/epub+zip') },
+    html: { name: 'Web page', is: (b) => /^<!doctype html>/i.test(b.subarray(0, 15).toString('latin1')) },
+  };
+  let lastExport: string | null = null;
+  secureHandle('osmium:saveDocument', async (_e, name: unknown, bytes: unknown, format: unknown): Promise<string | null> => {
+    const kind = typeof format === 'string' && Object.hasOwn(DOCUMENTS, format) ? DOCUMENTS[format] : null;
+    if (!kind || !(bytes instanceof Uint8Array) || bytes.length > 2 * MAX_EXPORT_BYTES || !kind.is(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))) throw new Error('This document can’t be saved.');
+    const base = (typeof name === 'string' ? name : '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+|\.+$/g, '').slice(0, 100) || 'Notes';
+    const ext = format as string;
+    const options = { title: 'Export', defaultPath: `${base}.${ext}`, filters: [{ name: kind.name, extensions: [ext] }] };
+    const res = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);
+    if (res.canceled || !res.filePath) return null;
+    const target = path.extname(res.filePath).toLowerCase() === `.${ext}` ? res.filePath : `${res.filePath}.${ext}`;
+    try {
+      await fs.writeFile(target, bytes);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      throw new Error(code === 'EBUSY' || code === 'EPERM' ? 'The file is open in another app. Close it there, or save under another name.' : 'The file could not be saved there.');
+    }
+    lastExport = target;
+    return path.basename(target);
+  });
+  secureHandle('osmium:showExport', (): void => {
+    if (lastExport) shell.showItemInFolder(lastExport);
+  });
+  secureHandle('osmium:printPdf', (_e, html: unknown) => printPdf(html));
+  secureHandle('osmium:exportFonts', (_e, families: unknown) => fontCss(path.join(process.env.OSMIUM_APP_ROOT || path.resolve(__dirname, '..'), 'dist', 'assets'), families));
   secureHandle('osmium:copyPicture', (_e, png: unknown): void => {
     if (!(png instanceof Uint8Array) || png.length > MAX_EXPORT_BYTES || !startsWith(png, PNG_SIGNATURE)) throw new Error('No picture to copy.');
     clipboard.writeImage(nativeImage.createFromBuffer(Buffer.from(png)));

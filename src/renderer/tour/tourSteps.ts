@@ -82,6 +82,16 @@ export const TOUR_STEPS: TourStep[] = [
     shot: shot('writing'),
   },
   {
+    id: 'export',
+    part: 'Notes',
+    title: 'Export a note or a whole book',
+    body: [
+      'Open the ⋯ menu of a note and choose Export, or right-click a folder in the file list. You get a PDF, a Word document, an EPUB or a web page.',
+      'Pick a look (document, novel or manuscript), and drag the notes into the order you want. Maps, sheets and pictures come along.',
+    ],
+    shot: shot('export'),
+  },
+  {
     id: 'workspace',
     part: 'Notes',
     title: 'Make it comfortable',

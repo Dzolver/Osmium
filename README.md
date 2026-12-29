@@ -40,6 +40,18 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.32.0
+
+- **Export.** New: save notes as PDF, Word, EPUB or a web page. Choose one note, a folder or the whole vault, from the ⋯ menu of a note, a right-click in the file list or the command palette.
+- **Looks and pages.** New: three looks: document, novel and manuscript. Choose the page size (A4, Letter, A5, 6 × 9), font and text size, a title page and contents with page numbers. Drag notes into the order you want.
+- **What comes along.** Pictures, maps, sheets, tables, code and columns are in the export. Links between exported notes work in it. Tags are left out unless you want them.
+- **Dictation: numbers.** New: numbers are written as digits: 2016, 1.5 million, 25%, 5:30, March 3. Counts below ten stay words. English only; switch it off in Settings, under Notes.
+- **Dictation: clean text.** New: “uh”, “um”, “oh” and words said twice are left out. English only; switch it off in Settings, under Notes.
+- **Dictation: sentences.** Fixed: long speech is no longer cut in the middle of a sentence, a short pause no longer ends one that goes on with “and” or “because”, and spoken questions get a question mark.
+- **Claude (MCP).** New tool osmium_export: opens the export window with your notes, format and look filled in. You press Export and choose where to save.
+
+Guide: [docs/EXPORT.md](docs/EXPORT.md).
+
 ## What's new in 0.31.0
 
 - **Find on the map.** New: search notes, places and borders in the map and go straight to them, also on other maps. Ctrl+F opens it. A button shows or hides the borders.
@@ -200,6 +212,7 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 - **Local-first vaults** — a vault is just a folder. File tree with drag-and-drop, rename with automatic `[[wikilink]]` / canvas / kanban link rewriting, safe trash deletion, live filesystem watching.
 - **CodeMirror 6 editor** — Live Preview, Source, Reading and two-page Book modes; tables with drag-to-reorder rows/columns; page breaks (`---pagebreak---`); columns (`:::columns 2`); colored text; Fix Grammar / Summarize context actions.
 - **Relationship graph** — fluid force-directed graph with global and local views, hover previews, `folder:` / `path:` / `tag:` / `prop:` filters, colour groups (or colour by folder), node shapes and styles, opacity, curved links, link pulses, physics presets, pinning, minimap and saved views.
+- **Export** — a note, a folder or the whole vault as PDF, Word, EPUB or a web page, as a document, a novel or a manuscript. See [docs/EXPORT.md](docs/EXPORT.md).
 - **Maps** (`.osmap`) — draw your world, put notes on it, get location tags by themselves and travel from a world into its towns. See [docs/MAPS.md](docs/MAPS.md).
 - **Sheets** (`.xlsx`, `.csv`) — show a spreadsheet inside a note, search it and edit it with formulas. See [docs/SHEETS.md](docs/SHEETS.md).
 - **Moodboard** (`.canvas`) — cards, flowchart shapes, sticky notes, frames, images, notes and note maps, joined by arrows. Right-click to add; templates to start from; present the frames or save a PNG or PDF. See [docs/MOODBOARD.md](docs/MOODBOARD.md).

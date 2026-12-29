@@ -52,6 +52,7 @@ export interface OsmiumAPI {
     textStyles?: TextStyles;
     noteMargins?: NoteMargins;
     speechModel?: string;
+    dictation?: import('./speechCleanup').DictationCleanup;
     updateFeedUrl?: string;
     lastSeenVersion?: string;
     tourSeen?: boolean;
@@ -89,6 +90,14 @@ export interface OsmiumAPI {
   saveImageAttachment: (bytes: Uint8Array, notePath: string | null) => Promise<{ path: string; snapshot: VaultSnapshot }>;
   /** Ask where to save a picture (PNG) or PDF made in the window. False when cancelled. */
   saveExport: (name: string, bytes: Uint8Array) => Promise<boolean>;
+  /** Asks where to save an exported document; the file's name, or null when cancelled. */
+  saveDocument: (name: string, bytes: Uint8Array, format: import('./export/book').ExportFormat) => Promise<string | null>;
+  /** Shows the document saved last in the file manager. */
+  showExport: () => Promise<void>;
+  /** Prints a page made by the export to PDF. */
+  printPdf: (html: string) => Promise<Uint8Array>;
+  /** `@font-face` rules with the bundled fonts inside. */
+  exportFonts: (families: string[]) => Promise<string>;
   readSheet: (relativePath: string) => Promise<SheetFile>;
   /** `stamp` is the version the changes were made to; a file changed since then is not overwritten. */
   saveSheet: (relativePath: string, bytes: Uint8Array, stamp: string) => Promise<SheetSaveResult>;

@@ -4879,6 +4879,24 @@ html[data-appearance='eink'] :is(.cm-osm-code, .cm-live-code, .markdown-reading 
   line-height: 1.45;
   color: var(--text-secondary);
 }
+.speech-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.speech-option span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.speech-option small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
 .speech-row small.nd-error {
   color: var(--accent-rose);
 }

@@ -93,6 +93,21 @@ export interface McpApprovalDecision {
   trustSession?: boolean;
 }
 
+/** What the export dialog opens with (0.32). */
+export interface ExportPreset {
+  /** A note, a folder, or '' for the whole vault. */
+  scope: string;
+  /** Notes in a given order, instead of everything in `scope`. */
+  paths?: string[];
+  title?: string;
+  author?: string;
+  format?: import('./export/book').ExportFormat;
+  look?: import('./export/book').ExportLook;
+  page?: import('./export/book').PageSize;
+  titlePage?: boolean;
+  contents?: boolean;
+}
+
 /** Commands Claude can ask the Osmium UI (renderer) to perform. */
 export type McpUiCommand =
   | { kind: 'getActiveContext' }
@@ -104,6 +119,8 @@ export type McpUiCommand =
   | { kind: 'toast'; message: string }
   | { kind: 'openGallery'; focusPath?: string | null }
   | { kind: 'openView'; view: 'chronology' | 'strata' | 'graph' | 'gallery' | 'start' }
+  /** Open the export dialog, filled in. The person looks it over, exports and picks the place. */
+  | { kind: 'openExport'; preset: ExportPreset }
   /** Change cells of a sheet in the window, where formulas are worked out. `create` makes the file first. */
   | { kind: 'editSheet'; path: string; edits: SheetEdits; create?: boolean }
   /** Compress image bytes in the window (WebP, balanced); returns { base64, ext }. */

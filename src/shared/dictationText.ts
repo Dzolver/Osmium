@@ -18,12 +18,29 @@ export interface JoinInput {
   pause: number | null;
 }
 
+/** Words that carry on the sentence before them. */
+const CARRIES_ON = new Set('and or because which who whose whom than until of into'.split(' '));
+const SPOKEN_QUESTION =
+  /^(?:(?:who|what|where|when|why|how)(?: \p{L}+)? (?:is|are|was|were|do|does|did|can|could|will|would|should|have|has) (?:i|you|we|they|he|she|it|the|this|that|there|your|my)|(?:do|does|did|are|is|was|can|could|will|would|have|has) (?:i|you|we|they|he|she|it|there|this|that))\b/iu;
+
+/** What to do at the cursor: take back `back` characters, then insert `insert`. */
+export function joinDictationEdit(input: JoinInput): { back: number; insert: string } {
+  const { before, text, pause } = input;
+  const first = /^\p{L}+/u.exec(text.trim())?.[0] ?? '';
+  // Models end every phrase with a full stop, also when someone only paused to think: "He left. | And
+  // never came back" is one sentence.
+  if (pause !== null && pause > 0.05 && pause < SENTENCE_PAUSE && /[\p{L}\p{N}]{2}\.$/u.test(before) && CARRIES_ON.has(first.toLowerCase()) && !/^[^.!]*\?/.test(text))
+    return { back: 1, insert: joinDictation({ ...input, before: before.slice(0, -1) }) };
+  return { back: 0, insert: joinDictation(input) };
+}
+
 export function joinDictation({ before, text, pause }: JoinInput): string {
   const line = before.slice(before.lastIndexOf('\n') + 1);
   const last = before.slice(-1);
   const open = pause !== null && line.trim() !== '' && !ENDS.test(before.trimEnd()) && /[\p{L}\p{N}"'”’)\]]$/u.test(before.trimEnd());
   const cjk = NO_SPACES.test(last);
-  const stop = open && pause! >= SENTENCE_PAUSE ? (cjk ? '。' : '.') : '';
+  const sentence = line.slice(Math.max(line.lastIndexOf('. '), line.lastIndexOf('! '), line.lastIndexOf('? ')) + 1).trim();
+  const stop = open && pause! >= SENTENCE_PAUSE ? (cjk ? '。' : SPOKEN_QUESTION.test(sentence) ? '?' : '.') : '';
   let t = text.replace(/\s+/g, ' ').trim();
   if (!/[\p{L}\p{N}]/u.test(t)) t = '';
 

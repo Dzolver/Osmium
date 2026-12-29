@@ -76,6 +76,13 @@ Press **Dictate** (Ctrl+Shift+D), or make a **voice note** and press **Record**.
 | Korean | Korean | 330 MB |
 | Japanese and Chinese | Japanese, Mandarin, Cantonese, some English | 163 MB |
 
+Two switches below the models clean up what you say. They apply to English; other languages are written as the model hears them.
+
+- **Write numbers as digits:** "two thousand and sixteen" → 2016, "nineteen eighty four" → 1984, "three point five million" → 3.5 million, "twenty five percent" → 25%, "at five thirty" → 5:30, "March third" → March 3, "the twenty first king" → the 21st king. Counts below ten stay words ("one man and two women"), except in front of units and after words like chapter or page.
+- **Leave out "uh", "um" and repeated words:** also "oh" where it only fills a pause ("Oh no" stays), and words that break off and start again. Words that people do say twice ("very very", "had had") and names stay.
+
+Whole sentences work best: Osmium writes a sentence once it is complete, so keep speaking through short pauses.
+
 Recognition runs in a separate process on your computer. Audio is never sent anywhere or saved. Models are downloaded only when you ask, from the sherpa-onnx project's GitHub releases, and each file is checked against a SHA-256 hash that ships with Osmium. They are kept in Osmium's data folder and can be removed in the same place. Credits and licenses: [SPEECH-NOTICES.md](SPEECH-NOTICES.md).
 
 ## Templates

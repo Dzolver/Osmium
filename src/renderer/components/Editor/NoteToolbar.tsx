@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  BookOpen, BookOpenCheck, Braces, CalendarClock, CheckSquare, Code2, Columns2, Columns3, Ellipsis, Flag, GitFork, History, ImagePlus, Link2,
+  BookOpen, BookOpenCheck, Braces, CalendarClock, CheckSquare, Code2, Columns2, Columns3, Ellipsis, FileDown, Flag, GitFork, History, ImagePlus, Link2,
   List, ListOrdered, Mic, MicOff, PenLine, SeparatorHorizontal, Star, Table, Underline, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import type { EditorViewMode } from '../../../shared/types';
@@ -33,6 +33,7 @@ interface Props {
   isStarred: boolean;
   onToggleStar: () => void;
   onOpenHistory: () => void;
+  onExport: () => void;
   onOpenLocalGraph: () => void;
 }
 
@@ -177,6 +178,7 @@ export const NoteToolbar: React.FC<Props> = (p) => {
                 {p.isStarred ? 'Remove the star' : 'Star this note'}
               </MenuItem>
               <MenuItem icon={<History size={15} />} onPick={go(p.onOpenHistory)}>Version history</MenuItem>
+              <MenuItem icon={<FileDown size={15} />} onPick={go(p.onExport)}>Export…</MenuItem>
               <MenuItem icon={<GitFork size={15} />} onPick={go(p.onOpenLocalGraph)}>Graph around this note</MenuItem>
               <div className="menu-sep" />
               <div className="tool-zoom">

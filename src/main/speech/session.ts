@@ -8,6 +8,7 @@ import { OfflineRecognizer } from 'sherpa-onnx-node/non-streaming-asr.js';
 // @ts-expect-error (as above)
 import { Vad } from 'sherpa-onnx-node/vad.js';
 import path from 'node:path';
+import { cleanDictation, DEFAULT_CLEANUP, looksEnglish, type DictationCleanup } from '../../shared/speechCleanup';
 import type { SpeechModel } from '../../shared/speechModels';
 
 const RATE = 16000;
@@ -19,8 +20,19 @@ const MAX_SPEECH = 18;
  * preview shows the words meanwhile, so waiting this long isn't noticeable.
  */
 const PHRASE_PAUSE = 1.25;
-/** …but a phrase this long ends at the next short pause. */
+/** …but once it is this long, its finished sentences are written, */
 const LONG_PHRASE = 10;
+/** and when no sentence ends in it, everything is, at the next short pause. */
+const LONGEST_PHRASE = 24;
+/** "Dr.", "p.m." and the like don't end a sentence. */
+const ABBREVIATION = /(?:^|\s)(?:(?:\p{L}\.)+|Mr\.|Mrs\.|Ms\.|Dr\.|St\.|vs\.|etc\.|Prof\.)$/iu;
+
+interface Heard {
+  text: string;
+  tokens: string[];
+  /** Seconds at which each token starts. */
+  times: number[];
+}
 
 export interface SessionEvents {
   interim: (text: string) => void;
@@ -49,7 +61,7 @@ export class SpeechSession {
   private readonly recognizer;
   private readonly vad;
   /** Recent audio, and the position of its first sample since the start. */
-  private audio = new Float32Array(RATE * (MAX_SPEECH + LONG_PHRASE + 12));
+  private audio = new Float32Array(RATE * (MAX_SPEECH + LONGEST_PHRASE + 18));
   private used = 0;
   private origin = 0;
   private rest = new Float32Array(0);
@@ -60,8 +72,11 @@ export class SpeechSession {
   private lastInterimAt = 0;
   private interimCost = 0;
   private interimText = '';
+  cleanup: DictationCleanup = DEFAULT_CLEANUP;
+  /** Whether the last phrase was English; short ones can't tell by themselves. */
+  private english = true;
 
-  constructor(model: SpeechModel, dir: string, vadFile: string, threads: number, private readonly on: SessionEvents) {
+  constructor(private readonly model: SpeechModel, dir: string, vadFile: string, threads: number, private readonly on: SessionEvents) {
     this.recognizer = new OfflineRecognizer({
       featConfig: { sampleRate: RATE, featureDim: 80 },
       modelConfig: { ...modelConfig(model, dir), numThreads: threads, provider: 'cpu', debug: 0 },
@@ -76,11 +91,19 @@ export class SpeechSession {
     this.recognize(new Float32Array(RATE)); // the first run is slow; get it out of the way
   }
 
-  private recognize(samples: Float32Array): string {
+  private recognize(samples: Float32Array): Heard {
     const stream = this.recognizer.createStream();
     stream.acceptWaveform({ sampleRate: RATE, samples });
     this.recognizer.decode(stream);
-    return String(this.recognizer.getResult(stream).text ?? '').trim();
+    const r = this.recognizer.getResult(stream) as { text?: string; tokens?: string[]; timestamps?: ArrayLike<number> };
+    return { text: String(r.text ?? '').trim(), tokens: r.tokens ?? [], times: Array.from(r.timestamps ?? []) };
+  }
+
+  private clean(text: string): string {
+    if (this.model.id === 'english') this.english = true;
+    else if (this.model.id === 'best') this.english = looksEnglish(text, this.english);
+    else this.english = looksEnglish(text, false);
+    return cleanDictation(text, this.cleanup, this.english);
   }
 
   private get position(): number {
@@ -134,14 +157,53 @@ export class SpeechSession {
       this.vad.pop();
       if (this.to < 0) this.from = seg.start;
       this.to = seg.start + seg.samples.length;
-      if (this.to - this.from >= RATE * LONG_PHRASE) this.endPhrase();
+      if (this.to - this.from >= RATE * LONGEST_PHRASE) this.endPhrase();
+      else if (this.to - this.from >= RATE * LONG_PHRASE) this.endSentences();
     }
+  }
+
+  /**
+   * Someone who speaks without long pauses: write the sentences that are complete, and hear the rest
+   * again together with what follows, so no sentence is torn apart.
+   */
+  private endSentences(): void {
+    const start = Math.max(this.origin, this.from - RATE * 0.2);
+    const { tokens, times } = this.recognize(this.slice(start, this.to + RATE * 0.2));
+    if (times.length !== tokens.length) return;
+    const plain = tokens.map((t) => t.replace(/\u2581/g, ' '));
+    for (let k = plain.length - 2; k > 0; k--) {
+      if (!/[.!?]$/.test(plain[k]) || !/^ /.test(plain[k + 1])) continue;
+      const said = plain.slice(0, k + 1).join('').trim();
+      if (ABBREVIATION.test(said)) continue;
+      const cut = this.quietest(start + times[k] * RATE, start + (times[k + 1] + 0.16) * RATE);
+      if (cut - this.from < RATE * 2 || this.to - cut < RATE * 0.3) continue;
+      const text = this.clean(said);
+      const pause = this.lastEnd === null ? null : Math.max(0, (this.from - this.lastEnd) / RATE);
+      if (text) this.on.final(text, pause);
+      this.from = cut;
+      this.lastEnd = cut;
+      this.interimText = '';
+      return;
+    }
+  }
+
+  /** The quietest moment between two positions: the token times aren't exact enough to cut at. */
+  private quietest(from: number, to: number): number {
+    const step = RATE / 100;
+    let best = Math.round((from + to) / 2);
+    let least = Infinity;
+    for (let at = Math.round(from); at < to; at += step) {
+      let sum = 0;
+      for (const v of this.slice(at - step * 2, at + step * 2)) sum += v * v;
+      if (sum < least) (least = sum), (best = at);
+    }
+    return best;
   }
 
   private endPhrase(): void {
     if (this.to < 0) return;
     // A little extra at both ends keeps soft first and last sounds.
-    const text = this.recognize(this.slice(this.from - RATE * 0.2, this.to + RATE * 0.2));
+    const text = this.clean(this.recognize(this.slice(Math.max(this.from - RATE * 0.2, this.lastEnd ?? 0), this.to + RATE * 0.2)).text);
     const pause = this.lastEnd === null ? null : Math.max(0, (this.from - this.lastEnd) / RATE);
     if (text) {
       this.lastEnd = this.to;
@@ -157,7 +219,7 @@ export class SpeechSession {
     // On a slow computer the preview updates less often, so it never delays the final text.
     if (now - this.lastInterimAt < Math.max(350, this.interimCost * 3)) return;
     if (to - this.from < RATE * 0.5) return;
-    const text = this.recognize(this.slice(this.from - RATE * 0.2, to));
+    const text = this.clean(this.recognize(this.slice(Math.max(this.from - RATE * 0.2, this.lastEnd ?? 0), to)).text);
     this.lastInterimAt = Date.now();
     this.interimCost = this.lastInterimAt - now;
     if (text !== this.interimText) {
