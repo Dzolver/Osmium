@@ -3,7 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { areaKm, describeMap, SKETCH_KEY, sketchMap } from '../../shared/map/describe';
 import { bordersAt, locationTag, mapPaths, pinNames, spotOf, type MapFacts } from '../../shared/map/locations';
-import { cleanName, commitMap, copyGround, newMapId, parseMap, serializeMap, takeLists, worldOf } from '../../shared/map/mapDoc';
+import { cleanName, commitMap, copyGround, newMapId, parseMap, readText, serializeMap, takeLists, worldOf } from '../../shared/map/mapDoc';
 import { chaikin, polygonMiddle, resample, rng, simplify, type Pt } from '../../shared/map/mapMath';
 import { BORDER_COLORS, isMapPath, MAP_LANDS, MAP_PAPERS, ROAD_KINDS, type MapDoc, type MapLand, type MapPaper, type MapPlace, type MapStamp, type RoadKind } from '../../shared/map/mapTypes';
 import { newMap, withGround, type MapScale, type MapStart } from '../../shared/map/newMap';
@@ -11,6 +11,7 @@ import { aboutPath, aboutText } from '../../shared/map/about';
 import { cornerNotations, isNotation, kmText, NOTATIONS, scaleOf } from '../../shared/map/notations';
 import { AFLOAT, packOf, settlement, STAMP_PACKS, STARTER_PACK } from '../../shared/map/stamps';
 import type { BrushShape, Terrain, World } from '../../shared/map/world';
+import { FONT_CATALOG } from '../../shared/fonts';
 import { McpPolicyError, type McpRuntime } from './mcpRuntime';
 import type { VaultSnapshot } from '../../shared/types';
 
@@ -68,9 +69,30 @@ interface Args {
   removeStamps?: Array<{ x: number; y: number; radius: number; stamp?: string }>;
   addLines?: Array<{ points: Pt[]; width?: number }>;
   addSettlements?: Array<{ kind: 'village' | 'town' | 'city'; at: string | Pt; size?: number }>;
+  addTexts?: Array<{ text: string; x: number; y: number } & TextLook>;
+  updateTexts?: Array<{ id: string; text?: string; x?: number; y?: number } & TextLook>;
   removeIds?: string[];
   takeOffNotes?: string[];
 }
+interface TextLook { height?: number; turn?: number; arch?: number; spacing?: number; font?: string; color?: string; opacity?: number; outline?: string | null; bold?: boolean; italic?: boolean }
+const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const textLook = {
+  height: z.number().min(2).max(4000).optional().describe('Height of the letters in map pixels; 60 unless set. On a world 200 for a continent, 60 for a landmark'),
+  turn: z.number().min(-180).max(180).optional().describe('Degrees, clockwise'),
+  arch: z.number().min(-340).max(340).optional().describe('Degrees of a circle the text covers; above 0 its middle is highest'),
+  spacing: z.number().min(-10).max(200).optional().describe('Space between letters in hundredths of the height; 20 to 40 suits large areas'),
+  font: z.enum(FONT_CATALOG.map((f) => f.id) as [string, ...string[]]).optional(),
+  color: color.optional().describe('#rrggbb'),
+  opacity: z.number().min(0.05).max(1).optional(),
+  outline: color.nullable().optional().describe('Color of the outline; null for none'),
+  bold: z.boolean().optional(),
+  italic: z.boolean().optional(),
+};
+/** What was asked for, in the words of the map file. */
+const lookOf = (t: TextLook) => {
+  const all = { z: t.height, a: t.turn, b: t.arch, g: t.spacing, f: t.font, c: t.color, o: t.opacity, h: t.outline, w: t.bold, i: t.italic };
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined));
+};
 const SIZE = { small: 1, medium: 2, large: 3 } as const;
 
 export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
@@ -111,6 +133,7 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
       land: { key: SKETCH_KEY, columnWidth: r(step), rowHeight: r(step * 2), rows },
       places: doc.places.map((p) => ({ id: p.id, name: p.name, at: spotOf(p).map(r), ...(p.map ? { leadsTo: p.map } : {}), inside: bordersAt(doc.borders, ...spotOf(p)).map((b) => b.name) })),
       borders: doc.borders.map((b) => ({ id: b.id, name: b.name, color: BORDER_COLORS[b.c].name, middle: polygonMiddle(b.p).map(r), km2: r(areaKm(doc, b.p)) })),
+      texts: doc.texts.map((t) => ({ id: t.id, text: t.t, at: [r(t.x), r(t.y)], height: r(t.z), ...(t.a ? { turn: t.a } : {}), ...(t.b ? { arch: t.b } : {}), font: t.f, color: t.c, ...(t.o ? { opacity: t.o } : {}) })),
       notes: doc.notes.map((n) => ({ id: n.id, note: n.file, at: [r(n.x), r(n.y)], locationTag: locationTag([...names, ...pinNames(doc, n)]) })),
       roads: doc.roads.length > 60 ? `${doc.roads.length} roads` : doc.roads.map((q) => ({ id: q.id, kind: q.k, from: q.p[0].slice(0, 2).map(r), to: q.p[q.p.length - 1].slice(0, 2).map(r) })),
       rivers: doc.rivers.slice().sort((p, q) => q.p.length - p.p.length).slice(0, 30).map((q) => ({ id: q.id, from: q.p[0].slice(0, 2).map(r), to: q.p[q.p.length - 1].slice(0, 2).map(r) })),
@@ -125,7 +148,7 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
     {
       title: 'Map',
       description:
-        'Look at, create or change maps (.osmap) of the world: land, heights, rivers, painted ground, places, borders, roads, stamps, paper and notes put on them. ' +
+        'Look at, create or change maps (.osmap) of the world: land, heights, rivers, painted ground, places, borders, free text, roads, stamps, paper and notes put on them. ' +
         'list: every map. find: where a note, place or border is, on all maps. read: one map in words. picture: see a map or a part of it as an image (use it to check your work). ' +
         'route: distance and days between two points without building a road. show: open a map for the user at a place, border or note. create and edit change maps. ' +
         'Positions are map pixels from the top left (a world is 7680 × 4320, a town 3840 × 2160). read returns a sketch of the land in letters, all places, ' +
@@ -171,7 +194,9 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
         scatterStamps: z.array(z.object({ stamp: z.string(), ...strokes, size: z.number().min(4).max(600).optional(), spacing: z.number().min(0.4).max(6).optional().describe('Distance between stamps compared to their size, 1.4 unless set') })).max(60).optional().describe('Many of one stamp along a brush path, e.g. a wood or a mountain range'),
         removeStamps: z.array(z.object({ x: z.number(), y: z.number(), radius: z.number().positive().max(10000), stamp: z.string().optional().describe('Only stamps with this name') })).max(100).optional(),
         addLines: z.array(z.object({ points: z.array(xy).min(2).max(1000), width: z.number().min(0.5).max(60).optional() })).max(300).optional().describe('Lines drawn with the quill'),
-        removeIds: z.array(z.string()).optional().describe('Ids of places, borders, roads, rivers, lines, notes, compasses or scales on the map (from read)'),
+        addTexts: z.array(z.object({ text: z.string().min(1).max(200), x: z.number(), y: z.number(), ...textLook })).max(200).optional().describe('Free text that names seas, lands and landmarks. x, y is its middle'),
+        updateTexts: z.array(z.object({ id: z.string().describe('Id, or the exact text'), text: z.string().min(1).max(200).optional(), x: z.number().optional(), y: z.number().optional(), ...textLook })).max(200).optional(),
+        removeIds: z.array(z.string()).optional().describe('Ids of places, borders, texts, roads, rivers, lines, notes, compasses or scales on the map (from read)'),
         takeOffNotes: z.array(z.string()).optional().describe('Note paths or titles to take off this map'),
       },
     },
@@ -344,8 +369,16 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
         if (a.removeIds?.length) {
           const rm = new Set(a.removeIds);
           const keep = <T extends { id: string }>(l: T[]) => l.filter((i) => !rm.has(i.id));
-          put({ places: keep(doc.places), borders: keep(doc.borders), roads: keep(doc.roads), rivers: keep(doc.rivers), notes: keep(doc.notes), ink: keep(doc.ink), stamps: keep(doc.stamps) });
+          put({ places: keep(doc.places), borders: keep(doc.borders), roads: keep(doc.roads), rivers: keep(doc.rivers), notes: keep(doc.notes), ink: keep(doc.ink), texts: keep(doc.texts), stamps: keep(doc.stamps) });
         }
+        for (const u of a.updateTexts ?? []) {
+          const was = doc.texts.find((t) => t.id === u.id) ?? doc.texts.find((t) => t.t.toLowerCase() === u.id.trim().toLowerCase());
+          if (!was) throw new McpPolicyError(`There is no text "${u.id}" on this map.`);
+          const next = readText({ ...was, ...(u.text ? { t: u.text } : {}), ...(u.x !== undefined ? { x: u.x } : {}), ...(u.y !== undefined ? { y: u.y } : {}), ...lookOf(u) }, was.id, doc.w, doc.h);
+          if (next) put({ texts: doc.texts.map((t) => (t === was ? next : t)) });
+        }
+        if (a.addTexts?.length)
+          put({ texts: [...doc.texts, ...a.addTexts.map((t) => readText({ t: t.text, x: t.x, y: t.y, ...lookOf(t) }, newMapId(), doc.w, doc.h)).filter((t) => t !== null)] });
         if (a.addBorders?.length)
           put({
             borders: [...doc.borders, ...a.addBorders.map((b, i) => ({

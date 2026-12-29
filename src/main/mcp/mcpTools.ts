@@ -57,6 +57,7 @@ import {
   resolveGraphSettings,
 } from '../../shared/graph/graphSettings';
 import { isMapPath } from '../../shared/map/mapTypes';
+import { registerBookTool } from './bookTool';
 import { registerMapTool } from './mapTool';
 import type { ExportFormat, ExportLook, PageSize } from '../../shared/export/book';
 import { FONT_CATALOG } from '../../shared/fonts';
@@ -1106,6 +1107,7 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
   );
 
   registerMapTool(server, { runtime, readFile: (p) => reader.readFile(p), snap, resolve: resolveNotePath, client, text, fail });
+  registerBookTool(server, { runtime, readFile: (p) => reader.readFile(p), snap, client, text, fail });
 
   server.registerTool(
     'osmium_export',
@@ -1388,11 +1390,11 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Open a view',
       description:
-        'Open one of the main views for the user: chronology (timeline list), strata (the 3D city of notes over time), graph, gallery, ' +
+        'Open one of the main views for the user: chronology (timeline list), strata (the 3D city of notes over time), graph, gallery, books (the bookshelf), ' +
         'or start (the start screen with recent notes and other vaults).',
-      inputSchema: { view: z.enum(['chronology', 'strata', 'graph', 'gallery', 'start']) },
+      inputSchema: { view: z.enum(['chronology', 'strata', 'graph', 'gallery', 'books', 'start']) },
     },
-    guarded(async ({ view }: { view: 'chronology' | 'strata' | 'graph' | 'gallery' | 'start' }) => {
+    guarded(async ({ view }: { view: 'chronology' | 'strata' | 'graph' | 'gallery' | 'books' | 'start' }) => {
       runtime.ensureAllowed('ui');
       await runtime.ui({ kind: 'openView', view });
       runtime.note('osmium_open_view', 'ui', `Opened ${view}`);
@@ -2173,6 +2175,7 @@ export const OSMIUM_MCP_INSTRUCTIONS = [
   'Code: write code as a ``` block with its language (```cpp, ```python); use ```cpp unreal for Unreal Engine C++. Osmium colors it and adds line numbers.',
   'Sheets: osmium_sheet reads, creates and changes spreadsheets (.xlsx, .csv) with formulas; a link like [[Budget.xlsx#Sheet1!A1:F20]] alone',
   'on its line shows that part of the sheet in the note. Prefer it over a Markdown table for data with numbers, formulas or many rows.',
+  'Books: osmium_book lists and creates books and their chapters; each chapter is a note tagged chapter. ' +
   'Maps: osmium_map lists, finds, reads, draws (picture), shows, creates and changes maps of the world (.osmap): land, heights, water, places, borders, roads, stamps, paper and which note is where. A [[map.osmap]] link alone on a line shows the map in a note. Notes on a map',
   'get their location/… tags from it by themselves; to say where something is, put its note on the map instead of writing the tag.',
   'Graph: osmium_graph_settings reads/changes colour groups, look (shapes, opacity, labels, curved links, pulse), physics',

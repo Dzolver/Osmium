@@ -573,6 +573,31 @@ describe('Osmium MCP bridge (end-to-end)', () => {
     await client.close();
   });
 
+  it('0.33: builds a book chapter by chapter, and writes text on maps', async () => {
+    const client = await connect();
+    const run = async (name: string, args: Record<string, unknown>) => {
+      const r = await client.callTool({ name, arguments: args });
+      const t = (r.content as Array<{ text: string }>)[0].text;
+      return { error: r.isError === true, t, json: () => JSON.parse(t) };
+    };
+    const made = await run('osmium_book', { op: 'create', title: 'The Quiet Lamp', shelf: 'Harbor', goal: 50000, chapters: [{ title: 'Dusk', text: 'It was late.' }, {}] });
+    expect(made.error, made.t).toBe(false);
+    const more = await run('osmium_book', { op: 'add_chapters', book: 'the quiet lamp', after: 'Dusk', chapters: [{ title: 'Night' }] });
+    expect(more.error, more.t).toBe(false);
+    let [book] = (await run('osmium_book', { op: 'list' })).json().books;
+    expect(book).toMatchObject({ shelf: 'Harbor', goalInWords: 50000, words: 3 });
+    expect(book.chapters.map((c: { title: string | null }) => c.title)).toEqual(['Dusk', 'Night', null]);
+    expect((await run('osmium_book', { op: 'order', book: 'The Quiet Lamp', order: ['Night', 'Dusk'] })).error).toBe(true);
+    expect((await run('osmium_book', { op: 'order', book: 'The Quiet Lamp', order: ['Night', 'Chapter 3', 'Dusk'] })).error).toBe(false);
+    [book] = (await run('osmium_book', { op: 'list' })).json().books;
+    expect(book.chapters.map((c: { title: string | null }) => c.title)).toEqual(['Night', null, 'Dusk']);
+    const map = await run('osmium_map', { op: 'create', path: 'Maps/Named', size: '4k', start: 'land', addTexts: [{ text: 'THE REACH', x: 900, y: 700, height: 200, arch: 60, opacity: 0.6, font: 'cinzel' }] });
+    expect(map.error, map.t).toBe(false);
+    const edited = await run('osmium_map', { op: 'edit', path: 'Maps/Named', updateTexts: [{ id: 'the reach', turn: 20, outline: '#ffffff' }] });
+    expect(edited.json().map.texts).toMatchObject([{ text: 'THE REACH', arch: 60, turn: 20, opacity: 0.6, font: 'cinzel' }]);
+    await client.close();
+  });
+
   it('drops sessions on token rotation and serves an offline status when Osmium is unreachable', async () => {
     token = generateMcpToken();
     await host.refreshCredentials();

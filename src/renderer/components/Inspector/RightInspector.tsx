@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type {
   GraphNode,
   GraphSettings,
@@ -9,6 +9,7 @@ import type {
   VaultEntry,
 } from '../../../shared/types';
 import { GraphView } from '../Graph/GraphView';
+import { ReferencePanel } from '../../book/ReferencePanel';
 
 interface RightInspectorProps {
   activeNotePath: string | null;
@@ -28,9 +29,11 @@ interface RightInspectorProps {
   onLinkUnlinkedMention: (mention: UnlinkedMention) => void;
   onSelectGraphNode: (node: GraphNode) => void;
   onOpenFullGraph: () => void;
+  /** A chapter of a book is open: its references come first (0.33). */
+  writing?: boolean;
 }
 
-type InspectorTab = 'links' | 'local-graph' | 'outline';
+type InspectorTab = 'reference' | 'links' | 'local-graph' | 'outline';
 
 export const RightInspector: React.FC<RightInspectorProps> = ({
   activeNotePath,
@@ -50,8 +53,14 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   onLinkUnlinkedMention,
   onSelectGraphNode,
   onOpenFullGraph,
+  writing = false,
 }) => {
-  const [tab, setTab] = useState<InspectorTab>('links');
+  const [tab, setTab] = useState<InspectorTab>(writing ? 'reference' : 'links');
+  useEffect(() => {
+    if (writing) setTab('reference');
+  }, [writing]);
+  // Every name shows in the small graph of the Reference tab.
+  const smallGraph = useMemo(() => ({ ...graphSettings, textFadeThreshold: 0 }), [graphSettings]);
   const [unlinked, setUnlinked] = useState<UnlinkedMention[]>([]);
 
   useEffect(() => {
@@ -76,6 +85,9 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       <div className="sidebar-tabs">
+        <button className={`sidebar-tab ${tab === 'reference' ? 'active' : ''}`} onClick={() => setTab('reference')} title="The note whose name the cursor is on">
+          Reference
+        </button>
         <button
           className={`sidebar-tab ${tab === 'links' ? 'active' : ''}`}
           onClick={() => setTab('links')}
@@ -99,6 +111,32 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
         </button>
       </div>
 
+      {tab === 'reference' && (
+        <ReferencePanel
+          activePath={activeNotePath}
+          entries={entries}
+          notes={notes}
+          refreshToken={refreshToken}
+          onOpenNote={(p) => onOpenNote(p)}
+          renderGraph={(p) => (
+            <GraphView
+              settings={smallGraph}
+              activeNotePath={p}
+              entries={entries}
+              allTags={allTags}
+              notes={notes}
+              themeColors={themeColors}
+              hoverPreviewEnabled={hoverPreviewEnabled}
+              isLocal
+              compact
+              startZoom={0.72}
+              refreshToken={refreshToken}
+              onUpdateSettings={onUpdateGraphSettings}
+              onSelectNode={onSelectGraphNode}
+            />
+          )}
+        />
+      )}
       {tab === 'local-graph' && (
         <GraphView
           settings={graphSettings}

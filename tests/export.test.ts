@@ -93,6 +93,13 @@ describe('writing exports (0.32)', () => {
     expect(strFromU8(z['book/n2.xhtml'])).toContain('href="n3.xhtml#n3-1"');
     expect(strFromU8(z['book/n2.xhtml'])).not.toMatch(/<script/);
   });
+  it('EPUB: has the cover of a book first', async () => {
+    const z = unzipSync(writeEpub({ ...(await sample()), cover: 'p1' }, 'urn:uuid:1'));
+    const opf = strFromU8(z['book/book.opf']);
+    expect(opf).toContain('properties="cover-image"');
+    expect(opf).toMatch(/<spine[^>]*><itemref idref="cover"/);
+    xmlOk(strFromU8(z['book/cover.xhtml']));
+  });
   it('Word: every part is well-formed, links and pictures lead somewhere', async () => {
     const z = unzipSync(writeDocx(await sample()));
     for (const [name, bytes] of Object.entries(z)) if (/\.(xml|rels)$/.test(name)) xmlOk(strFromU8(bytes));

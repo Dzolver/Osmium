@@ -99,6 +99,10 @@ export interface ExportPreset {
   scope: string;
   /** Notes in a given order, instead of everything in `scope`. */
   paths?: string[];
+  /** Names for some of the notes, instead of their own. */
+  titles?: Record<string, string>;
+  /** Vault path of the cover picture, for EPUB. */
+  cover?: string;
   title?: string;
   author?: string;
   format?: import('./export/book').ExportFormat;
@@ -118,7 +122,7 @@ export type McpUiCommand =
   | { kind: 'insertAtCursor'; text: string }
   | { kind: 'toast'; message: string }
   | { kind: 'openGallery'; focusPath?: string | null }
-  | { kind: 'openView'; view: 'chronology' | 'strata' | 'graph' | 'gallery' | 'start' }
+  | { kind: 'openView'; view: 'chronology' | 'strata' | 'graph' | 'gallery' | 'books' | 'start' }
   /** Open the export dialog, filled in. The person looks it over, exports and picks the place. */
   | { kind: 'openExport'; preset: ExportPreset }
   /** Change cells of a sheet in the window, where formulas are worked out. `create` makes the file first. */

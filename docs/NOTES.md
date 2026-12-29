@@ -19,6 +19,10 @@ Every note has a **Details** form at the top (live preview). It replaces typing 
 - Ctrl+Z in the note undoes changes made in the form. In a live session, changes in the form reach everyone like any other edit.
 - Milestones are still written in the text with `@@` (see [CHRONOLOGY.md](CHRONOLOGY.md)).
 
+## Reference
+
+The **Reference** tab on the right shows the note whose name the cursor is on, with the notes it is connected to. It works in every note; see [BOOKS.md](BOOKS.md#reference).
+
 ## Lists and checkboxes
 
 | Do this | To get |

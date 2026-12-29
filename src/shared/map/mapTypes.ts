@@ -66,6 +66,32 @@ export interface MapPin extends Item {
   /** The place it was put on, if any. */
   place?: string;
 }
+/** Free text (0.33). It scales with the map. */
+export interface MapText extends Item {
+  t: string;
+  /** Its middle. */
+  x: number;
+  y: number;
+  /** Height of the letters on the map. */
+  z: number;
+  /** Turned, in degrees. */
+  a?: number;
+  /** Arched: how many degrees of a circle it covers; below 0 the other way. */
+  b?: number;
+  /** Space between letters, in hundredths of the height. */
+  g?: number;
+  /** Font id or name. */
+  f: string;
+  /** #rrggbb */
+  c: string;
+  /** 0.05 to 1; solid when missing. */
+  o?: number;
+  /** Color of the outline. */
+  h?: string;
+  /** Bold, italic. */
+  w?: boolean;
+  i?: boolean;
+}
 /** 60 × 60 cells of ground, packed: land, paint and height. All missing: empty sea. */
 export interface MapTile {
   l?: string;
@@ -82,9 +108,10 @@ export interface MapLists {
   borders: MapBorder[];
   ink: MapInk[];
   notes: MapPin[];
+  texts: MapText[];
 }
 export type MapListName = keyof MapLists;
-export const MAP_LISTS: readonly MapListName[] = ['stamps', 'roads', 'rivers', 'places', 'borders', 'ink', 'notes'];
+export const MAP_LISTS: readonly MapListName[] = ['stamps', 'roads', 'rivers', 'places', 'borders', 'ink', 'notes', 'texts'];
 
 export interface MapSettings {
   /** Size of roads and drawings: 1 for a world, 2 for a town. */

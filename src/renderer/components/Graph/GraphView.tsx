@@ -74,6 +74,8 @@ interface GraphViewProps {
   /** Local graph around several notes at once (a note map). */
   localCenters?: string[];
   compact?: boolean;
+  /** How close the view starts; under 1 for a small panel. */
+  startZoom?: number;
   refreshToken: number;
   onUpdateSettings: (next: GraphSettings) => void;
   onSelectNode: (node: GraphNode) => void;
@@ -135,6 +137,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
   isLocal = false,
   localCenters,
   compact = false,
+  startZoom = 1,
   refreshToken,
   onUpdateSettings,
   onSelectNode,
@@ -158,7 +161,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
   const simRef = useRef<Simulation<SimNode, SimLink> | null>(null);
   const simNodesRef = useRef<SimNode[]>([]);
   const simLinksRef = useRef<SimLink[]>([]);
-  const cameraRef = useRef({ x: 0, y: 0, zoom: 1 });
+  const cameraRef = useRef({ x: 0, y: 0, zoom: startZoom });
   const hoveredIdRef = useRef<string | null>(null);
   const neighborSetRef = useRef<Set<string>>(new Set());
   const animStartRef = useRef<number>(performance.now());
@@ -1234,13 +1237,13 @@ export const GraphView: React.FC<GraphViewProps> = ({
   }, []);
 
   const recenter = () => {
-    cameraRef.current = { x: 0, y: 0, zoom: 1 };
+    cameraRef.current = { x: 0, y: 0, zoom: startZoom };
     buoyantUntilRef.current = performance.now() + 2000;
     simRef.current?.alpha(0.6).alphaTarget(0.022).restart();
   };
 
   const replayAnimation = () => {
-    cameraRef.current = { x: 0, y: 0, zoom: 1 };
+    cameraRef.current = { x: 0, y: 0, zoom: startZoom };
     setReplayCount((c) => c + 1);
   };
 

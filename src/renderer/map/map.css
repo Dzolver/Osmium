@@ -965,3 +965,62 @@ html[data-appearance='eink'] :is(.map-crumbs, .map-buttons, .map-tip, .map-panel
   font-weight: 600;
   background: var(--fill-2);
 }
+
+/* Text (0.33) */
+.map-panel textarea.low-input {
+  width: 100%;
+  min-height: 56px;
+  resize: vertical;
+}
+.map-styles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.map-styles > button {
+  min-height: 32px;
+  padding: 0 11px;
+  font-size: 14px;
+  color: var(--text-primary);
+  background: var(--fill-1);
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.map-styles > button:hover {
+  background: var(--fill-2);
+}
+.map-inks > input[type='color'] {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.map-inks > button[aria-pressed='true'] {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+.map-inks > button.none {
+  background: linear-gradient(to top right, transparent 46%, #c0392b 46% 54%, transparent 54%) var(--fill-1);
+}
+.map-field > .map-inks {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.map-field > .map-inks > button {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+.map-inks > input[type='color'] {
+  width: 26px;
+  height: 26px;
+}
+@container (max-width: 700px) {
+  /* The map stays in view while writing on it. */
+  .map-panel[data-tool='text'] {
+    max-height: 250px;
+  }
+}

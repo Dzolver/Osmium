@@ -20,6 +20,7 @@ export function describeMap(doc: MapDoc): string {
     `Ground: ${Object.values(doc.ground).filter((t) => t.l).length} tiles with land (version ${sum.toString(36)})`,
     ...doc.places.map((p) => `Place: ${p.name} ${at(...spotOf(p))}${p.map ? `, leads to ${mapName(p.map)}` : ''}`),
     ...doc.borders.map((b) => `Border: ${b.name} (${BORDER_COLORS[b.c].name}, ${b.p.length} points ${at(...polygonMiddle(b.p))})`),
+    ...doc.texts.map((t) => `Text: “${t.t.replace(/\n/g, ' / ')}” ${at(t.x, t.y)}, ${Math.round(t.z)} high${t.a ? `, turned ${t.a}°` : ''}${t.b ? `, arched ${t.b}°` : ''}, ${t.f} ${t.c}${t.o ? `, ${Math.round(t.o * 100)}%` : ''}`),
     ...doc.notes.map((n) => `Note: ${n.file} ${pinNames(doc, n).join(' › ') || at(n.x, n.y)}`),
     ...count(doc.roads, (r) => r.k).map(([k, n]) => `Roads: ${n} × ${k}`),
     `Rivers: ${doc.rivers.length}`,

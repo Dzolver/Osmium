@@ -4,7 +4,7 @@
  */
 import { blur, chaikin, clamp, distance, Heap, lengthOf, noise, relax, resample, rng, step, type Pt } from './mapMath';
 import {
-  MAP_LANDS, type MapBorder, type MapInk, type MapLand, type MapPin, type MapPlace, type MapRiver, type MapRoad, type MapSettings, type MapStamp, type RoadKind,
+  MAP_LANDS, type MapBorder, type MapInk, type MapLand, type MapPin, type MapPlace, type MapRiver, type MapRoad, type MapSettings, type MapStamp, type MapText, type RoadKind,
 } from './mapTypes';
 
 export const GROUND_W = 960;
@@ -77,6 +77,7 @@ export class World {
   roads: MapRoad[] = [];
   rivers: MapRiver[] = [];
   places: MapPlace[] = [];
+  texts: MapText[] = [];
   borders: MapBorder[] = [];
   ink: MapInk[] = [];
   notes: MapPin[] = [];

@@ -119,6 +119,7 @@ import {
 import { FONT_CATALOG, FONT_CATEGORY_LABELS, resolveFont } from '../../../shared/fonts';
 import { findFontSpans, fontSpanOpen, FONT_SPAN_CLOSE, stripFontSpans } from '../../../shared/fontSpans';
 import { registerEditorView } from './editorRegistry';
+import { chapterMode, noteNames, type ChapterPage } from '../../book/chapterMode';
 
 export interface MarkdownEditorHandle {
   toggleBulletList: () => void;
@@ -187,6 +188,8 @@ interface MarkdownEditorProps {
   asOf?: number | null;
   /** Typing `@@` on an empty line: open the milestone date picker for that line. */
   onRequestMilestone?: (lineFrom: number) => void;
+  /** Set while this note is a chapter of a book (0.33). */
+  chapter?: ChapterPage | null;
 }
 
 interface EditorContextData {
@@ -1285,6 +1288,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   chronologyIndex = null,
   asOf = null,
   onRequestMilestone,
+  chapter = null,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const milestoneCtxRef = useRef<MilestoneContext>({ index: null, asOf: null, mode: 'live', readOnly: false });
@@ -1324,6 +1328,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncRetryNonce, setSyncRetryNonce] = useState(0);
 
+  /** Texts reported by `onChange` that haven't come back as `content` yet. */
+  const sentRef = useRef<string[]>([]);
+  const chapterRef = useRef<ChapterPage | null>(chapter);
+  chapterRef.current = chapter;
   const lineNumbersCompartment = useMemo(() => new Compartment(), []);
   const themeCompartment = useMemo(() => new Compartment(), []);
   const historyCompartment = useMemo(() => new Compartment(), []);
@@ -1707,6 +1715,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     });
 
     cursorPlaced.current = false;
+    sentRef.current = [];
     const state = EditorState.create({
       doc: content,
       selection: { anchor: mode === 'live' ? hiddenUntil(content.replace(/\r\n?/g, '\n')) : 0 },
@@ -1864,6 +1873,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         }),
         blockField,
         livePlugin,
+        chapterMode(chapterRef, () => ctxRef.current.mode === 'live'),
+        noteNames(notePath, chapterRef, () => ctxRef.current.mode === 'live'),
         domHandlers,
         keymap.of([
           ...markdownKeymap,
@@ -1874,7 +1885,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         EditorView.updateListener.of((update) => {
           if (update.transactions.some((tr) => tr.isUserEvent('select') || tr.isUserEvent('input') || tr.isUserEvent('delete'))) cursorPlaced.current = true;
           if (update.docChanged) {
-            latestOnChange.current(update.state.doc.toString());
+            const text = update.state.doc.toString();
+            sentRef.current.push(text);
+            if (sentRef.current.length > 40) sentRef.current.shift();
+            latestOnChange.current(text);
           }
         }),
       ],
@@ -2078,6 +2092,13 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   useEffect(() => {
     const view = viewRef.current;
     if (!view || syncActiveRef.current) return;
+    // Our own text coming back late: more was typed since.
+    const own = sentRef.current.lastIndexOf(content);
+    if (own >= 0) {
+      sentRef.current.splice(0, own + 1);
+      return;
+    }
+    sentRef.current = [];
     // Only the part that differs, so the cursor and scroll position stay put.
     const changes = textChange(view.state.doc.toString(), content.replace(/\r\n?/g, '\n'));
     if (changes) view.dispatch({ changes });
@@ -2214,6 +2235,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   useEffect(() => {
     viewRef.current?.dispatch({ effects: refreshMilestonesEffect.of(null) });
   }, [chronologyIndex, asOf, mode, readOnly]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: refreshDecorationsEffect.of(null) });
+  }, [chapter?.number, chapter?.title, chapter === null]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -2367,7 +2392,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       )}
       <div
         ref={hostRef}
-        className={`editor-host ${mode}`}
+        className={`editor-host ${mode}${chapter && mode === 'live' ? ' chapter' : ''}`}
         style={
           {
             flex: 1,

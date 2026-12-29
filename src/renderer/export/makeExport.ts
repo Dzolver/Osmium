@@ -11,6 +11,7 @@ import { lookOf, shownText } from '../../shared/sheet/grid';
 import { cellKey, type SheetBook } from '../../shared/sheet/model';
 import { parseSheetTarget, type CellRange } from '../../shared/sheet/refs';
 import { drawWholeMap, mapArtReady } from '../map/mapPicture';
+import { mapFontsReady } from '../map/drawText';
 import { watchSheet } from '../sheet/sheetStore';
 import { FONT_CATALOG, resolveFont, type FontOption } from '../../shared/fonts';
 import { readNoteBlocks } from './readNotes';
@@ -20,6 +21,8 @@ export interface ExportSettings {
   format: ExportFormat;
   title: string;
   author: string;
+  /** Vault path of a picture; only EPUB has a cover. */
+  cover?: string;
   look: ExportLook;
   page: PageSize;
   /** Font id, or '' for the look's own. */
@@ -159,6 +162,7 @@ async function mapImage(path: string, id: string): Promise<Picture> {
   await mapArtReady();
   const doc = parseMap(await window.osmium.readFile(path));
   if (!doc) throw new Error('This map can’t be read.');
+  await mapFontsReady(doc);
   const c = document.createElement('canvas');
   drawWholeMap(c, worldOf(doc), doc, 2200);
   // The torn edges of old paper are see-through; JPEG would make them black.
@@ -257,6 +261,7 @@ export async function makeExport(
     chapters,
     pictures,
   };
+  if (s.cover && s.format === 'epub') book.cover = (await keep(window.osmium.getAssetUrl(s.cover), (id) => readPicture(window.osmium.getAssetUrl(s.cover!), id)))?.id;
   resolveLinks(book);
   onProgress(0.85, 'Writing the file');
   await new Promise((r) => setTimeout(r, 0));

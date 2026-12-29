@@ -3,8 +3,10 @@ import { deflateSync, inflateSync } from 'fflate';
 import { rng } from './mapMath';
 import {
   BORDER_COLORS, MAP_LISTS, MAP_PAPERS, ROAD_KINDS, type MapBorder, type MapDoc, type MapInk, type MapListName, type MapLists, type MapPin, type MapPlace, type MapRiver, type MapRoad,
-  type MapSettings, type MapStamp, type MapTile, type RoadKind,
+  type MapSettings, type MapStamp, type MapText, type MapTile, type RoadKind,
 } from './mapTypes';
+import { resolveFont } from '../fonts';
+import { cleanText, evenAngle, TEXT_DEFAULT } from './mapText';
 import { CHANNELS, GROUND_W, World } from './world';
 
 /** Cells along one side of a ground tile. */
@@ -36,7 +38,7 @@ export const newMapId = (): string => `${Date.now().toString(36)}${(counter++ % 
 export const defaultSettings = (): MapSettings => ({ sym: 1, km: 0.125, grow: true, water: true, smooth: false });
 
 export function emptyMap(w: number, h: number, seed: number, id = newMapId()): MapDoc {
-  return { id, w, h, seed, settings: defaultSettings(), ground: {}, stamps: [], roads: [], rivers: [], places: [], borders: [], ink: [], notes: [], gone: {} };
+  return { id, w, h, seed, settings: defaultSettings(), ground: {}, stamps: [], roads: [], rivers: [], places: [], borders: [], ink: [], notes: [], texts: [], gone: {} };
 }
 
 // ---- Reading and writing ----
@@ -56,6 +58,29 @@ function readPoints(v: unknown, stride: number, w: number, h: number): number[][
 function unique<T extends { id: string }>(items: (T | null)[]): T[] {
   const seen = new Set<string>();
   return items.filter((i): i is T => i !== null && !seen.has(i.id) && Boolean(seen.add(i.id)));
+}
+const HEX = /^#[0-9a-f]{6}$/i;
+const whole = (v: unknown, min: number, max: number) => Math.round(num(v, 0, min, max) * 10) / 10;
+/** A text as it may be stored: fields only when they differ from what is usual. */
+export function readText(o: Obj, id: string, w: number, h: number): MapText | null {
+  const t = cleanText(o.t);
+  if (!t.trim()) return null;
+  const out: MapText = {
+    id, t, x: num(o.x, 0, -w, 2 * w), y: num(o.y, 0, -h, 2 * h), z: num(o.z, 60, 2, 4000),
+    f: resolveFont(o.f)?.id ?? TEXT_DEFAULT.f, c: typeof o.c === 'string' && HEX.test(o.c) ? o.c.toLowerCase() : TEXT_DEFAULT.c,
+  };
+  const a = evenAngle(num(o.a, 0, -3600, 3600));
+  if (a) out.a = a;
+  const b = whole(o.b, -340, 340);
+  if (b) out.b = b;
+  const g = whole(o.g, -10, 200);
+  if (g) out.g = g;
+  const alpha = Math.round(num(o.o, 1, 0.05, 1) * 100) / 100;
+  if (alpha < 1) out.o = alpha;
+  if (typeof o.h === 'string' && HEX.test(o.h)) out.h = o.h.toLowerCase();
+  if (o.w === true) out.w = true;
+  if (o.i === true) out.i = true;
+  return out;
 }
 /** Optional fields only when they are set, so equal items look equal. */
 const withMod = <T extends { id: string }>(item: T, mod: unknown): T => {
@@ -130,7 +155,9 @@ export function parseMap(raw: string): MapDoc | null {
       const place = idOf(o.place);
       return { id, file: o.file, x: at(o, 'x'), y: at(o, 'y'), ...(place ? { place } : {}) };
     }),
+    texts: [],
   };
+  doc.texts = objects('texts', (o, id) => readText(o, id, w, h));
   if (isObj(d.ground))
     for (const [k, v] of Object.entries(d.ground)) {
       if (!/^\d{1,2},\d{1,2}$/.test(k) || !isObj(v)) continue;
@@ -159,6 +186,7 @@ export function serializeMap(doc: MapDoc): string {
     `"settings":${JSON.stringify(doc.settings)}`,
     rows('places', doc.places.map((p) => ({ ...p, x: r1(p.x), y: r1(p.y), ...(p.at ? { at: p.at.map(r1) } : {}) }))),
     rows('notes', doc.notes.map((n) => ({ ...n, x: r1(n.x), y: r1(n.y) }))),
+    ...(doc.texts.length ? [rows('texts', doc.texts.map((t) => ({ ...t, x: r1(t.x), y: r1(t.y), z: r1(t.z) })))] : []),
     rows('borders', doc.borders.map(points)),
     rows('rivers', doc.rivers.map(points)),
     rows('roads', doc.roads.map(points)),

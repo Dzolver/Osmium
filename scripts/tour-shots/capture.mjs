@@ -49,6 +49,44 @@ const picture = async (from, name) => {
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', png, '-vf', 'scale=1920:-2', '-c:v', 'libwebp', '-quality', '80', path.join(out, `${name}.webp`)]);
   console.log('shot', name);
 };
+async function books() {
+  const chapter = (text) => `---\ntags: [chapter]\n---\n${text}\n`;
+  const lamp = `The first lamp on the quay went out a little after midnight, and nobody in Saltmere saw it but Maren Vos.
+
+She counted them again from the window, the way the Tidewardens had taught her. Nineteen. There had been twenty since before she was born.
+
+“You should sleep,” said Ilse Corran from the stairs.
+
+“So should whoever is down there with a bucket.”
+
+---
+
+By the time they reached Brindlehook the fog had come in, and the road was only the sound of their own boots.`;
+  for (const [title, shelf, goal, list] of [
+    ['The Twentieth Lamp', 'Lantern Coast', 60000, [['The Quay', lamp, 1], ['A Bucket of Salt', lamp, 60], ['Fog on the Road', lamp, 45], ['Untitled chapter', lamp, 22]]],
+    ['Salt and Oath', 'Lantern Coast', 90000, [['One', lamp, 700]]], ['The Glassmakers', 'Lantern Coast', 70000, [['One', lamp, 90]]], ['Winter Harbor', 'Short stories', 8000, [['One', lamp, 48]]],
+  ]) {
+    const dir = path.join(vault, 'Books', title);
+    await fs.mkdir(dir, { recursive: true });
+    for (const [name, text, times] of list) await fs.writeFile(path.join(dir, `${name}.md`), chapter(Array(times).fill(text).join('\n\n')));
+    await fs.writeFile(path.join(dir, `${title}.md`), `---\ntags: [book]\nbook: true\nauthor: "Mara Quill"\nshelf: "${shelf}"\ngoal: ${goal}\n---\n# ${title}\n\n## Chapters\n\n${list.map(([n], i) => `${i + 1}. [[Books/${title}/${n}|${n}]]`).join('\n')}\n`);
+  }
+  const [app, win] = await launch();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 810));
+  await win.waitForSelector('.tree-row', { timeout: 120000 });
+  await win.waitForTimeout(1500);
+  await win.click('[aria-label="Books"]');
+  await win.waitForSelector('.shelf .book');
+  await win.waitForTimeout(4000);
+  await picture(app, 'books');
+  await win.click('.book[aria-label^="The Twentieth Lamp"]');
+  await win.waitForSelector('.editor-host.chapter .cm-content');
+  await win.waitForTimeout(1200);
+  await win.click('.note-name-mark:has-text("Tidewardens")');
+  await win.waitForTimeout(4500);
+  await picture(app, 'book-write');
+  await app.close();
+}
 async function exportWindow() {
   const [app, win] = await launch();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 810));
@@ -66,10 +104,12 @@ async function exportWindow() {
 }
 const part = process.argv[2];
 if (part === 'export') await exportWindow();
+else if (part === 'books') await books();
 else {
   if (part !== 'maps') {
     await rest();
     await exportWindow();
+    await books();
   }
   await sheetsAndMaps();
 }
@@ -321,6 +361,28 @@ async function sheetsAndMaps() {
   await win.keyboard.press('v');
   await win.keyboard.press('0');
   await wait(2500);
+  await tool('Text');
+  const write = async (x, y, style, words) => {
+    if (await win.locator('.map-panel textarea').count()) await win.mouse.click(...at(0.02, 0.1));
+    await wait(300);
+    await win.mouse.click(...at(x, y));
+    await wait(400);
+    await win.keyboard.type(words);
+    await win.click(`.map-styles button:has-text("${style}")`);
+    await wait(900);
+  };
+  await write(0.4, 0.77, 'Sea', 'The Quiet Sea');
+  await write(0.4, 0.42, 'Kingdom', 'AETHELGARD');
+  const arch = win.locator('.map-range:has-text("Arch") input');
+  await arch.focus();
+  for (let i = 0; i < 14; i++) await win.keyboard.press('ArrowRight');
+  await arch.blur();
+  await wait(4000);
+  await shot('map-text');
+  await win.keyboard.press('Escape');
+  await win.click('.map-dock button:text-is("Look")');
+  await win.keyboard.press('0');
+  await wait(1500);
   await near(0.62, 0.3, 3);
   await tool('Notes');
   await win.fill('.map-panel input[type="search"]', 'quartz');

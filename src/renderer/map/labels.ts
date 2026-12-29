@@ -3,6 +3,7 @@ import { spotOf } from '../../shared/map/locations';
 import { clamp, polygonArea, polygonMiddle, type Pt } from '../../shared/map/mapMath';
 import { BORDER_COLORS, type MapBorder, type MapDoc, type MapPaper, type MapPin, type MapPlace } from '../../shared/map/mapTypes';
 import type { MapView2D } from './paint';
+import { drawTexts } from './drawText';
 import { paperOf } from './papers';
 
 export type Hit = { kind: 'place'; place: MapPlace } | { kind: 'badge'; place: MapPlace } | { kind: 'border'; border: MapBorder } | { kind: 'pins'; pins: MapPin[] };
@@ -32,6 +33,7 @@ const FELL = '"IM Fell English", Georgia, serif';
 /** Draws the names that have room and returns where they are. */
 export function drawNames(c: CanvasRenderingContext2D, o: NamesInput): Label[] {
   const { doc, view, W, H, scale, picked: pick } = o;
+  drawTexts(c, doc.texts, view, W, H);
   const labels: Label[] = [];
   const halo = paperOf(o.paper).halo;
   const toScreen = (x: number, y: number): Pt => [(x - view.x) * view.z, (y - view.y) * view.z];

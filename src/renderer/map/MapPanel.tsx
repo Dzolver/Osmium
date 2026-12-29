@@ -11,6 +11,7 @@ import { Ink, type Drawable } from './ink';
 import { NotePicker } from './NotePicker';
 import { PackList, useStamps } from './PackList';
 import { stamps } from './stampStore';
+import { TextPanel } from './TextPanel';
 
 export const Seg = <T extends string | number>({ label, value, items, onPick }: { label: string; value: T; items: ReadonlyArray<readonly [T, string]>; onPick: (v: T) => void }) => (
   <div className="map-seg" role="radiogroup" aria-label={label}>
@@ -70,6 +71,7 @@ export const MapPanel: React.FC<PanelProps> = (p) => {
     );
     case 'borders': return <Borders {...p} />;
     case 'places': return <Places {...p} />;
+    case 'text': return <TextPanel engine={engine} />;
     case 'notes': return <Notes {...p} />;
     default: return null;
   }

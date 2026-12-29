@@ -3,9 +3,9 @@
  * Each step has a real screenshot (tour/shots, made by scripts/tour-shots) and a few short lines.
  * Code-like text in `body` is written between backticks and shown as code.
  */
-export type TourAction = 'palette' | 'chronology' | 'strata' | 'graph' | 'sheet' | 'map' | 'gallery';
+export type TourAction = 'palette' | 'chronology' | 'strata' | 'graph' | 'sheet' | 'map' | 'gallery' | 'books';
 /** The parts of the tour, which can be opened one by one. */
-export const TOUR_PARTS = ['Notes', 'Sheets', 'Maps', 'Time', 'Together'] as const;
+export const TOUR_PARTS = ['Notes', 'Books', 'Sheets', 'Maps', 'Time', 'Together'] as const;
 export type TourPart = (typeof TOUR_PARTS)[number];
 
 export interface TourStep {
@@ -102,6 +102,27 @@ export const TOUR_STEPS: TourStep[] = [
     shot: shot('workspace'),
   },
   {
+    id: 'books',
+    part: 'Books',
+    title: 'Your books on a shelf',
+    body: [
+      'Press Books on the left and start one. Give it a cover, a shelf and a goal in words; the line below shows how far you are.',
+      'A book is a folder of notes, one for each chapter. Export makes a PDF, a Word document or an EPUB of it.',
+    ],
+    shot: shot('books'),
+    action: { label: 'Open the bookshelf', run: 'books' },
+  },
+  {
+    id: 'book-write',
+    part: 'Books',
+    title: 'Write, with your notes beside you',
+    body: [
+      'Press `Enter` for a paragraph, twice for a new scene, three times for a new chapter. Chapters are numbered for you.',
+      'Write the name of a note, and Reference on the right shows that note and what it is connected to. Hide the panels to see only the page.',
+    ],
+    shot: shot('book-write'),
+  },
+  {
     id: 'sheets',
     part: 'Sheets',
     title: 'Work with spreadsheets',
@@ -142,6 +163,16 @@ export const TOUR_STEPS: TourStep[] = [
       'Roads finds a way between two points and tells you how long it takes. Stamps has houses, whole towns, a compass and scales in km.',
     ],
     shot: shot('map-terrain'),
+  },
+  {
+    id: 'map-text',
+    part: 'Maps',
+    title: 'Write on the map',
+    body: [
+      'Under Text, click the map and type. Pick a style for kingdoms, seas or landmarks, then change font, color, outline and opacity.',
+      'The handles scale the text, turn it and arch it. Hold `Shift` for even steps.',
+    ],
+    shot: shot('map-text'),
   },
   {
     id: 'map-notes',

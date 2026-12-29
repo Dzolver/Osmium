@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NOTE_FONT_PROPERTY, resolveFont, type FontOption } from '../../../shared/fonts';
 import { extractFrontmatter } from '../../../shared/parser/markdownParser';
 import { setFrontmatter } from '../../../shared/parser/frontmatterEdit';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, FileDown, ListOrdered, Maximize2, Minimize2, Quote, Scissors, SlidersHorizontal } from 'lucide-react';
 import type {
   EditorViewMode,
   ParsedNote,
@@ -22,6 +22,9 @@ import {
   resolveWhen,
   type ChronologyIndex,
 } from '../../../shared/chronology/chronology';
+import { BookRail } from '../../book/BookRail';
+import type { BookActions } from '../../book/useBooks';
+import type { Book } from '../../../shared/book/book';
 import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor';
 import { DictationBar } from '../../dictation/DictationBar';
 import { useDictation } from '../../dictation/useDictation';
@@ -31,7 +34,23 @@ import { NoteToolbar } from './NoteToolbar';
 import { NoteDetailsForm } from './NoteDetailsForm';
 import { ReadingView } from './ReadingView';
 
+function remembered(key: string, usual: boolean): boolean {
+  try {
+    return (localStorage.getItem(key) ?? String(usual)) === 'true';
+  } catch {
+    return usual;
+  }
+}
+
 interface NoteWorkspaceProps {
+  /** The book this note is a chapter of (0.33). */
+  book?: Book | null;
+  bookActions?: BookActions;
+  onShowShelf?: () => void;
+  onExportBook?: (b: Book) => void;
+  /** Only the page: panels around it are hidden. */
+  focused?: boolean;
+  onFocused?: (on: boolean) => void;
   /** Save pasted/dropped images for this note; resolves to their vault paths. */
   onAddImages?: (notePath: string, files: File[]) => Promise<string[]>;
   onAddSheet?: (notePath: string, source: SheetBook | File) => Promise<string | null>;
@@ -76,6 +95,12 @@ interface NoteWorkspaceProps {
 }
 
 export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
+  book = null,
+  bookActions,
+  onShowShelf,
+  onExportBook,
+  focused = false,
+  onFocused,
   onAddImages,
   onAddSheet,
   notePath,
@@ -222,25 +247,70 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
     }
   };
 
-  return (
+  const [railOn, setRail] = useState(() => remembered('osmium.book.rail', true));
+  // With little room, the list of chapters lies over the page, and only while you want it.
+  const [tight, setTight] = useState(false);
+  const [railOver, setRailOver] = useState(false);
+  const rail = tight ? railOver : railOn;
+  const watched = useRef<ResizeObserver | null>(null);
+  const watchRoom = useCallback((el: HTMLDivElement | null) => {
+    watched.current?.disconnect();
+    watched.current = el ? new ResizeObserver(([e]) => setTight(e.contentRect.width < 640)) : null;
+    if (el) watched.current!.observe(el);
+  }, []);
+  useEffect(() => setRailOver(false), [notePath, tight]);
+  const [smart, setSmart] = useState(() => remembered('osmium.book.smart', true));
+  const [details, setDetails] = useState(false);
+  const chapter = book?.chapters.find((c) => c.path === notePath) ?? null;
+  const go = (step: 1 | -1) => {
+    const next = book?.chapters[(chapter?.number ?? 0) - 1 + step];
+    if (book && next) void bookActions?.openChapter(book, next.path, notePath, step > 0 ? 'start' : 'end');
+  };
+  const keep = (key: string, set: (v: boolean) => void) => (v: boolean) => {
+    set(v);
+    try {
+      localStorage.setItem(key, String(v));
+    } catch {
+      /* until the window closes */
+    }
+  };
+
+  const page = (
     <div
+      className={chapter ? `chapter-pane${focused ? ' focused' : ''}` : undefined}
       style={
         {
           display: 'flex',
           flexDirection: 'column',
           flex: 1,
+          minWidth: 0,
           minHeight: 0,
           ...(noteFont ? { '--note-font': noteFont.stack } : {}),
         } as React.CSSProperties
       }
     >
+      {book && chapter && (
+        <div className="chapter-bar">
+          <button type="button" className={`icon-btn${rail && !focused ? ' active' : ''}`} aria-pressed={rail} aria-label="Chapters" title="Chapters" disabled={focused} onClick={() => (tight ? setRailOver(!rail) : keep('osmium.book.rail', setRail)(!rail))}><ListOrdered size={16} /></button>
+          <button type="button" className={`icon-btn${focused ? ' active' : ''}`} aria-pressed={focused} aria-label="Only the page" title={focused ? 'Show everything again' : 'Only the page'} onClick={() => onFocused?.(!focused)}>{focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
+          {!focused && (
+            <>
+              <button type="button" className="icon-btn" aria-label="Cut out the selected passage" title="Move the selected passage to “Cut passages”" disabled={readOnly || viewMode !== 'live'} onMouseDown={(e) => e.preventDefault()} onClick={() => void bookActions?.cutOut(book, notePath)}><Scissors size={16} /></button>
+              <button type="button" className={`icon-btn${smart ? ' active' : ''}`} aria-pressed={smart} aria-label="Curly quotes and long dashes" title="Curly quotes and long dashes while typing" onClick={() => keep('osmium.book.smart', setSmart)(!smart)}><Quote size={16} /></button>
+              <button type="button" className={`icon-btn${details ? ' active' : ''}`} aria-pressed={details} aria-label="Details" title="Tags, dates and other details" onClick={() => setDetails((v) => !v)}><SlidersHorizontal size={16} /></button>
+              <button type="button" className="icon-btn" aria-label="Export the book" title="Export the book" onClick={() => onExportBook?.(book)}><FileDown size={16} /></button>
+            </>
+          )}
+          <span>{(parsedNote?.wordCount ?? 0).toLocaleString()} words</span>
+        </div>
+      )}
       <NoteToolbar
         editor={editorHandleRef}
         viewMode={viewMode}
         onViewModeChange={onViewModeChange}
         readOnly={readOnly}
         noteFont={noteFont}
-        defaultFont={defaultFont}
+        defaultFont={chapter ? (resolveFont('literata') ?? defaultFont) : defaultFont}
         onNoteFont={changeNoteFont}
         onEditStyles={onOpenNoteSettings}
         dictating={dictating}
@@ -286,7 +356,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
       )}
 
       {/* Tags, places, dates and other properties as a form (0.14); source mode shows them as text */}
-      {viewMode !== 'source' && (
+      {viewMode !== 'source' && (!chapter || details) && (
         <NoteDetailsForm
           key={notePath}
           notePath={notePath}
@@ -349,6 +419,11 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           onNavigateLink={onNavigateLink}
           chronologyIndex={chronologyIndex}
           asOf={asOf}
+          chapter={
+            chapter && book && bookActions
+              ? { number: chapter.number, title: chapter.title, smart, onRename: (t) => void bookActions.renameChapter(notePath, t), onSplit: (rest, at) => void bookActions.addChapter(book, notePath, rest, at), onGo: go }
+              : null
+          }
           onRequestMilestone={(lineFrom) => setMilestoneRequest({ replaceLineFrom: lineFrom })}
         />
       )}
@@ -409,6 +484,25 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           {editorZoom !== 1 && `, text at ${Math.round(editorZoom * 100)}%`}
         </span>
       </div>
+    </div>
+  );
+  if (!chapter || !book || !bookActions) return page;
+  return (
+    <div ref={watchRoom} className={`book-write${tight ? ' tight' : ''}`}>
+      {rail && !focused && (
+        <BookRail
+          book={book}
+          active={notePath}
+          readOnly={readOnly}
+          onOpen={(p) => void bookActions.openChapter(book, p, notePath)}
+          onAdd={() => void bookActions.addChapter(book, null)}
+          onOrder={(paths) => bookActions.order(book, paths)}
+          onRemove={(p) => void bookActions.removeChapter(book, p, p === notePath)}
+          onJoin={(p) => void bookActions.joinChapter(book, p)}
+          onShelf={() => onShowShelf?.()}
+        />
+      )}
+      {page}
     </div>
   );
 };

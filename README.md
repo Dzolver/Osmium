@@ -40,6 +40,19 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.33.0
+
+- **Books.** New: a bookshelf for your novels, in the bar on the left. Give a book a cover, a shelf and a goal in words. Each chapter is a note with the tag chapter.
+- **Writing.** New in chapters: Enter for a paragraph, twice for a new scene, three times for a new chapter. Chapters are numbered for you. Drag to reorder them, join them, or hide everything but the page.
+- **Reference.** New tab on the right: shows the note whose name the cursor is on, and what it is connected to. Works in every note, without typing `[[ ]]`. Hide it with the button at the top right.
+- **Text on maps.** New: write on maps with the Text tool. Move, scale, turn and arch the text; choose font, color, outline and opacity. Styles for kingdoms, seas, regions, mountains and landmarks.
+- **Export.** New: export a book with its chapters in order. EPUB files now have a cover.
+- **Fixed.** Letters typed while a note was being saved could disappear.
+- **Tour.** New steps for books and for text on maps.
+- **Claude (MCP).** New tool osmium_book: create books, add chapters and change their order. osmium_map can write text on maps.
+
+Guides: [docs/BOOKS.md](docs/BOOKS.md), [text on maps](docs/MAPS.md#text-on-the-map).
+
 ## What's new in 0.32.0
 
 - **Export.** New: save notes as PDF, Word, EPUB or a web page. Choose one note, a folder or the whole vault, from the ⋯ menu of a note, a right-click in the file list or the command palette.
@@ -212,8 +225,9 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 - **Local-first vaults** — a vault is just a folder. File tree with drag-and-drop, rename with automatic `[[wikilink]]` / canvas / kanban link rewriting, safe trash deletion, live filesystem watching.
 - **CodeMirror 6 editor** — Live Preview, Source, Reading and two-page Book modes; tables with drag-to-reorder rows/columns; page breaks (`---pagebreak---`); columns (`:::columns 2`); colored text; Fix Grammar / Summarize context actions.
 - **Relationship graph** — fluid force-directed graph with global and local views, hover previews, `folder:` / `path:` / `tag:` / `prop:` filters, colour groups (or colour by folder), node shapes and styles, opacity, curved links, link pulses, physics presets, pinning, minimap and saved views.
+- **Books** — a bookshelf, chapters as notes, writing with only the page, and the notes you mention beside it. See [docs/BOOKS.md](docs/BOOKS.md).
 - **Export** — a note, a folder or the whole vault as PDF, Word, EPUB or a web page, as a document, a novel or a manuscript. See [docs/EXPORT.md](docs/EXPORT.md).
-- **Maps** (`.osmap`) — draw your world, put notes on it, get location tags by themselves and travel from a world into its towns. See [docs/MAPS.md](docs/MAPS.md).
+- **Maps** (`.osmap`) — draw your world, put notes on it, write names on it, get location tags by themselves and travel from a world into its towns. See [docs/MAPS.md](docs/MAPS.md).
 - **Sheets** (`.xlsx`, `.csv`) — show a spreadsheet inside a note, search it and edit it with formulas. See [docs/SHEETS.md](docs/SHEETS.md).
 - **Moodboard** (`.canvas`) — cards, flowchart shapes, sticky notes, frames, images, notes and note maps, joined by arrows. Right-click to add; templates to start from; present the frames or save a PNG or PDF. See [docs/MOODBOARD.md](docs/MOODBOARD.md).
 - **Images & Gallery** — paste, drop or pick images for notes (compressed automatically); lay them out full width, centred, inline or floated with text beside them; browse them all in a snapped, resizable, reorderable grid with a focus view, magnifier and the note beside each image.

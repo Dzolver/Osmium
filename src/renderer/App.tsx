@@ -16,6 +16,7 @@ import {
   X,
   Images,
   CalendarClock,
+  LibraryBig,
 } from 'lucide-react';
 import { TAG_CLICK_EVENT, type TagClickDetail } from './tags/tagEvents';
 import { TagNotesPopover } from './tags/TagNotesPopover';
@@ -94,6 +95,9 @@ import { UpdatePill } from './components/Common/UpdatePanel';
 import { UpdateToast } from './components/Common/UpdateToast';
 import { ImageRemovedModal as RemovedImagePrompt, type RemovedImage } from './components/Modals/ImageRemovedModal';
 import { prepareImage } from './images/compressImage';
+import { BooksView } from './book/BooksView';
+import './book/book.css';
+import { useBooks } from './book/useBooks';
 import { GalleryView } from './components/Gallery/GalleryView';
 import { ChronologyView } from './components/Chronology/ChronologyView';
 import { useChronology } from './components/Chronology/useChronology';
@@ -109,7 +113,7 @@ type LeftTab = 'files' | 'search' | 'tags' | 'starred';
 
 interface OpenTab {
   id: string;
-  kind: 'file' | 'graph' | 'gallery' | 'chronology';
+  kind: 'file' | 'graph' | 'gallery' | 'chronology' | 'books';
   path?: string;
   title: string;
 }
@@ -129,6 +133,7 @@ const StrataView = React.lazy(() =>
 const GRAPH_TAB_ID = '__osmium_global_graph__';
 const GALLERY_TAB_ID = '__osmium_gallery__';
 const CHRONOLOGY_TAB_ID = '__osmium_chronology__';
+const BOOKS_TAB_ID = '__osmium_books__';
 
 function createTabFromId(tabId: string, entries: VaultEntry[]): OpenTab | null {
   if (tabId === GRAPH_TAB_ID) {
@@ -140,6 +145,7 @@ function createTabFromId(tabId: string, entries: VaultEntry[]): OpenTab | null {
   if (tabId === CHRONOLOGY_TAB_ID) {
     return { id: CHRONOLOGY_TAB_ID, kind: 'chronology', title: 'Chronology' };
   }
+  if (tabId === BOOKS_TAB_ID) return { id: BOOKS_TAB_ID, kind: 'books', title: 'Books' };
   const entry = entries.find((e) => e.path === tabId);
   if (!entry || entry.kind === 'folder') return null;
   return {
@@ -265,6 +271,8 @@ export const App: React.FC = () => {
   const imageRefsRef = useRef<Map<string, Set<string>> | null>(null);
 
   const saveTimersRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
+  /** Notes being written to disk right now. */
+  const savingRef = useRef(new Set<string>());
   const sessionTimerRef = useRef<NodeJS.Timeout | null>(null);
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
   const restoringSessionRef = useRef(false);
@@ -471,6 +479,31 @@ export const App: React.FC = () => {
     },
     [activeColumnId]
   );
+
+  const openBooksTab = useCallback(() => {
+    setColumns((prev) =>
+      prev.map((col) =>
+        col.id !== activeColumnId
+          ? col
+          : { ...col, tabs: col.tabs.some((t) => t.id === BOOKS_TAB_ID) ? col.tabs : [...col.tabs, { id: BOOKS_TAB_ID, kind: 'books', title: 'Books' }], activeTabId: BOOKS_TAB_ID }
+      )
+    );
+  }, [activeColumnId]);
+  /** Opens a note in the tab of another one, so writing a book doesn't fill the tab bar. */
+  const openInTabOf = async (path: string, from: string | null) => {
+    if (from === null) return openFileTab(path);
+    await loadFileContent(path);
+    const tab: OpenTab = { id: path, kind: 'file', path, title: stripMdExtension(getPosixBasename(path)) };
+    setColumns((prev) =>
+      prev.map((col) => {
+        const at = col.tabs.findIndex((t) => t.id === from);
+        if (at < 0 || col.activeTabId !== from) return col;
+        const tabs = col.tabs.some((t) => t.id === path) ? col.tabs.filter((t) => t.id !== from || from === path) : col.tabs.map((t) => (t.id === from ? tab : t));
+        return { ...col, tabs, activeTabId: path };
+      })
+    );
+    setScrollToLine(null);
+  };
 
   const openChronologyTab = useCallback(() => {
     setColumns((prev) =>
@@ -802,10 +835,14 @@ export const App: React.FC = () => {
           ev.eventType === 'change' &&
           fileContents[ev.path] !== undefined &&
           !saveTimersRef.current.has(ev.path) &&
+          !savingRef.current.has(ev.path) &&
           !(syncIsLive && isMd && !ev.external)
         ) {
+          const asked = Date.now();
           const latest = await window.osmium.readFile(ev.path).catch(() => null);
-          if (latest !== null) {
+          // Typed or saved since then: what was read is older than what is on screen.
+          const typed = saveTimersRef.current.has(ev.path) || savingRef.current.has(ev.path) || (userEditedAtRef.current.get(ev.path) ?? 0) >= asked;
+          if (latest !== null && !typed) {
             setFileContents((prev) => ({ ...prev, [ev.path]: latest }));
           }
         } else if (ev.eventType === 'unlink') {
@@ -1145,6 +1182,41 @@ export const App: React.FC = () => {
       if (pendingText !== undefined) await window.osmium.writeFile(relPath, pendingText).catch(() => {});
     }
   };
+  const bookActions = useBooks({
+    snapshot,
+    onSnapshot: (s) => {
+      setSnapshot(s);
+      setRefreshToken((n) => n + 1);
+    },
+    openHere: openInTabOf,
+    onWritten: (path, text) => setFileContents((prev) => (path in prev ? { ...prev, [path]: text } : prev)),
+    flush: flushEverything,
+    rename: (from, to) => handleRenameEntry(from, to, true),
+    remove: async (path) => {
+      const entry = snapshot?.entries.find((e) => e.path === path);
+      if (entry) await handleDeleteEntry(entry);
+    },
+    addImages: (note, files) => handleAddImages(note, files),
+    toast: showToast,
+  });
+  /** Only the page of a chapter; what was open around it comes back afterwards. */
+  const [pageOnly, setPageOnly] = useState<{ left: boolean; right: boolean } | null>(null);
+  const focusPage = (on: boolean) => {
+    if (on === (pageOnly !== null)) return;
+    if (pageOnly) {
+      setLeftOpen(pageOnly.left);
+      setRightOpen(pageOnly.right);
+      setPageOnly(null);
+    } else {
+      setPageOnly({ left: leftOpen, right: rightOpen });
+      setLeftOpen(false);
+      setRightOpen(false);
+    }
+  };
+  const writingChapter = activeFilePath !== null && bookActions.byChapter.has(activeFilePath);
+  useEffect(() => {
+    if (pageOnly && !writingChapter) focusPage(false);
+  }, [writingChapter]);
   const startExport = (preset: ExportPreset) => {
     // The notes of a live session belong to its host.
     if (syncState.mode === 'connected') showToast('Only the host can export during a live session.');
@@ -1208,7 +1280,8 @@ export const App: React.FC = () => {
 
     const timer = setTimeout(async () => {
       saveTimersRef.current.delete(relPath);
-      const nextSnap = await window.osmium.writeFile(relPath, nextContent);
+      savingRef.current.add(relPath);
+      const nextSnap = await window.osmium.writeFile(relPath, nextContent).finally(() => savingRef.current.delete(relPath));
       setSnapshot(nextSnap);
       setRefreshToken((n) => n + 1);
     }, 220);
@@ -1531,6 +1604,7 @@ export const App: React.FC = () => {
   const mcpCtxRef = useRef({
     openFileTab,
     openGalleryTab,
+    openBooksTab,
     openGlobalGraphTab,
     setRightOpen,
     setViewMode,
@@ -1541,7 +1615,7 @@ export const App: React.FC = () => {
   });
   mcpCtxRef.current = {
     openFileTab,
-    openGalleryTab,
+    openGalleryTab, openBooksTab,
     openGlobalGraphTab,
     setRightOpen,
     setViewMode,
@@ -1599,6 +1673,7 @@ export const App: React.FC = () => {
             if (cmd.view === 'chronology') mcpViewsRef.current?.chronology();
             else if (cmd.view === 'strata') mcpViewsRef.current?.strata();
             else if (cmd.view === 'gallery') ctx.openGalleryTab();
+            else if (cmd.view === 'books') ctx.openBooksTab();
             else if (cmd.view === 'graph') ctx.openGlobalGraphTab();
             else setShowVaultPicker(true);
             return reply({ ok: true });
@@ -1725,6 +1800,8 @@ export const App: React.FC = () => {
         add({ id: 'note.milestone', section: 'Time', title: 'Add a milestone to this note', keywords: '@@ date event chronology', run: () => window.dispatchEvent(new CustomEvent('osmium:add-milestone', { detail: { path: p } })) });
       }
       add({ id: 'view.graph', section: 'Views', title: 'Open the graph', shortcut: 'Mod+G', keywords: 'node graph links', run: () => openGlobalGraphTab() });
+      add({ id: 'view.books', section: 'Views', title: 'Open the bookshelf', keywords: 'book novel story chapter write author library manuscript new', run: () => openBooksTab() });
+      for (const b of bookActions.books.slice(0, 30)) add({ id: `book.${b.path}`, section: 'Views', title: `Write “${b.title}”`, keywords: 'book open chapter continue', run: () => void bookActions.openBook(b) });
       add({ id: 'view.gallery', section: 'Views', title: 'Open the gallery', shortcut: 'Mod+Shift+G', keywords: 'images pictures', run: () => openGalleryTab() });
       add({ id: 'view.chronology', section: 'Time', title: 'Open Chronology (list)', shortcut: 'Mod+Shift+Y', keywords: 'timeline eras gaps', run: openChronologyList });
       add({ id: 'view.strata', section: 'Time', title: 'Open Strata (3D city)', keywords: 'city 3d chronology buildings', run: openStrata });
@@ -2046,6 +2123,14 @@ export const App: React.FC = () => {
             onClick={() => snapshot && openGalleryTab()}
           >
             <Images size={18} />
+          </button>
+          <button
+            className={`ribbon-btn ${activeTab?.kind === 'books' ? 'active' : ''}`}
+            title="Books"
+            aria-label="Books"
+            onClick={() => snapshot && openBooksTab()}
+          >
+            <LibraryBig size={18} />
           </button>
           <div className="ribbon-gap" />
           <button
@@ -2409,6 +2494,17 @@ export const App: React.FC = () => {
                         </React.Suspense>
                       )}
                     />
+                  ) : colTab.kind === 'books' ? (
+                    <BooksView
+                      books={bookActions.books}
+                      entries={snapshot.entries}
+                      author={appConfig.userProfile?.displayName ?? ''}
+                      readOnly={syncState.mode === 'connected' && syncState.myAccess === 'view'}
+                      onOpen={(b) => void bookActions.openBook(b)}
+                      onCreate={bookActions.createBook}
+                      onUpdate={bookActions.updateBook}
+                      onExport={(b) => startExport(bookActions.exportPreset(b))}
+                    />
                   ) : colTab.kind === 'gallery' ? (
                     <GalleryView
                       entries={snapshot.entries}
@@ -2564,6 +2660,12 @@ export const App: React.FC = () => {
                     />
                   ) : colTab.path ? (
                     <NoteWorkspace
+                      book={bookActions.byChapter.get(colTab.path) ?? null}
+                      bookActions={bookActions}
+                      onShowShelf={openBooksTab}
+                      onExportBook={(b) => startExport(bookActions.exportPreset(b))}
+                      focused={pageOnly !== null}
+                      onFocused={focusPage}
                       onAddImages={handleAddImages}
                       onAddSheet={handleAddSheet}
                       defaultFont={editorFont}
@@ -2669,6 +2771,7 @@ export const App: React.FC = () => {
                 onLinkUnlinkedMention={(u) => void handleLinkUnlinkedMention(u)}
                 onSelectGraphNode={(node) => void handleSelectGraphNode(node)}
                 onOpenFullGraph={openGlobalGraphTab}
+                writing={writingChapter}
               />
             </aside>
           </>
@@ -2717,6 +2820,7 @@ export const App: React.FC = () => {
             else if (action === 'chronology' && snapshot) openChronologyList();
             else if (action === 'graph' && snapshot) openGlobalGraphTab();
             else if (action === 'gallery' && snapshot) openGalleryTab();
+            else if (action === 'books' && snapshot) openBooksTab();
             else if (action === 'sheet' && snapshot) void handleCreateSheet();
             else if (action === 'map' && snapshot) setNewMapIn('');
           }}

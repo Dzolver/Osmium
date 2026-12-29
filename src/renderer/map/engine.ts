@@ -5,11 +5,13 @@
 import { bordersAt, locationTag, mapName, pinNames, spotOf } from '../../shared/map/locations';
 import { newMapId } from '../../shared/map/mapDoc';
 import { chaikin, clamp, polygonArea, polygonMiddle, relax, resample, simplify, step, type Pt } from '../../shared/map/mapMath';
-import { BORDER_COLORS, type MapBorder, type MapInk, type MapLand, type MapPin, type MapPlace, type MapRiver, type MapRoad, type MapSettings, type MapStamp, type RoadKind } from '../../shared/map/mapTypes';
+import { BORDER_COLORS, type MapBorder, type MapInk, type MapLand, type MapPin, type MapPlace, type MapRiver, type MapRoad, type MapSettings, type MapStamp, type MapText, type RoadKind } from '../../shared/map/mapTypes';
 import { isNotation, notationReach } from '../../shared/map/notations';
 import { AFLOAT, packOf, settlement, STARTER_PACK, type Settlement } from '../../shared/map/stamps';
 import type { BrushShape, Terrain, Way, World } from '../../shared/map/world';
 import { motionAllowed } from '../theme/motion';
+import { evenAngle, TEXT_DEFAULT, toText, canArch } from '../../shared/map/mapText';
+import { drawHandles, handlesOf, textAt, type Handle } from './drawText';
 import { Ink, INK, pen } from './ink';
 import { marble, rollMarbles, type Marble } from './marbles';
 import { acquireMap, releaseMap, type MapChange, type MapFile, type MapFileHooks } from './mapFile';
@@ -19,12 +21,12 @@ import { Paint, SharedPaint, type MapView2D, type Painter } from './paint';
 import { paperOf } from './papers';
 import { stamps } from './stampStore';
 
-export type Tool = 'look' | 'marbles' | 'land' | 'terrain' | 'water' | 'paint' | 'roads' | 'stamps' | 'quill' | 'borders' | 'places' | 'notes';
+export type Tool = 'look' | 'marbles' | 'land' | 'terrain' | 'water' | 'paint' | 'roads' | 'stamps' | 'quill' | 'borders' | 'places' | 'text' | 'notes';
 export const TOOLS: ReadonlyArray<{ id: Tool; name: string; key: string }> = [
   { id: 'look', name: 'Look', key: 'V' }, { id: 'marbles', name: 'Marbles', key: 'M' }, { id: 'land', name: 'Land', key: 'L' },
   { id: 'terrain', name: 'Terrain', key: 'T' }, { id: 'water', name: 'Water', key: 'W' }, { id: 'paint', name: 'Paint', key: 'P' },
   { id: 'roads', name: 'Roads', key: 'R' }, { id: 'stamps', name: 'Stamps', key: 'S' }, { id: 'quill', name: 'Quill', key: 'Q' }, { id: 'borders', name: 'Borders', key: 'B' },
-  { id: 'places', name: 'Places', key: 'O' }, { id: 'notes', name: 'Notes', key: 'N' },
+  { id: 'places', name: 'Places', key: 'O' }, { id: 'text', name: 'Text', key: 'X' }, { id: 'notes', name: 'Notes', key: 'N' },
 ];
 export const NOTE_DRAG = 'text/osmium-path';
 
@@ -40,6 +42,7 @@ const TIPS: Record<Tool, string> = {
   quill: 'Draw anything by hand.',
   borders: 'Draw around a kingdom, a forest or any other area.',
   places: 'Click the map to name a place. You can link another map to it.',
+  text: 'Click the map to write. Drag text to move it; its handles scale, turn and arch it.',
   notes: 'Pick a note, then click the map. You can also drag notes onto the map.',
 };
 
@@ -70,12 +73,16 @@ export interface MapOptions {
   border: number;
   /** The note to put on the map with the next click. */
   note: string | null;
+  /** How new text looks; the last one written. */
+  text: Partial<MapText>;
+  /** Its height on the screen. */
+  textSize: number;
 }
 const options: MapOptions = {
-  count: 24, size: 50, spread: 55, brush: 70, raise: true, landShape: 'rough', terrainShape: 'rough', paintShape: 'smooth', terrain: 'hills', force: 50, level: 50, water: 'lake', paint: 'forest', road: 'road', roadMode: 'find', stamp: 'Cottage', stampMode: 'one', stampSize: 38, gap: 45, pen: 4, border: 0, note: null,
+  count: 24, size: 50, spread: 55, brush: 70, raise: true, landShape: 'rough', terrainShape: 'rough', paintShape: 'smooth', terrain: 'hills', force: 50, level: 50, water: 'lake', paint: 'forest', road: 'road', roadMode: 'find', stamp: 'Cottage', stampMode: 'one', stampSize: 38, gap: 45, pen: 4, border: 0, note: null, text: { ...TEXT_DEFAULT, h: '#f3e6c8' }, textSize: 44,
 };
 
-export type Picked = { kind: 'place' | 'border' | 'pin'; id: string } | null;
+export type Picked = { kind: 'place' | 'border' | 'pin' | 'text'; id: string } | null;
 /** A small card at a point of the map. */
 export type Card =
   | { kind: 'place'; id: string; at: Pt }
@@ -100,7 +107,9 @@ interface Gesture {
   moved: boolean;
   /** For two fingers. */
   d: number;
-  drag?: { list: 'places' | 'notes' | 'borders'; id: string };
+  drag?: { list: 'places' | 'notes' | 'borders' | 'texts'; id: string };
+  /** A handle of the chosen text, and the text as it was. */
+  handle?: { kind: Handle; was: MapText; at: Pt };
 }
 
 export interface EngineHooks extends MapFileHooks {
@@ -271,6 +280,7 @@ export class MapEngine {
 
   dispose(): void {
     this.dead = true;
+    this.endText();
     if (this.stroke || this.throwing) this.file.end();
     cancelAnimationFrame(this.asked);
     clearTimeout(this.tipTimer);
@@ -551,6 +561,10 @@ export class MapEngine {
     c.clearRect(0, 0, this.W, this.H);
     this.names(c);
     this.pins(c);
+    if (this.tool === 'text') {
+      const t = this.chosenText;
+      if (t) drawHandles(c, t, this.view);
+    }
     if (this.tool === 'roads') this.drawRoute(c);
     if (this.live) {
       const p = this.live.map((q) => this.toScreen(q[0], q[1]));
@@ -705,8 +719,9 @@ export class MapEngine {
     this.moved();
     this.emit();
   }
-  find(p: Picked): MapPlace | MapBorder | MapPin | undefined {
+  find(p: Picked): MapPlace | MapBorder | MapPin | MapText | undefined {
     if (!p) return undefined;
+    if (p.kind === 'text') return this.doc.texts.find((t) => t.id === p.id);
     const list: ReadonlyArray<MapPlace | MapBorder | MapPin> = p.kind === 'place' ? this.doc.places : p.kind === 'border' ? this.doc.borders : this.doc.notes;
     return list.find((i) => i.id === p.id);
   }
@@ -821,6 +836,7 @@ export class MapEngine {
 
   pick(t: Tool): void {
     if (this.busy || !this.file) return;
+    this.endText();
     const tool = this.hooks.readOnly && t !== 'look' ? 'look' : t;
     const whole = this.isWhole();
     if (tool !== 'look') this.setup = false;
@@ -831,6 +847,7 @@ export class MapEngine {
     if (tool !== 'places' && this.picked?.kind === 'place') this.picked = null;
     if (tool !== 'borders' && this.picked?.kind === 'border') this.picked = null;
     if (tool !== 'notes' && this.picked?.kind === 'pin') this.picked = null;
+    if (tool !== 'text' && this.picked?.kind === 'text') this.picked = null;
     this.card = null;
     this.top.style.cursor = tool === 'look' ? 'grab' : 'crosshair';
     this.moved();
@@ -853,18 +870,21 @@ export class MapEngine {
 
   undo(): void {
     if (this.busy || this.throwing) return;
+    this.endText();
     this.from = this.routes = null;
     this.card = null;
     this.file.undo();
   }
   redo(): void {
     if (this.busy || this.throwing) return;
+    this.endText();
     this.card = null;
     this.file.redo();
   }
   /** One change to the lists or settings, with its own undo step. */
   edit(change: () => void, redraw = true): void {
     if (this.hooks.readOnly) return;
+    this.endText();
     this.file.begin();
     change();
     if (redraw) {
@@ -977,7 +997,7 @@ export class MapEngine {
     this.world.base.fill(0);
     this.world.paint.fill(0);
     this.world.elev.fill(0);
-    this.file.set({ stamps: [], roads: [], rivers: [], places: [], borders: [], ink: [], notes: [] });
+    this.file.set({ stamps: [], roads: [], rivers: [], places: [], borders: [], ink: [], notes: [], texts: [] });
     this.world.shape();
     this.world.settle();
     this.paint.all(this.world);
@@ -1383,6 +1403,98 @@ export class MapEngine {
     this.edit(() => this.file.set({ borders: this.doc.borders.filter((b) => b.id !== id) }));
   }
 
+  // Text
+
+  get chosenText(): MapText | undefined {
+    const p = this.picked;
+    return p?.kind === 'text' ? this.doc.texts.find((t) => t.id === p.id) : undefined;
+  }
+  private textTimer = 0;
+  /** Change a text while typing or moving a slider: one step to undo, and saved when there is a pause. */
+  updateText(id: string, change: Partial<MapText>): void {
+    if (this.hooks.readOnly) return;
+    if (!this.textTimer) this.file.begin();
+    clearTimeout(this.textTimer);
+    this.textTimer = window.setTimeout(() => this.endText(), 700);
+    this.setText(id, change);
+    const { id: _id, mod: _mod, t: _t, x: _x, y: _y, z, a: _a, ...look } = this.doc.texts.find((t) => t.id === id) ?? ({} as MapText);
+    this.o.text = look;
+    if (change.z && z) this.o.textSize = clamp(z * this.view.z, 12, 240);
+    this.emit();
+  }
+  private setText(id: string, change: Partial<MapText>): void {
+    this.file.set({ texts: this.doc.texts.map((t) => (t.id === id ? { ...t, ...change } : t)) });
+    this.redrawTop();
+  }
+  endText(): void {
+    if (!this.textTimer) return;
+    clearTimeout(this.textTimer);
+    this.textTimer = 0;
+    this.file.end(this);
+  }
+  /** A style's size, smaller in a small window. */
+  styleSize(px: number): number {
+    return Math.round(px * clamp((this.W - this.side()) / 1150, 0.45, 1));
+  }
+  addText(at: Pt, t = 'New text'): void {
+    if (at[0] < 0 || at[1] < 0 || at[0] > this.world.w || at[1] > this.world.h) return this.say('That is outside the map.');
+    const text: MapText = { ...TEXT_DEFAULT, ...this.o.text, id: newMapId(), t, x: at[0], y: at[1], z: this.o.textSize / this.view.z };
+    this.edit(() => this.file.set({ texts: [...this.doc.texts, text] }), false);
+    this.choose({ kind: 'text', id: text.id });
+  }
+  /** A copy a little below, chosen. */
+  copyText(id: string): void {
+    const was = this.doc.texts.find((t) => t.id === id);
+    if (!was) return;
+    const { mod: _mod, ...rest } = was;
+    const text: MapText = { ...rest, id: newMapId(), y: was.y + was.z * 1.4 };
+    this.edit(() => this.file.set({ texts: [...this.doc.texts, text] }), false);
+    this.choose({ kind: 'text', id: text.id });
+  }
+  removeText(id: string): void {
+    this.picked = null;
+    this.edit(() => this.file.set({ texts: this.doc.texts.filter((t) => t.id !== id) }), false);
+    this.redrawTop();
+    this.emit();
+  }
+  private handleAt(x: number, y: number): Handle | null {
+    const t = this.chosenText;
+    if (!t) return null;
+    const [u, v] = toText(t, ...this.toMap(x, y));
+    let best: Handle | null = null;
+    let near = 15 / this.view.z;
+    for (const h of handlesOf(t, this.view.z)) {
+      const d = Math.hypot(h.u - u, h.v - v);
+      if (d < near) (near = d), (best = h.kind);
+    }
+    return best;
+  }
+  private dragHandle(h: NonNullable<Gesture['handle']>, p: { x: number; y: number }, even: boolean): void {
+    if (!this.file.editing) this.file.begin();
+    const { was } = h;
+    const now = this.toMap(p.x, p.y);
+    if (h.kind === 'turn') {
+      let a = (Math.atan2(now[1] - was.y, now[0] - was.x) * 180) / Math.PI + 90;
+      // Straight and in steps of 15 degrees with Shift; it also catches near level.
+      a = even ? Math.round(a / 15) * 15 : a;
+      const level = evenAngle(a);
+      this.setText(was.id, { a: (!even && Math.abs(level) < 2.5 ? 0 : level) || undefined });
+    } else if (h.kind === 'scale') {
+      const far = (q: Pt) => Math.hypot(q[0] - was.x, q[1] - was.y);
+      const z = clamp((was.z * far(now)) / Math.max(1 / this.view.z, far(h.at)), 6 / this.view.z, 4000);
+      this.setText(was.id, { z });
+      this.o.textSize = clamp(z * this.view.z, 12, 240);
+    } else {
+      if (!canArch(was)) return this.say('This script can’t be arched: its letters are joined.');
+      const [, v0] = toText(was, ...h.at);
+      const [, v1] = toText(was, ...now);
+      let b = clamp((was.b ?? 0) + ((v1 - v0) * this.view.z) / 0.8, -340, 340);
+      b = even ? Math.round(b / 15) * 15 : Math.abs(b) < 6 ? 0 : Math.round(b);
+      this.setText(was.id, { b: b || undefined });
+    }
+    this.emit();
+  }
+
   /** Where a note at this pin is: the start of its location tag, readable. */
   whereIs(pin: Pick<MapPin, 'x' | 'y' | 'place'>): string[] {
     return [...this.hooks.prefix(this.file.path), ...pinNames(this.doc, pin)];
@@ -1456,6 +1568,7 @@ export class MapEngine {
       return;
     }
     if (this.throwing) return;
+    this.endText();
     const g: Gesture = (this.gesture = { ...base, kind: this.tool });
     if (this.brushes) {
       this.file.begin(true);
@@ -1481,6 +1594,16 @@ export class MapEngine {
         this.choose({ kind: 'pin', id: h.pins[0].id });
       }
     }
+    else if (this.tool === 'text') {
+      const at = this.toMap(p.x, p.y);
+      const kind = this.handleAt(p.x, p.y);
+      const t = kind ? null : textAt(this.doc.texts, ...at, 4 / this.view.z);
+      if (kind) g.handle = { kind, was: this.chosenText!, at };
+      else if (t) {
+        g.drag = { list: 'texts', id: t.id };
+        this.choose({ kind: 'text', id: t.id });
+      }
+    }
     this.redrawTop();
   }
   private move(e: PointerEvent): void {
@@ -1504,7 +1627,7 @@ export class MapEngine {
     }
     this.redrawTop();
     if (!g) {
-      if (!this.busy) this.top.style.cursor = this.tool === 'look' ? (this.hit(p.x, p.y) ? 'pointer' : 'grab') : 'crosshair';
+      if (!this.busy) this.top.style.cursor = this.tool === 'look' ? (this.hit(p.x, p.y) ? 'pointer' : 'grab') : this.tool === 'text' ? this.textCursor(p.x, p.y) : 'crosshair';
       return;
     }
     if (!g.moved && Math.hypot(p.x - g.x, p.y - g.y) > 5) g.moved = true;
@@ -1528,13 +1651,21 @@ export class MapEngine {
       const q = this.toMap(p.x, p.y);
       const l = this.live[this.live.length - 1];
       if (Math.hypot(q[0] - l[0], q[1] - l[1]) * this.view.z > 3) this.live.push(q);
+    } else if (g.handle) {
+      if (g.moved) this.dragHandle(g.handle, p, e.shiftKey);
     } else if (g.drag && g.drag.list !== 'borders' && g.moved) this.dragItem(g.drag, (p.x - g.lx) / this.view.z, (p.y - g.ly) / this.view.z);
     g.lx = p.x;
     g.ly = p.y;
   }
+  private textCursor(x: number, y: number): string {
+    const h = this.handleAt(x, y);
+    if (h) return h === 'turn' ? 'grab' : h === 'arch' ? 'ns-resize' : 'nwse-resize';
+    return textAt(this.doc.texts, ...this.toMap(x, y), 4 / this.view.z) ? 'move' : 'text';
+  }
   private dragItem(d: NonNullable<Gesture['drag']>, dx: number, dy: number): void {
     if (!this.file.editing) this.file.begin();
-    if (d.list === 'places') {
+    if (d.list === 'texts') this.file.set({ texts: this.doc.texts.map((t) => (t.id === d.id ? { ...t, x: clamp(t.x + dx, 0, this.world.w), y: clamp(t.y + dy, 0, this.world.h) } : t)) });
+    else if (d.list === 'places') {
       // The notes on a place go with it.
       this.file.set({
         places: this.doc.places.map((p) => (p.id === d.id ? { ...p, x: p.x + dx, y: p.y + dy, ...(p.at ? { at: [p.at[0] + dx, p.at[1] + dy] as Pt } : {}) } : p)),
@@ -1584,6 +1715,14 @@ export class MapEngine {
     if (this.live) this.endLine();
     if (g.kind === 'borders' && g.drag) this.choose({ kind: 'border', id: g.drag.id });
     if (g.kind === 'places' || g.kind === 'notes') this.endPlace(g, p);
+    if (g.kind === 'text') {
+      if (this.file.editing) this.file.end(this);
+      else if (!g.drag && !g.handle && !g.moved) {
+        // A click beside the chosen text finishes it; the next one writes.
+        if (this.picked) this.choose(null);
+        else this.addText(this.toMap(p.x, p.y));
+      }
+    }
     this.redrawTop();
   }
   private look(x: number, y: number): void {
@@ -1690,6 +1829,7 @@ export class MapEngine {
       const p = this.picked;
       if (p.kind === 'place') this.removePlace(p.id);
       else if (p.kind === 'border') this.removeBorder(p.id);
+      else if (p.kind === 'text') this.removeText(p.id);
       else {
         this.picked = null;
         this.removePin(p.id);

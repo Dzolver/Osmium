@@ -78,7 +78,7 @@ export const ExportDialog: React.FC<{
   const [s, setS] = useState<Choices>(() => {
     const own = remembered();
     const many = exportItems(entries, preset.scope, false).length > 1 || (preset.paths?.length ?? 0) > 1;
-    const { scope: _s, paths: _p, title: _t, ...given } = preset;
+    const { scope: _s, paths: _p, title: _t, titles: _n, cover: _c, ...given } = preset;
     return { ...DEFAULTS, ...own, author: own.author || author, titlePage: many, contents: many, ...Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined)) };
   });
   const set = (part: Partial<Choices>) => setS((o) => ({ ...o, ...part }));
@@ -94,7 +94,7 @@ export const ExportDialog: React.FC<{
   const standard = useMemo<ExportItem[]>(() => {
     if (!preset.paths?.length || scope !== preset.scope) return exportItems(entries, scope, s.parts);
     // Notes that Claude picked, in the order it gave
-    return preset.paths.flatMap((p) => exportItems(entries, p, s.parts));
+    return preset.paths.flatMap((p) => exportItems(entries, p, s.parts)).map((i) => (preset.titles?.[i.path] ? { ...i, title: preset.titles[i.path] } : i));
   }, [entries, scope, s.parts, preset]);
   const items = order ?? standard;
   useEffect(() => setOrder(null), [scope, s.parts]);
@@ -110,7 +110,7 @@ export const ExportDialog: React.FC<{
     return list;
   }, [preset.scope]);
   const labelOf = (sc: string) =>
-    preset.paths?.length && sc === preset.scope ? `${preset.paths.length} chosen notes` : sc === '' ? 'The whole vault' : entries.find((e) => e.path === sc)?.kind === 'folder' || !/\.md$/i.test(sc) ? `The folder “${nameOf(sc)}”` : `The note “${nameOf(sc)}”`;
+    preset.titles && sc === preset.scope ? `The book “${preset.title}”` : preset.paths?.length && sc === preset.scope ? `${preset.paths.length} chosen notes` : sc === '' ? 'The whole vault' : entries.find((e) => e.path === sc)?.kind === 'folder' || !/\.md$/i.test(sc) ? `The folder “${nameOf(sc)}”` : `The note “${nameOf(sc)}”`;
 
   const now = useRef({ items, out });
   now.current = { items, out };
@@ -159,7 +159,7 @@ export const ExportDialog: React.FC<{
     try {
       await onFlush();
       const name = (title ?? nameOf(scope)).trim() || nameOf(scope);
-      const { bytes, skipped } = await makeExport(chosen, { ...s, title: name }, { entries, notes }, progress, ctl.signal);
+      const { bytes, skipped } = await makeExport(chosen, { ...s, title: name, cover: preset.cover }, { entries, notes }, progress, ctl.signal);
       setBusy({ share: 1, text: 'Choose where to save it' });
       const file = await window.osmium.saveDocument(name, bytes, s.format);
       if (file) setSaved({ name: file, skipped });

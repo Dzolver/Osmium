@@ -14,6 +14,53 @@ export interface ReleaseNoteEntry {
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.33.0',
+    title: 'Books',
+    date: '2026-12-30',
+    highlights: [
+      {
+        category: 'Books',
+        description:
+          'New: a bookshelf for your novels, in the bar on the left. Give a book a cover, a shelf and a goal in words. Each chapter is a note with the tag chapter.',
+      },
+      {
+        category: 'Writing',
+        description:
+          'New in chapters: Enter for a paragraph, twice for a new scene, three times for a new chapter. Chapters are numbered for you. Drag to reorder them, join them, or hide everything but the page.',
+      },
+      {
+        category: 'Reference',
+        description:
+          'New tab on the right: shows the note whose name the cursor is on, and what it is connected to. Works in every note, without typing [[ ]]. Hide it with the button at the top right.',
+      },
+      {
+        category: 'Text on maps',
+        description:
+          'New: write on maps with the Text tool. Move, scale, turn and arch the text; choose font, color, outline and opacity. Styles for kingdoms, seas, regions, mountains and landmarks.',
+      },
+      {
+        category: 'Export',
+        description:
+          'New: export a book with its chapters in order. EPUB files now have a cover.',
+      },
+      {
+        category: 'Fixed',
+        description:
+          'Letters typed while a note was being saved could disappear.',
+      },
+      {
+        category: 'Tour',
+        description:
+          'New steps for books and for text on maps.',
+      },
+      {
+        category: 'Claude (MCP)',
+        description:
+          'New tool osmium_book: create books, add chapters and change their order. osmium_map can write text on maps.',
+      },
+    ],
+  },
+  {
     version: '0.32.0',
     title: 'Export',
     date: '2026-12-29',

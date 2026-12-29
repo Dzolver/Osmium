@@ -7,6 +7,7 @@ Export makes one file of a note, a folder or the whole vault: a **PDF**, a **Wor
 - A note: **⋯ → Export…** in its toolbar.
 - A note or folder: right-click it in the file list. Right-click the empty space below for the whole vault.
 - Command palette (Ctrl+P): **Export this note…** or **Export the whole vault…**.
+- A book: **Export the book** while writing, or the export button of the book on the shelf (see [BOOKS.md](BOOKS.md)). Its chapters, title and author are filled in, and an EPUB gets its cover.
 
 **What to export** switches between the note, the folders around it and the whole vault. During a live session only the host can export.
 

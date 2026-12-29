@@ -90,6 +90,8 @@ export interface ExportBook {
   font: { family: string; serif: boolean; mono: boolean; stack: string };
   /** Points. */
   size: number;
+  /** Id of the cover picture. */
+  cover?: string;
   titlePage: boolean;
   contents: boolean;
   /** Each note starts on a new page. */

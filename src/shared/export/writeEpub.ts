@@ -20,7 +20,7 @@ export function writeEpub(book: ExportBook, id: string, now = new Date()): Uint8
   const fileOf = (c: string) => `${c.split('-')[0]}.xhtml`;
   // "#n2" opens the file, "#n2-1" a heading in it.
   const place = (href: string) => (href.includes('-') ? `${fileOf(href.slice(1))}${href}` : fileOf(href.slice(1)));
-  const used = new Set<string>();
+  const used = new Set<string>(book.cover ? [book.cover] : []);
   for (const c of book.chapters)
     eachBlock(c.blocks, (b) => {
       if (b.t === 'picture') used.add(b.run.picture);
@@ -46,6 +46,7 @@ export function writeEpub(book: ExportBook, id: string, now = new Date()): Uint8
     files[`book/${key}.xhtml`] = strToU8(page(book, title, body, kind));
     spine.push({ id: key, file: `${key}.xhtml` });
   };
+  if (book.cover && book.pictures.has(book.cover)) add('cover', 'Cover', `<div style="text-align:center"><img src="${esc(pictureFile(book.cover))}" alt="${esc(book.title)}" style="max-width:100%;max-height:100%"/></div>`, 'cover');
   if (book.titlePage) add('title', book.title, `<section class="cover"><h1>${esc(book.title)}</h1>${book.author ? `<p>${esc(book.author)}</p>` : ''}</section>`);
   if (book.contents) add('contents', 'Contents', `<h1>Contents</h1>${contentsHtml(book, place)}`);
   for (const c of book.chapters) add(c.id, c.title, chapterHtml(c, book, to));
@@ -74,10 +75,10 @@ export function writeEpub(book: ExportBook, id: string, now = new Date()): Uint8
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id" xml:lang="${esc(book.language)}">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">${esc(id)}</dc:identifier><dc:title>${esc(book.title || 'Untitled')}</dc:title><dc:language>${esc(book.language)}</dc:language>${
     book.author ? `<dc:creator>${esc(book.author)}</dc:creator>` : ''
-  }<meta property="dcterms:modified">${now.toISOString().slice(0, 19)}Z</meta></metadata>
+  }<meta property="dcterms:modified">${now.toISOString().slice(0, 19)}Z</meta>${book.cover && book.pictures.has(book.cover) ? `<meta name="cover" content="${book.cover}"/>` : ''}</metadata>
 <manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="css" href="style.css" media-type="text/css"/>
 ${spine.map((s) => `<item id="${s.id}" href="${s.file}" media-type="application/xhtml+xml"/>`).join('')}
-${pictures.map((p) => `<item id="${p.id}" href="${pictureFile(p.id)}" media-type="${p.type}"/>`).join('')}</manifest>
+${pictures.map((p) => `<item id="${p.id}" href="${pictureFile(p.id)}" media-type="${p.type}"${p.id === book.cover ? ' properties="cover-image"' : ''}/>`).join('')}</manifest>
 <spine toc="ncx">${spine.map((s) => `<itemref idref="${s.id}"/>`).join('')}</spine></package>`);
   return zipSync(files, { level: 6, mtime: now });
 }

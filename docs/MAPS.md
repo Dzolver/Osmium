@@ -34,6 +34,7 @@ The tools are at the bottom; their settings are on the right. The letter is the 
 | **Quill** (Q) | Draw anything |
 | **Borders** (B) | Draw around a kingdom, a province or a forest and name it |
 | **Places** (O) | Name a spot, and link another map to it |
+| **Text** (X) | Write names of seas, lands and landmarks anywhere on the map. See [below](#text-on-the-map) |
 | **Notes** (N) | Put notes on the map |
 
 Ctrl+Z and Ctrl+Y undo and redo. `[` and `]` change the brush, `0` shows the whole map, the arrow keys move it, Esc goes back.
@@ -61,6 +62,19 @@ Land, Terrain, Water and Paint have four brush shapes: **Smooth**, **Rough**, **
 - Water that has no way to the sea is a lake.
 - A river you draw stays where you drew it.
 - **Rivers form by themselves** under Water turns new rivers on and off.
+
+## Text on the map
+
+Choose **Text** (X), click the map and type. Click a text to change it, drag it to move it.
+
+- **Styles**: Kingdom, Sea, Region, Mountains and Landmark set everything at once. Change what you like afterwards.
+- **Font, bold, italic, color, outline, opacity, size, letter spacing**: any of Osmium's fonts or one installed on your computer. Others see an installed font only if they have it too.
+- **Corners** scale the text, the **round handle** turns it and the **diamond** arches it up or down. Hold Shift for even steps.
+- **Copy** makes another one with the same look.
+
+Text grows and shrinks with the map. It is in saved pictures, in the gallery, in maps in notes and in exports. Arabic, Hebrew and other scripts with joined letters can be turned but not arched.
+
+Osmium 0.32 and older don't know about text: a map saved there loses it.
 
 ## Notes and locations
 

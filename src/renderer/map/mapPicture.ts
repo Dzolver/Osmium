@@ -2,6 +2,7 @@
 import { parseMap, worldOf } from '../../shared/map/mapDoc';
 import type { MapDoc, MapSettings } from '../../shared/map/mapTypes';
 import type { World } from '../../shared/map/world';
+import { mapFontsReady } from './drawText';
 import { Ink } from './ink';
 import { drawNames } from './labels';
 import { SharedPaint } from './paint';
@@ -57,6 +58,7 @@ export function mapPicture(path: string, stamp: string, width: number): Promise<
     await mapArtReady();
     const doc = parseMap(await window.osmium.readFile(path));
     if (!doc) throw new Error('This file can’t be read as a map.');
+    await mapFontsReady(doc);
     const canvas = document.createElement('canvas');
     drawWholeMap(canvas, worldOf(doc), doc, width);
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/webp', 0.9));
@@ -79,6 +81,7 @@ export async function mapSnapshot(path: string, width: number, area?: readonly n
   await mapArtReady();
   const doc = parseMap(await window.osmium.readFile(path));
   if (!doc) throw new Error('This file can’t be read as a map.');
+  await mapFontsReady(doc);
   const canvas = document.createElement('canvas');
   drawWholeMap(canvas, worldOf(doc), doc, width, {}, area);
   return { base64: canvas.toDataURL('image/jpeg', 0.86).split(',')[1], width: canvas.width, height: canvas.height };
