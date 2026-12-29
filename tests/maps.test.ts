@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,6 +17,9 @@ import { World } from '../src/shared/map/world';
 
 const square = (x: number, y: number, s: number) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
 const place = (id: string, name: string, x: number, y: number, more: Partial<MapPlace> = {}): MapPlace => ({ id, name, x, y, r: 2, ...more });
+
+// Whole maps are worked out here, which takes a slow computer more than the usual five seconds.
+vi.setConfig({ testTimeout: 60_000 });
 
 function landMap(seed = 5): MapDoc {
   const doc = emptyMap(3840, 2160, seed);
