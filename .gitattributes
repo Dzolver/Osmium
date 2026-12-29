@@ -6,3 +6,4 @@
 *.onnx binary
 *.zip binary
 *.exe binary
+*.webp binary

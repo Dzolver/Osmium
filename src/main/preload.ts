@@ -51,6 +51,19 @@ const api: OsmiumAPI = {
     ipcRenderer.invoke('osmium:createNote', relativePath, content),
   createFolder: (relativePath) => ipcRenderer.invoke('osmium:createFolder', relativePath),
   createCanvas: (relativePath) => ipcRenderer.invoke('osmium:createCanvas', relativePath),
+  createMap: (relativePath, content) => ipcRenderer.invoke('osmium:createMap', relativePath, content),
+  getMapIndex: () => ipcRenderer.invoke('osmium:getMapIndex'),
+  getMapPacks: () => ipcRenderer.invoke('osmium:getMapPacks'),
+  downloadMapPack: (id) => ipcRenderer.invoke('osmium:downloadMapPack', id),
+  removeMapPack: (id) => ipcRenderer.invoke('osmium:removeMapPack', id),
+  readMapPack: (id) => ipcRenderer.invoke('osmium:readMapPack', id),
+  onMapPacks: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: any) => callback(payload);
+    ipcRenderer.on('osmium:mapPacks', handler);
+    return () => {
+      ipcRenderer.removeListener('osmium:mapPacks', handler);
+    };
+  },
   createKanban: (relativePath) => ipcRenderer.invoke('osmium:createKanban', relativePath),
   renameEntry: (oldPath, newPath, updateLinks) =>
     ipcRenderer.invoke('osmium:renameEntry', oldPath, newPath, updateLinks),

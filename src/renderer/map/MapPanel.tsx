@@ -1,0 +1,442 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, Download, Trash2 } from 'lucide-react';
+import { mapName } from '../../shared/map/locations';
+import { BORDER_COLORS, type MapBorder, type MapPin, type MapPlace, type RoadKind } from '../../shared/map/mapTypes';
+import { STAMP_PACKS, STARTER_PACK } from '../../shared/map/stamps';
+import { World, type BrushShape, type Terrain } from '../../shared/map/world';
+import type { ParsedNote } from '../../shared/types';
+import type { MapEngine, MapOptions } from './engine';
+import { Ink, type Drawable } from './ink';
+import { Seg } from './NewMapDialog';
+import { NotePicker } from './NotePicker';
+import { PackList, useStamps } from './PackList';
+import { stamps } from './stampStore';
+
+export interface PanelProps {
+  engine: MapEngine;
+  notes: Record<string, ParsedNote>;
+  /** Vault paths of the other maps. */
+  maps: string[];
+  onOpenNote: (path: string) => void;
+  onNewMap: (place: MapPlace) => void;
+  onCreateNote: (title: string) => Promise<string | null>;
+}
+
+const PAINTS: Array<[MapOptions['paint'], string, string]> = [
+  ['meadow', 'Meadow', '#c3c493'], ['forest', 'Forest', '#a3ae83'], ['desert', 'Desert', '#dfb287'], ['rock', 'Mountains', '#c5b199'],
+  ['hills', 'Hills', '#d2bd92'], ['savanna', 'Savanna', '#dfc07c'], ['farmland', 'Farmland', '#d6c88c'], ['jungle', 'Jungle', '#829a66'],
+  ['marsh', 'Marsh', '#a4b39b'], ['swamp', 'Swamp', '#7f8f74'], ['moor', 'Moor', '#b39a9a'], ['tundra', 'Tundra', '#c2c6b3'],
+  ['snow', 'Snow', '#f0eadc'], ['ash', 'Ash', '#8d8478'], ['earth', 'Earth', '#cdb08a'], ['bare', 'Bare paper', '#e8d6b4'],
+];
+const ROADS: Array<[RoadKind, string]> = [
+  ['highway', 'Highway'], ['road', 'Road'], ['track', 'Track'], ['trail', 'Trail'], ['street', 'Town street'], ['sea', 'Sea route'], ['wall', 'Town wall'],
+];
+const words = (list: string[]) => (v: number) => list[Math.min(list.length - 1, Math.floor((v / 101) * list.length))];
+
+const Range: React.FC<{ engine: MapEngine; k: 'count' | 'size' | 'spread' | 'brush' | 'force' | 'level' | 'stampSize' | 'gap' | 'pen'; name: string; min: number; max: number; say?: (v: number) => string }> = ({ engine, k, name, min, max, say }) => (
+  <label className="map-range">
+    <span>{name}<b>{say ? say(engine.o[k]) : Math.round(engine.o[k])}</b></span>
+    <input type="range" min={min} max={max} value={engine.o[k]} aria-valuetext={say?.(engine.o[k])} onChange={(e) => engine.setOption(k, Number(e.target.value))} />
+  </label>
+);
+const Brush: React.FC<{ engine: MapEngine }> = ({ engine }) => <Range engine={engine} k="brush" name="Brush size" min={8} max={260} />;
+
+export const MapPanel: React.FC<PanelProps> = (p) => {
+  const { engine } = p;
+  switch (engine.tool) {
+    case 'marbles': return <Marbles {...p} />;
+    case 'land': return <Land {...p} />;
+    case 'terrain': return <TerrainPanel {...p} />;
+    case 'water': return <Water {...p} />;
+    case 'paint': return <Paints {...p} />;
+    case 'roads': return <Roads {...p} />;
+    case 'stamps': return <StampsPanel {...p} />;
+    case 'quill': return (
+      <>
+        <h2>Quill</h2>
+        <Range engine={engine} k="pen" name="Width" min={1} max={14} />
+        <button className="low-btn" disabled={!engine.doc.ink.length} onClick={() => engine.edit(() => engine.file.set({ ink: engine.doc.ink.slice(0, -1) }))}>Remove the last line</button>
+      </>
+    );
+    case 'borders': return <Borders {...p} />;
+    case 'places': return <Places {...p} />;
+    case 'notes': return <Notes {...p} />;
+    default: return null;
+  }
+};
+
+const Marbles: React.FC<PanelProps> = ({ engine }) => (
+  <>
+    <h2>Marbles</h2>
+    <Range engine={engine} k="count" name="Marbles in the hand" min={1} max={60} />
+    <Range engine={engine} k="size" name="Size" min={5} max={100} say={words(['Tiny', 'Small', 'Mixed', 'Large', 'Huge'])} />
+    <Range engine={engine} k="spread" name="Throw" min={0} max={100} say={words(['Tight', 'Close', 'Loose', 'Wide'])} />
+    <div className="map-row">
+      <button className="low-btn" disabled={!engine.canThrowAgain} onClick={() => engine.throwAgain()}>Throw again</button>
+      <button className="low-btn" disabled={engine.thrown} onClick={() => engine.clear()}>Clear the map</button>
+    </div>
+    <p>Throw again takes the last throw back and lets the marbles fall differently.</p>
+  </>
+);
+
+const Check: React.FC<{ on: boolean; onChange: (v: boolean) => void; children: React.ReactNode }> = ({ on, onChange, children }) => (
+  <label className="map-check"><span>{children}</span><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} /></label>
+);
+
+const SHAPES: Array<[BrushShape, string]> = [['smooth', 'Smooth'], ['rough', 'Rough'], ['jagged', 'Jagged'], ['islands', 'Islands']];
+/** One dab of the brush, drawn with the same rules as on the map. */
+const shapes = new Map<BrushShape, HTMLCanvasElement>();
+function shapeOf(shape: BrushShape): HTMLCanvasElement {
+  let c = shapes.get(shape);
+  if (c) return c;
+  c = document.createElement('canvas');
+  c.width = 120;
+  c.height = 76;
+  const w = new World(960, 600, 5);
+  w.begin();
+  w.tide();
+  w.dig(40, 38, 24, true, shape);
+  w.dig(60, 38, 24, true, shape);
+  w.dig(80, 38, 24, true, shape);
+  const x = c.getContext('2d')!;
+  const d = x.createImageData(120, 76);
+  for (let j = 0; j < 76; j++)
+    for (let i = 0; i < 120; i++) {
+      const v = Math.min(1, w.base[j * 960 + i] * 2.2);
+      const edge = v > 0.35 && [1, -1, 960, -960].some((k) => w.base[Math.max(0, j * 960 + i + k)] * 2.2 <= 0.35);
+      d.data.set(edge ? [60, 40, 28, 255] : v > 0.35 ? [214, 197, 150, 255] : [176, 190, 180, 255], (j * 120 + i) * 4);
+    }
+  x.putImageData(d, 0, 0);
+  shapes.set(shape, c);
+  return c;
+}
+const ShapePicker: React.FC<{ value: BrushShape; onPick: (s: BrushShape) => void }> = ({ value, onPick }) => (
+  <div className="map-shapes" role="radiogroup" aria-label="Brush shape">
+    {SHAPES.map(([v, name]) => (
+      <button key={v} role="radio" aria-checked={value === v} onClick={() => onPick(v)}>
+        <canvas width={120} height={76} ref={(el) => { el?.getContext('2d')?.drawImage(shapeOf(v), 0, 0); }} />
+        {name}
+      </button>
+    ))}
+  </div>
+);
+
+const Land: React.FC<PanelProps> = ({ engine }) => (
+  <>
+    <h2>Land</h2>
+    <Seg label="Land" value={engine.o.raise ? 'up' : 'down'} items={[['up', 'Raise'], ['down', 'Sink']] as const} onPick={(v) => engine.setOption('raise', v === 'up')} />
+    <ShapePicker value={engine.o.landShape} onPick={(v) => engine.setOption('landShape', v)} />
+    <Brush engine={engine} />
+    <p>New land gets its height, colors and rivers by itself. What is there already stays, except right next to your brush.</p>
+  </>
+);
+
+const TERRAINS: Array<[Terrain, string, string]> = [
+  ['hills', 'Hills', 'Soft hills, up to the height where mountains begin.'], ['mountains', 'Mountains', 'Goes up as long as you brush. High enough, peaks appear.'],
+  ['plateau', 'Plateau', 'Flat land at one height, with steep edges. A low height makes a basin or lowland.'], ['valley', 'Valley', 'Goes down as long as you brush. A deep hollow without a way out fills with water.'],
+  ['flatten', 'Flatten', 'Evens the ground out.'],
+];
+const TerrainPanel: React.FC<PanelProps> = ({ engine }) => {
+  const { o } = engine;
+  return (
+    <>
+      <h2>Terrain</h2>
+      <div className="map-list" role="radiogroup" aria-label="Terrain">
+        {TERRAINS.map(([v, name]) => <button key={v} role="radio" aria-checked={o.terrain === v} onClick={() => engine.setOption('terrain', v)}>{name}</button>)}
+      </div>
+      <p>{TERRAINS.find(([v]) => v === o.terrain)![2]}</p>
+      {o.terrain === 'plateau'
+        ? <Range engine={engine} k="level" name="Height" min={0} max={100} say={words(['Lowland', 'Low', 'Middle', 'High', 'Highest'])} />
+        : <Range engine={engine} k="force" name="Strength" min={0} max={100} say={words(['Gentle', 'Normal', 'Strong'])} />}
+      <ShapePicker value={o.terrainShape} onPick={(v) => engine.setOption('terrainShape', v)} />
+      <Brush engine={engine} />
+      <p>Rivers that run through the part you brush find a new way down. All others stay.</p>
+    </>
+  );
+};
+
+const WATER: Array<[MapOptions['water'], string, string]> = [
+  ['lake', 'Lake', 'Brush a lake into the land. Rivers run into it, and out again at its lowest shore. At the coast it becomes a bay.'],
+  ['swamp', 'Swamp', 'Brush pools, reeds and dead trees.'],
+  ['spring', 'Spring', 'Click on high ground. The water runs downhill to a lake, the sea or another river.'],
+  ['draw', 'Draw a river', 'Drag to draw it. It flows from its higher end and cuts its bed into the ground.'],
+  ['remove', 'Remove a river', 'Click on a river to take it away.'],
+];
+const Water: React.FC<PanelProps> = ({ engine }) => {
+  const { o } = engine;
+  return (
+    <>
+      <h2>Water</h2>
+      <div className="map-list" role="radiogroup" aria-label="Water">
+        {WATER.map(([v, name]) => <button key={v} role="radio" aria-checked={o.water === v} onClick={() => engine.setOption('water', v)}>{name}</button>)}
+      </div>
+      <p>{WATER.find(([v]) => v === o.water)![2]}</p>
+      {o.water === 'lake' && <ShapePicker value={o.landShape} onPick={(v) => engine.setOption('landShape', v)} />}
+      {o.water === 'swamp' && <ShapePicker value={o.paintShape} onPick={(v) => engine.setOption('paintShape', v)} />}
+      {(o.water === 'lake' || o.water === 'swamp') && <Brush engine={engine} />}
+      <Check on={engine.doc.settings.water} onChange={(v) => engine.naturalRivers(v)}>Rivers form by themselves</Check>
+    </>
+  );
+};
+
+const Paints: React.FC<PanelProps> = ({ engine }) => {
+  const s = engine.doc.settings;
+  return (
+    <>
+      <h2>Paint</h2>
+      <div className="map-swatches" role="radiogroup" aria-label="Paint">
+        {PAINTS.map(([v, name, color]) => (
+          <button key={v} role="radio" aria-checked={engine.o.paint === v} onClick={() => engine.setOption('paint', v)}><i style={{ background: color }} />{name}</button>
+        ))}
+      </div>
+      <ShapePicker value={engine.o.paintShape} onPick={(v) => engine.setOption('paintShape', v)} />
+      <Brush engine={engine} />
+      <Check on={s.grow} onChange={(grow) => engine.edit(() => engine.file.set({ settings: { ...s, grow } }))}>Let things grow in the paint</Check>
+    </>
+  );
+};
+
+/** Drawn by the same pen as the map. */
+const RoadSample: React.FC<{ kind: RoadKind }> = ({ kind }) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const x = ref.current?.getContext('2d');
+    if (!x) return;
+    const p = Array.from({ length: 38 }, (_, i) => [i * 4 - 8, 21 + 5 * Math.sin((i * 4 - 8) / 21) + (kind === 'wall' ? 11 : 0), 4.5]);
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.fillStyle = kind === 'sea' ? '#c3cbbd' : '#e6d4ae';
+    x.fillRect(0, 0, 268, 84);
+    x.setTransform(2, 0, 0, 2, 0, 0);
+    const map: Drawable = {
+      w: 1e5, h: 1e5, stamps: [], borders: [], bridges: [], ink: [], rivers: [],
+      roads: [{ id: 'sample', k: kind, p: p.map((q) => [q[0] + 1000, q[1] + 1000]), bare: true }],
+      settings: { sym: kind === 'wall' ? 0.6 : 1.15, km: 1, grow: false, water: false, smooth: false }, isLand: () => true, growth: () => null, downhill: () => null,
+    };
+    const ink = new Ink();
+    ink.setMap(map);
+    x.translate(-1000, -1000);
+    ink.draw(x, 990, 960, 1150, 1090, 2, 1);
+  }, [kind]);
+  return <canvas ref={ref} width={268} height={84} />;
+};
+
+const Roads: React.FC<PanelProps> = ({ engine }) => {
+  const { o, routes } = engine;
+  const sea = o.road === 'sea';
+  const [wide, setWide] = useState<string | null>(null);
+  const s = engine.doc.settings;
+  const width = s.km * engine.doc.w;
+  const shown = wide ?? String(width >= 10 ? Math.round(width) : Math.round(width * 100) / 100);
+  const save = () => {
+    const v = Number((wide ?? '').replace(',', '.'));
+    if (wide !== null && Number.isFinite(v) && v > 0 && v <= 1e6) engine.edit(() => engine.file.set({ settings: { ...s, km: v / engine.doc.w } }), false);
+    setWide(null);
+  };
+  return (
+    <>
+      <h2>Roads</h2>
+      <div className="map-kinds" role="radiogroup" aria-label="Kind">
+        {ROADS.map(([v, name]) => (
+          <button key={v} role="radio" aria-checked={o.road === v} onClick={() => engine.setOption('road', v)}><RoadSample kind={v} />{name}</button>
+        ))}
+      </div>
+      <Seg label="How" value={o.roadMode} items={[['find', 'Find'], ['draw', 'Draw'], ['remove', 'Remove']] as const} onPick={(v) => engine.setOption('roadMode', v)} />
+      {routes ? (
+        <>
+          {routes.list.map((r, i) => {
+            const days = Math.max(1, Math.round(r.days));
+            return (
+              <button key={i} className="map-way" aria-pressed={routes.on === i} onClick={() => engine.chooseRoute(i)}>
+                <b>{sea ? 'By sea' : routes.list.length < 2 ? 'The best way' : i ? 'Straight on' : 'Along roads and valleys'}</b>
+                <small>{r.km < 1 ? `${Math.round(r.km * 1000)} m` : `${Math.round(r.km)} km${sea ? '' : r.days < 0.7 ? `, about ${Math.max(1, Math.round(r.km / 4))} h on foot` : `, about ${days} ${days > 1 ? 'days' : 'day'} on foot`}`}</small>
+              </button>
+            );
+          })}
+          <button className="low-btn primary" onClick={() => engine.buildRoad()}>{sea ? 'Draw route' : 'Build road'}</button>
+        </>
+      ) : (
+        <p>{o.roadMode === 'find' ? 'The road goes round mountains, crosses rivers at one point and uses roads that are there already.' : o.roadMode === 'draw' ? 'Drag to draw it by hand.' : 'Click on a road or wall to take it away.'}</p>
+      )}
+      <label className="map-inline"><span>This map is</span><input className="low-input" inputMode="decimal" value={shown} onChange={(e) => setWide(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} /><span>km wide</span></label>
+    </>
+  );
+};
+
+const Thumb: React.FC<{ name: string; on: boolean; onPick: () => void }> = React.memo(({ name, on, onPick }) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => { if (ref.current) stamps.thumb(ref.current, name); }, [name]);
+  return <button role="radio" aria-checked={on} title={name} aria-label={name} onClick={onPick}><canvas ref={ref} width={100} height={100} /></button>;
+}, (a, b) => a.name === b.name && a.on === b.on);
+
+const StampsPanel: React.FC<PanelProps> = ({ engine }) => {
+  useStamps();
+  const { o } = engine;
+  const [find, setFind] = useState('');
+  const [packs, setPacks] = useState(false);
+  const q = find.trim().toLowerCase();
+  const here = stamps.here;
+  const more = STAMP_PACKS.filter((p) => !here.has(p.id)).length;
+  if (packs)
+    return (
+      <>
+        <button className="low-btn map-back" onClick={() => setPacks(false)}><ChevronLeft size={15} /> Stamps</button>
+        <h2>Stamp packs</h2>
+        <p>Free downloads. They are kept on this computer and work in every vault.</p>
+        <PackList />
+      </>
+    );
+  const groups = STAMP_PACKS.filter((p) => here.has(p.id))
+    .map((p) => ({ p, names: Object.keys(p.stamps).filter((n) => !q || n.toLowerCase().includes(q) || (p !== STARTER_PACK && p.name.toLowerCase().includes(q))) }))
+    .filter((g) => g.names.length);
+  const elsewhere = q ? STAMP_PACKS.filter((p) => !here.has(p.id) && Object.keys(p.stamps).some((n) => n.toLowerCase().includes(q))) : [];
+  return (
+    <>
+      <h2>Stamps</h2>
+      <Seg label="How" value={o.stampMode} items={[['one', 'One'], ['scatter', 'Scatter'], ['road', 'Roadside'], ['remove', 'Remove']] as const} onPick={(v) => engine.setOption('stampMode', v)} />
+      <Range engine={engine} k="stampSize" name="Size" min={12} max={120} />
+      {(o.stampMode === 'scatter' || o.stampMode === 'remove') && <Brush engine={engine} />}
+      {(o.stampMode === 'scatter' || o.stampMode === 'road') && <Range engine={engine} k="gap" name="Spacing" min={0} max={100} say={words(['Tight', 'Normal', 'Wide'])} />}
+      <h3>Whole settlements</h3>
+      <Seg label="Whole settlements" value={o.stamp} items={[['@village', 'Village'], ['@town', 'Town'], ['@city', 'City']]} onPick={(v) => engine.setOption('stamp', v)} />
+      <button className="low-btn" onClick={() => setPacks(true)}><Download size={14} /> {more ? `Get more stamps (${more} packs)` : 'Stamp packs'}</button>
+      <input className="low-input" type="search" placeholder="Find a stamp" aria-label="Find a stamp" value={find} onChange={(e) => setFind(e.target.value)} />
+      {groups.map(({ p, names }) => (
+        <section key={p.id} className="map-pack">
+          <h3>{p.name}<span>{names.length}</span></h3>
+          <div className="map-stamps" role="radiogroup" aria-label={p.name}>
+            {names.map((n) => <Thumb key={n} name={n} on={o.stamp === n} onPick={() => engine.setOption('stamp', n)} />)}
+          </div>
+        </section>
+      ))}
+      {!groups.length && !elsewhere.length && <p>No stamp has this name.</p>}
+      {elsewhere.length > 0 && <p>Also in {elsewhere.map((p) => p.name).join(', ')}, which you can download.</p>}
+    </>
+  );
+};
+
+/** A name that is saved when you leave the field or press Enter. */
+export const NameField: React.FC<{ value: string; label: string; autoFocus?: boolean; onSave: (v: string) => void }> = ({ value, label, autoFocus, onSave }) => {
+  const [text, setText] = useState(value);
+  const latest = useRef({ text, value, onSave });
+  latest.current = { text, value, onSave };
+  useEffect(() => setText(value), [value]);
+  const save = () => {
+    const { text: t, value: v, onSave: done } = latest.current;
+    if (t.trim() && t.trim() !== v) done(t.trim());
+    else setText(v);
+  };
+  // Another place is chosen before the field loses the focus.
+  useEffect(() => () => { const { text: t, value: v, onSave: done } = latest.current; if (t.trim() && t.trim() !== v) done(t.trim()); }, []);
+  return (
+    <label className="map-field">
+      <span>{label}</span>
+      <input className="low-input" autoFocus={autoFocus} value={text} maxLength={80} onFocus={(e) => autoFocus && e.target.select()} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') save(); }} />
+    </label>
+  );
+};
+
+export const BorderColors: React.FC<{ value: number; onPick: (c: number) => void }> = ({ value, onPick }) => (
+  <div className="map-inks" role="radiogroup" aria-label="Color">
+    {BORDER_COLORS.map((c, i) => <button key={c.name} type="button" role="radio" aria-checked={value === i} title={c.name} aria-label={c.name} style={{ background: c.ink }} onClick={() => onPick(i)} />)}
+  </div>
+);
+
+const Borders: React.FC<PanelProps> = ({ engine }) => {
+  const b = engine.picked?.kind === 'border' ? (engine.find(engine.picked) as MapBorder | undefined) : undefined;
+  if (b)
+    return (
+      <>
+        <h2>Border</h2>
+        <NameField key={b.id} label="Name" value={b.name} onSave={(name) => engine.updateBorder(b.id, { name })} />
+        <BorderColors value={b.c} onPick={(c) => { engine.setOption('border', c); engine.updateBorder(b.id, { c }); }} />
+        <button className="low-btn danger" onClick={() => engine.removeBorder(b.id)}><Trash2 size={14} /> Remove border</button>
+        <p>Notes and places inside get “{b.name}” in their location.</p>
+      </>
+    );
+  return (
+    <>
+      <h2>Borders</h2>
+      <BorderColors value={engine.o.border} onPick={(c) => engine.setOption('border', c)} />
+      <p>Draw around a kingdom, a province or a forest. Let go near the start to close it. You can draw through the sea: the coast is the border there.</p>
+      <p>Every note put on open land inside a border gets its name as location. A border inside another one works too.</p>
+      {engine.doc.borders.length > 0 && (
+        <div className="map-list">
+          {engine.doc.borders.map((q) => <button key={q.id} onClick={() => engine.choose({ kind: 'border', id: q.id })}><i style={{ background: BORDER_COLORS[q.c].ink }} />{q.name}</button>)}
+        </div>
+      )}
+    </>
+  );
+};
+
+const Places: React.FC<PanelProps> = ({ engine, maps, onNewMap }) => {
+  const p = engine.picked?.kind === 'place' ? (engine.find(engine.picked) as MapPlace | undefined) : undefined;
+  if (!p)
+    return (
+      <>
+        <h2>Places</h2>
+        <p>Click the map to name a place, or click a name to change or move it. A place can lead to another map: a city, a dungeon, an island.</p>
+      </>
+    );
+  const known = p.map && maps.some((m) => m.toLowerCase() === p.map!.toLowerCase());
+  return (
+    <>
+      <h2>Place</h2>
+      <NameField key={p.id} label="Name" value={p.name} autoFocus={p.name === 'New place'} onSave={(name) => engine.updatePlace(p.id, { name })} />
+      <Seg label="Size of the name" value={p.r} items={[[1, 'Small'], [2, 'Medium'], [3, 'Large']] as const} onPick={(r) => engine.updatePlace(p.id, { r })} />
+      <label className="map-field">
+        <span>Map behind this place</span>
+        <select
+          className="low-input"
+          value={p.map ?? ''}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === '+') onNewMap(p);
+            else engine.updatePlace(p.id, { map: v || undefined });
+          }}
+        >
+          <option value="">None</option>
+          {p.map && !known && <option value={p.map}>{mapName(p.map)} (missing)</option>}
+          {maps.map((m) => <option key={m} value={known && m.toLowerCase() === p.map!.toLowerCase() ? p.map : m}>{mapName(m)}</option>)}
+          <option value="+">New map…</option>
+        </select>
+      </label>
+      {known && <button className="low-btn primary" onClick={() => void engine.travel(p)}>Travel there</button>}
+      <button className="low-btn danger" onClick={() => engine.removePlace(p.id)}><Trash2 size={14} /> Remove place</button>
+    </>
+  );
+};
+
+const Notes: React.FC<PanelProps> = ({ engine, notes, onOpenNote, onCreateNote }) => {
+  const pins = engine.doc.notes;
+  const onMap = useMemo(() => new Set(pins.map((n) => n.file.toLowerCase())), [pins]);
+  const pin = engine.picked?.kind === 'pin' ? (engine.find(engine.picked) as MapPin | undefined) : undefined;
+  return (
+    <>
+      <h2>Notes</h2>
+      {pin && (
+        <div className="map-picked">
+          <b>{notes[pin.file]?.title ?? pin.file}</b>
+          <small>{engine.whereIs(pin).join(' › ')}</small>
+          <div className="map-row">
+            <button className="low-btn" disabled={!notes[pin.file]} onClick={() => onOpenNote(pin.file)}>Open</button>
+            <button className="low-btn" onClick={() => { engine.choose(null); engine.removePin(pin.id); }}>Take off the map</button>
+          </div>
+        </div>
+      )}
+      <NotePicker
+        notes={notes}
+        onMap={onMap}
+        chosen={engine.o.note}
+        onChoose={(path) => {
+          engine.setOption('note', path);
+          engine.choose(null);
+          if (path) {
+            engine.say(`Click where “${notes[path]?.title ?? path}” belongs.`, 8000);
+            engine.focus();
+          }
+        }}
+        onCreate={(title) => void onCreateNote(title).then((path) => { if (path) { engine.setOption('note', path); engine.say('Click where the new note belongs.', 8000); } })}
+      />
+    </>
+  );
+};

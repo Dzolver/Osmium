@@ -14,6 +14,53 @@ export interface ReleaseNoteEntry {
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.30.0',
+    title: 'Maps',
+    date: '2026-12-29',
+    highlights: [
+      {
+        category: 'Maps',
+        description:
+          'New: draw maps of your world with ink and watercolor on old paper, up to 8K. Choose New map in the file list or the command palette.',
+      },
+      {
+        category: 'Land and paint',
+        description:
+          'New: throw marbles to raise land, or raise and sink it with a brush: smooth, rough, jagged or islands. Paint 15 kinds of land, such as forest, desert, jungle, farmland, swamp and tundra; trees and peaks grow in the paint.',
+      },
+      {
+        category: 'Terrain and rivers',
+        description:
+          'New: shape hills, mountains, plateaus and valleys. Rivers start on high ground and run down to a lake, another river or the sea. Add lakes, swamps and springs. When you change the ground, only the rivers there change.',
+      },
+      {
+        category: 'Roads and stamps',
+        description:
+          'New: click two points and a road finds its way, with distance and days on foot. Draw walls, and place stamps, villages, towns or cities. 43 stamps are built in; 11 more packs are free downloads.',
+      },
+      {
+        category: 'Notes and borders',
+        description:
+          'New: search your notes and put them on the map. Each note gets a location tag, such as location/World/Kingdom/Town. On open land, it takes the name of the border you drew around it. Tags you wrote yourself stay.',
+      },
+      {
+        category: 'Maps inside maps',
+        description:
+          'New: link a map to a place. Click the place to zoom in, and the next map fades in. The names at the top left lead back.',
+      },
+      {
+        category: 'Live sessions',
+        description:
+          'New: several people can draw on one map at the same time and see each other’s pointers. Undo takes back only your own changes.',
+      },
+      {
+        category: 'Claude (MCP)',
+        description:
+          'New tool osmium_map: read, create and change maps, with land, terrain, water, places, borders, roads, stamps and notes.',
+      },
+    ],
+  },
+  {
     version: '0.21.0',
     title: 'Code Blocks',
     date: '2026-12-26',

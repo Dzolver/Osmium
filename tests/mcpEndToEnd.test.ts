@@ -232,6 +232,42 @@ describe('Osmium MCP bridge (end-to-end)', () => {
     await client.close();
   }, 30_000);
 
+  it('0.30: creates a map, builds on it and reads it back', async () => {
+    const client = await connect();
+    const call = async (args: Record<string, unknown>) => client.callTool({ name: 'osmium_map', arguments: args });
+    let r = await call({
+      path: 'Maps/World', op: 'create', scale: 'region', start: 'land', seed: 4, kmWide: 200,
+      land: [{ points: [[3300, 1080]], radius: 500, sink: true }], paint: [{ points: [[900, 900], [1500, 900]], radius: 260, land: 'rock' }],
+      addBorders: [{ name: 'Ash Crown', points: [[300, 300], [2200, 300], [2200, 1800], [300, 1800]] }],
+      addPlaces: [{ name: 'Oakport', x: 700, y: 1400, size: 'large' }, { name: 'Millbrook', x: 2000, y: 1300 }],
+      addSettlements: [{ kind: 'town', at: 'Oakport' }], addRoads: [{ kind: 'road', from: 'Oakport', to: 'Millbrook' }],
+      addRivers: [[[1200, 400], [1300, 700], [1250, 1100]]], terrain: [{ kind: 'plateau', height: 0.8, points: [[2600, 500], [2900, 500]], radius: 200 }], addSprings: [[1500, 700]],
+      putNotes: [{ note: 'Aria', at: 'Oakport' }, { note: 'Iron Pact', at: [1000, 500] }],
+    });
+    expect(textOf(r)).toMatch(/road from Oakport to Millbrook: \d+/);
+    expect(r.isError).toBeFalsy();
+    const map = JSON.parse(textOf(await call({ path: 'World', op: 'read' })));
+    expect(map.places.map((p: { name: string }) => p.name)).toEqual(['Oakport', 'Millbrook']);
+    expect(map.notes.map((n: { locationTag: string }) => n.locationTag)).toEqual(['location/World/Ash-Crown/Oakport', 'location/World/Ash-Crown']);
+    expect(map.land.rows.join('')).toMatch(/~.*|\^/);
+    expect(map.rivers.length).toBeGreaterThan(1);
+    expect(map.land.rows.some((q: string) => q.includes('~'))).toBe(true);
+    expect(map.land.rows.some((q: string) => q.includes('^'))).toBe(true);
+    // A town behind a place gets the longer path.
+    r = await call({ path: 'Maps/Oakport', op: 'create', scale: 'town', addPlaces: [{ name: 'Harbor', x: 400, y: 400 }], putNotes: [{ note: 'Aria', at: 'Harbor' }] });
+    expect(r.isError).toBeFalsy();
+    r = await call({ path: 'World', op: 'edit', updatePlaces: [{ place: 'Oakport', map: 'Maps/Oakport.osmap' }], takeOffNotes: ['Aria'] });
+    expect(r.isError).toBeFalsy();
+    expect(JSON.parse(textOf(await call({ path: 'Oakport', op: 'read' }))).notes[0].locationTag).toBe('location/World/Ash-Crown/Oakport/Harbor');
+    // What the user sees when asked is words, not packed data.
+    expect(runtime.getActivity()[0].undoable).toBe(true);
+    for (const bad of [{ addRoads: [{ kind: 'road', from: 'Nowhere', to: 'Oakport' }] }, { addStamps: [{ stamp: 'Spaceship', x: 1, y: 1 }] }, { putNotes: [{ note: 'Nobody', at: 'Oakport' }] }])
+      expect((await call({ path: 'World', op: 'edit', ...bad })).isError).toBe(true);
+    expect((await client.callTool({ name: 'osmium_write_note', arguments: { path: 'Maps/World.osmap', content: 'text' } })).isError).toBe(true);
+    expect((await client.callTool({ name: 'osmium_read_note', arguments: { path: 'Maps/World.osmap' } })).isError).toBe(true);
+    await client.close();
+  }, 60_000);
+
   it('0.19: moodboards with shapes, frames, note maps, arrows and tidying', async () => {
     const client = await connect();
     const call = (args: Record<string, unknown>) => client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/Flow', ...args } });

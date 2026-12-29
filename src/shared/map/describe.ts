@@ -1,0 +1,47 @@
+/** A map in words (0.30), for Claude and for approving Claude's changes. */
+import { mapName, pinNames, spotOf } from './locations';
+import { polygonArea, polygonMiddle } from './mapMath';
+import { BORDER_COLORS, type MapDoc } from './mapTypes';
+import type { World } from './world';
+
+/** One line for each thing on the map; the ground as a number of tiles. */
+export function describeMap(doc: MapDoc): string {
+  const at = (x: number, y: number) => `at ${Math.round(x)}, ${Math.round(y)}`;
+  const count = <T,>(items: readonly T[], key: (i: T) => string) => {
+    const m = new Map<string, number>();
+    for (const i of items) m.set(key(i), (m.get(key(i)) ?? 0) + 1);
+    return [...m].sort(([a], [b]) => (a < b ? -1 : 1));
+  };
+  const ground = Object.values(doc.ground).map((t) => `${t.l ?? ''}|${t.p ?? ''}|${t.e ?? ''}`).join('\n');
+  let sum = 0;
+  for (let i = 0; i < ground.length; i++) sum = (sum * 31 + ground.charCodeAt(i)) >>> 0;
+  return [
+    `Map ${doc.w} × ${doc.h}, ${Math.round(doc.settings.km * doc.w * 100) / 100} km wide`,
+    `Ground: ${Object.values(doc.ground).filter((t) => t.l).length} tiles with land (version ${sum.toString(36)})`,
+    ...doc.places.map((p) => `Place: ${p.name} ${at(...spotOf(p))}${p.map ? `, leads to ${mapName(p.map)}` : ''}`),
+    ...doc.borders.map((b) => `Border: ${b.name} (${BORDER_COLORS[b.c].name}, ${b.p.length} points ${at(...polygonMiddle(b.p))})`),
+    ...doc.notes.map((n) => `Note: ${n.file} ${pinNames(doc, n).join(' › ') || at(n.x, n.y)}`),
+    ...count(doc.roads, (r) => r.k).map(([k, n]) => `Roads: ${n} × ${k}`),
+    `Rivers: ${doc.rivers.length}`,
+    ...count(doc.stamps, (s) => s.n).map(([k, n]) => `Stamps: ${n} × ${k}`),
+    `Pen lines: ${doc.ink.length}`,
+  ].join('\n');
+}
+
+const LETTER = {
+  sea: '~', lake: 'o', bare: '.', meadow: 'm', forest: 'f', desert: 'd', rock: '^', marsh: 'w', snow: 's', earth: 'e', hills: 'h', swamp: 'x', jungle: 'j', savanna: 'v', farmland: 'a', ash: 'b', moor: 'r', tundra: 't',
+} as const;
+export const SKETCH_KEY =
+  '~ sea, o lake, m meadow, f forest, d desert, ^ mountains, h hills, w marsh, x swamp, j jungle, v savanna, a farmland, r moor, t tundra, s snow, b ash, e earth, . bare paper';
+/** The land as rows of letters, and how large one letter is on the map. */
+export function sketchMap(world: World, columns = 64): { rows: string[]; step: number } {
+  const step = world.w / columns;
+  const rows: string[] = [];
+  for (let y = step; y < world.h; y += step * 2) {
+    let row = '';
+    for (let x = step / 2; x < world.w; x += step) row += LETTER[world.landAt(x, y)];
+    rows.push(row);
+  }
+  return { rows, step };
+}
+export const areaKm = (doc: MapDoc, p: readonly number[][]): number => polygonArea(p) * doc.settings.km ** 2;

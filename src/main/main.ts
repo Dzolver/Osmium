@@ -49,12 +49,16 @@ import { SyncLogService } from './services/syncLogService';
 import { getRunningAppVersion, UpdaterService } from './services/updaterService';
 import { checkSheetBytes, SheetFiles } from './services/sheetFiles';
 import { VaultService } from './services/vaultService';
+import { MapLocations } from './services/mapLocations';
+import { MapPacks } from './services/mapPacks';
 import { TerminalService, type TerminalInfo } from './services/terminalService';
 import { setupMcpIntegration } from './mcp/mcpIntegration';
 import { MCP_CLAUDE_AUTHOR } from '../shared/mcp';
 import { attachmentFileName, attachmentsFolder, isImagePath, MAX_IMAGE_BYTES, sniffImageType } from '../shared/images';
 import { calendarConflicts, normalizeCalendar } from '../shared/chronology/chronology';
 import { sanitizeStrataLayout } from '../shared/strata/strataLayoutFile';
+import { parseMap } from '../shared/map/mapDoc';
+import { isMapPath } from '../shared/map/mapTypes';
 import { isVaultSnapshot, SnapshotEncoder } from '../shared/snapshotDelta';
 import type { VaultSnapshot } from '../shared/types';
 
@@ -124,6 +128,7 @@ const vaultService = new VaultService({
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('osmium:syncToast', message);
   },
   onVaultUpdated: (payload) => {
+    if (payload.events.some((e) => isMapPath(e.path) || e.eventType === 'add')) mapLocations.schedule();
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('osmium:vaultUpdated', { ...payload, snapshot: snapshotEncoder.encode(payload.snapshot) });
     }
@@ -222,6 +227,7 @@ const syncClientService = new SyncClientService(vaultService, {
   },
   onVaultOpenedFromSync: async (vaultPath: string) => {
     const snapshot = await vaultService.openVault(vaultPath);
+    mapLocations.schedule(5000);
     await recordRecentVault(snapshot.vaultPath, snapshot.vaultName);
     vaultService.emitSnapshotRefresh([]);
   },
@@ -490,6 +496,7 @@ async function writeVaultFile(relPath: string, content: string, asClaude = false
   const previous =
     asClaude && vaultRoot ? await vaultService.readFile(relPath).catch(() => '') : undefined;
   const snap = await vaultService.writeFile(relPath, content);
+  if (isMapPath(relPath)) mapLocations.schedule();
   if (asClaude) {
     if (vaultRoot && normalizeVaultPath(relPath).toLowerCase().endsWith('.md')) {
       await recordNoteRevision({
@@ -513,6 +520,25 @@ async function writeVaultFile(relPath: string, content: string, asClaude = false
   }
   return snap;
 }
+
+const mapLocations = new MapLocations({
+  vaultPath: () => vaultService.getVaultPath(),
+  entries: () => vaultService.getSnapshot().entries,
+  readFile: (p) => vaultService.readFile(p),
+  allowed: () => !syncClientService.isConnected(),
+  writeNotes: async (notes) => {
+    await vaultService.writeNotes(notes);
+    if (syncHostService.isHosting()) for (const n of notes) await syncHostService.notifyMasterFileOp('writeFile', n.path);
+    vaultService.emitSnapshotRefresh(notes.map((n) => ({ eventType: 'change' as const, path: n.path, external: false })));
+  },
+});
+const mapPacks = new MapPacks(
+  () => path.join(app.getPath('userData'), 'stamp-packs'),
+  (url, init) => net.fetch(url, init),
+  (packs) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('osmium:mapPacks', packs);
+  }
+);
 
 const sheetFiles = new SheetFiles(vaultService);
 const mcpIntegration = setupMcpIntegration({
@@ -783,6 +809,7 @@ function registerIpcHandlers(): void {
 
   guardedHandle('osmium:createNote', async (_e, relPath: string, content?: string) => {
     const res = await vaultService.createNote(relPath, content);
+    mapLocations.schedule();
     if (syncHostService.isHosting()) {
       await syncHostService.notifyMasterFileOp('createNote', res.path);
     } else if (syncClientService.isConnected()) {
@@ -817,6 +844,23 @@ function registerIpcHandlers(): void {
     return res;
   });
 
+  guardedHandle('osmium:createMap', async (_e, relPath: unknown, content: unknown) => {
+    if (typeof relPath !== 'string' || typeof content !== 'string' || !parseMap(content)) throw new Error('Not a map.');
+    const res = await vaultService.createMap(relPath, content);
+    if (syncHostService.isHosting()) {
+      await syncHostService.notifyMasterFileOp('createCanvas', res.path);
+    } else if (syncClientService.isConnected()) {
+      // Maps travel like moodboards: a text file that is edited live.
+      await syncClientService.sendFileOp('createCanvas', res.path, { contentBase64: Buffer.from(content, 'utf-8').toString('base64') });
+    }
+    return res;
+  });
+  secureHandle('osmium:getMapIndex', () => mapLocations.index());
+  secureHandle('osmium:getMapPacks', () => mapPacks.list());
+  secureHandle('osmium:downloadMapPack', (_e, id: unknown) => void mapPacks.download(id));
+  secureHandle('osmium:removeMapPack', (_e, id: unknown) => mapPacks.remove(id));
+  secureHandle('osmium:readMapPack', (_e, id: unknown) => mapPacks.read(id));
+
   guardedHandle('osmium:createKanban', async (_e, relPath: string) => {
     const res = await vaultService.createKanban(relPath);
     if (syncHostService.isHosting()) {
@@ -837,6 +881,8 @@ function registerIpcHandlers(): void {
         await syncClientService.sendFileOp('renameEntry', oldPath, { newPath, updateLinks });
       }
       const snap = await vaultService.renameEntry(oldPath, newPath, updateLinks);
+      await mapLocations.moved(oldPath, newPath);
+      mapLocations.schedule();
       if (syncHostService.isHosting()) {
         await syncHostService.notifyMasterFileOp('renameEntry', oldPath, { newPath, updateLinks });
       }
@@ -851,6 +897,10 @@ function registerIpcHandlers(): void {
         await syncClientService.sendFileOp('moveEntry', oldPath, { targetFolder, updateLinks });
       }
       const snap = await vaultService.moveEntry(oldPath, targetFolder, updateLinks);
+      const base = path.posix.basename(normalizeVaultPath(oldPath));
+      const folder = normalizeVaultPath(targetFolder).replace(/\/$/, '');
+      await mapLocations.moved(oldPath, folder ? `${folder}/${base}` : base);
+      mapLocations.schedule();
       if (syncHostService.isHosting()) {
         await syncHostService.notifyMasterFileOp('moveEntry', oldPath, {
           targetFolder,
@@ -866,6 +916,7 @@ function registerIpcHandlers(): void {
       await syncClientService.sendFileOp('deleteEntry', relPath);
     }
     const snap = await vaultService.deleteEntry(relPath);
+    mapLocations.schedule();
     if (syncHostService.isHosting()) {
       await syncHostService.notifyMasterFileOp('deleteEntry', relPath);
     }
@@ -914,19 +965,19 @@ function registerIpcHandlers(): void {
     return res;
   });
 
-  // Pictures and PDFs made in the window. The person picks the place; only these two kinds are written.
+  // Pictures and PDFs made in the window. The person picks the place; only these kinds are written.
   const MAX_EXPORT_BYTES = 200 * 1024 * 1024;
   const startsWith = (b: Uint8Array, sig: number[]) => sig.every((v, i) => b[i] === v);
   const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
   secureHandle('osmium:saveExport', async (_e, name: unknown, bytes: unknown): Promise<boolean> => {
     if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > MAX_EXPORT_BYTES) throw new Error('Nothing to save.');
-    const ext = startsWith(bytes, PNG_SIGNATURE) ? 'png' : startsWith(bytes, [0x25, 0x50, 0x44, 0x46, 0x2d]) ? 'pdf' : null;
+    const ext = startsWith(bytes, PNG_SIGNATURE) ? 'png' : startsWith(bytes, [0xff, 0xd8, 0xff]) ? 'jpg' : startsWith(bytes, [0x25, 0x50, 0x44, 0x46, 0x2d]) ? 'pdf' : null;
     if (!ext) throw new Error('Only pictures and PDFs can be saved.');
     const base = (typeof name === 'string' ? name : '').replace(/\.[a-z]+$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim().slice(0, 100) || 'Moodboard';
     const options = {
       title: ext === 'pdf' ? 'Save PDF' : 'Save picture',
       defaultPath: `${base}.${ext}`,
-      filters: [{ name: ext === 'pdf' ? 'PDF' : 'PNG picture', extensions: [ext] }],
+      filters: [{ name: ext === 'pdf' ? 'PDF' : ext === 'jpg' ? 'JPEG picture' : 'PNG picture', extensions: [ext] }],
     };
     const res = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);
     if (res.canceled || !res.filePath) return false;

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { CanvasDocument } from '../../shared/types';
+import { sampleMaps } from './sampleMaps';
 
 const CREST_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" width="320" height="220">
   <rect width="320" height="220" rx="12" fill="#1B1E24" stroke="#2E3440" stroke-width="2"/>
@@ -50,6 +51,7 @@ This chronicle tracks the fragile truce following the [[Glass Eclipse]] across t
 
 > [!note] Explorer Tip
 > Open the **Graph View** or **Northern Reach Moodboard** to inspect relationships across characters, locations, and factions.
+> Open the map **Aethelgard** and click **Virelia Spire** to travel into the town.
 `,
 
   '01 - Characters/Lyra Vance.md': `---
@@ -335,4 +337,7 @@ export async function createSampleWorldbuildingVault(targetDir: string): Promise
     'Northern Reach Moodboard.canvas'
   );
   await fs.writeFile(canvasAbs, JSON.stringify(SAMPLE_CANVAS, null, 2), 'utf-8');
+
+  await fs.mkdir(path.join(targetDir, '06 - Maps'), { recursive: true });
+  for (const [relPath, content] of Object.entries(sampleMaps())) await fs.writeFile(path.join(targetDir, ...relPath.split('/')), content, 'utf-8');
 }

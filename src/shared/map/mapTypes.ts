@@ -1,0 +1,131 @@
+/** What a map file (`.osmap`) holds (0.30). Positions are map pixels; the largest map is 7680 wide. */
+
+export type RoadKind = 'highway' | 'road' | 'street' | 'track' | 'trail' | 'sea' | 'wall';
+export const ROAD_KINDS: readonly RoadKind[] = ['highway', 'road', 'track', 'trail', 'street', 'sea', 'wall'];
+/** In the order of the paint channels; channel 7 says whether a cell has been painted. */
+export const MAP_LANDS = ['meadow', 'forest', 'desert', 'rock', 'marsh', 'snow', 'earth', 'hills', 'swamp', 'jungle', 'savanna', 'farmland', 'ash', 'moor', 'tundra'] as const;
+export type MapLand = (typeof MAP_LANDS)[number];
+
+interface Item {
+  id: string;
+  /** When this item last changed; the newer copy wins when two people edit at once. */
+  mod?: number;
+}
+export interface MapStamp extends Item {
+  n: string;
+  x: number;
+  y: number;
+  /** Height on the map. */
+  z: number;
+  /** Which of its drawings. */
+  v: number;
+  /** Stays visible when the whole map is in view. */
+  big?: boolean;
+}
+export interface MapRoad extends Item {
+  k: RoadKind;
+  p: number[][];
+  /** A wall without its own towers. */
+  bare?: boolean;
+}
+/** A river. It stays as it is until the ground it runs through changes. */
+export interface MapRiver extends Item {
+  /** auto: found by the water itself. spring: runs downhill from a spring someone set. drawn: by hand. */
+  k: 'auto' | 'spring' | 'drawn';
+  /** x, y and half the width, from the source down. */
+  p: number[][];
+}
+export interface MapPlace extends Item {
+  name: string;
+  /** Where the name is written. */
+  x: number;
+  y: number;
+  /** The place itself; the name's position when missing. */
+  at?: [number, number];
+  /** Size of the name: 1 small, 2 medium, 3 large. */
+  r: number;
+  /** Vault path of the map behind this place. */
+  map?: string;
+}
+export interface MapBorder extends Item {
+  name: string;
+  p: number[][];
+  /** One of BORDER_COLORS. */
+  c: number;
+}
+export interface MapInk extends Item {
+  /** Width of the pen. */
+  w: number;
+  p: number[][];
+}
+export interface MapPin extends Item {
+  /** Vault path of the note. */
+  file: string;
+  x: number;
+  y: number;
+  /** The place it was put on, if any. */
+  place?: string;
+}
+/** 60 × 60 cells of ground, packed: land, paint and height. All missing: empty sea. */
+export interface MapTile {
+  l?: string;
+  p?: string;
+  e?: string;
+  mod?: number;
+}
+
+export interface MapLists {
+  stamps: MapStamp[];
+  roads: MapRoad[];
+  rivers: MapRiver[];
+  places: MapPlace[];
+  borders: MapBorder[];
+  ink: MapInk[];
+  notes: MapPin[];
+}
+export type MapListName = keyof MapLists;
+export const MAP_LISTS: readonly MapListName[] = ['stamps', 'roads', 'rivers', 'places', 'borders', 'ink', 'notes'];
+
+export interface MapSettings {
+  /** Size of roads and drawings: 1 for a world, 2 for a town. */
+  sym: number;
+  /** Kilometres per map pixel. */
+  km: number;
+  /** Trees and mountains grow in the paint. */
+  grow: boolean;
+  /** Rivers form by themselves on new land. */
+  water: boolean;
+  /** Even coasts, for towns. */
+  smooth: boolean;
+  mod?: number;
+}
+
+export interface MapDoc extends MapLists {
+  /** Stays the same when the file is renamed. */
+  id: string;
+  w: number;
+  h: number;
+  seed: number;
+  settings: MapSettings;
+  ground: Record<string, MapTile>;
+  /** Ids of deleted items and when, so a copy that arrives late doesn't bring them back. */
+  gone: Record<string, number>;
+}
+
+/** Muted inks that differ in brightness as well as in hue; every border also has its own dash. */
+export const BORDER_COLORS = [
+  { name: 'Red', ink: '#8f2f24' },
+  { name: 'Blue', ink: '#2f5a78' },
+  { name: 'Green', ink: '#4f6b2c' },
+  { name: 'Gold', ink: '#a87414' },
+  { name: 'Purple', ink: '#5d3a68' },
+  { name: 'Black', ink: '#2c211b' },
+] as const;
+
+export const MAP_SIZES = {
+  '8k': { w: 7680, h: 4320 },
+  '4k': { w: 3840, h: 2160 },
+} as const;
+export type MapSize = keyof typeof MAP_SIZES;
+
+export const isMapPath = (p: string): boolean => p.toLowerCase().endsWith('.osmap');

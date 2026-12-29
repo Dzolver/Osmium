@@ -1,0 +1,1786 @@
+/**
+ * The map on screen (0.30): what is drawn, the tools under the pointer, and the journey from one map
+ * to the next. React shows the panels around it (MapView.tsx) and reads the state from here.
+ */
+import { bordersAt, locationTag, mapName, pinNames, spotOf } from '../../shared/map/locations';
+import { newMapId } from '../../shared/map/mapDoc';
+import { chaikin, clamp, polygonArea, polygonMiddle, relax, resample, simplify, step, type Pt } from '../../shared/map/mapMath';
+import { BORDER_COLORS, type MapBorder, type MapInk, type MapLand, type MapPin, type MapPlace, type MapRiver, type MapRoad, type MapStamp, type RoadKind } from '../../shared/map/mapTypes';
+import { AFLOAT, packOf, settlement, STARTER_PACK, type Settlement } from '../../shared/map/stamps';
+import type { BrushShape, Terrain, Way, World } from '../../shared/map/world';
+import { motionAllowed } from '../theme/motion';
+import { Ink, INK, pen } from './ink';
+import { marble, rollMarbles, type Marble } from './marbles';
+import { acquireMap, releaseMap, type MapChange, type MapFile, type MapFileHooks } from './mapFile';
+import { Paint, type MapView2D } from './paint';
+import { stamps } from './stampStore';
+
+export type Tool = 'look' | 'marbles' | 'land' | 'terrain' | 'water' | 'paint' | 'roads' | 'stamps' | 'quill' | 'borders' | 'places' | 'notes';
+export const TOOLS: ReadonlyArray<{ id: Tool; name: string; key: string }> = [
+  { id: 'look', name: 'Look', key: 'V' }, { id: 'marbles', name: 'Marbles', key: 'M' }, { id: 'land', name: 'Land', key: 'L' },
+  { id: 'terrain', name: 'Terrain', key: 'T' }, { id: 'water', name: 'Water', key: 'W' }, { id: 'paint', name: 'Paint', key: 'P' },
+  { id: 'roads', name: 'Roads', key: 'R' }, { id: 'stamps', name: 'Stamps', key: 'S' }, { id: 'quill', name: 'Quill', key: 'Q' }, { id: 'borders', name: 'Borders', key: 'B' },
+  { id: 'places', name: 'Places', key: 'O' }, { id: 'notes', name: 'Notes', key: 'N' },
+];
+export const NOTE_DRAG = 'text/osmium-path';
+
+const TIPS: Record<Tool, string> = {
+  look: 'Drag to move, scroll to zoom. Click a place with a map sign to travel into it.',
+  marbles: 'Hold, drag and let go to throw. Zoom in first to make smaller islands.',
+  land: 'Brush to raise land out of the sea, or sink it.',
+  terrain: 'Brush over land to change its height. Rivers there find a new way down.',
+  water: 'Brush a lake into the land. Rivers run into it and out at its lowest shore.',
+  paint: 'Trees, mountains and dunes grow where you paint.',
+  roads: 'Click where the road starts, then where it ends.',
+  stamps: 'Click to place a stamp.',
+  quill: 'Draw anything by hand.',
+  borders: 'Draw around a kingdom, a forest or any other area.',
+  places: 'Click the map to name a place. You can link another map to it.',
+  notes: 'Pick a note, then click the map. You can also drag notes onto the map.',
+};
+
+export interface MapOptions {
+  count: number;
+  size: number;
+  spread: number;
+  brush: number;
+  raise: boolean;
+  /** The edge of the brush, for each tool. */
+  landShape: BrushShape;
+  terrainShape: BrushShape;
+  paintShape: BrushShape;
+  terrain: Terrain;
+  force: number;
+  /** Height of a plateau, 0 to 100. */
+  level: number;
+  water: 'lake' | 'swamp' | 'spring' | 'draw' | 'remove';
+  paint: MapLand | 'bare';
+  road: RoadKind;
+  roadMode: 'find' | 'draw' | 'remove';
+  /** A stamp's name, or @village, @town, @city. */
+  stamp: string;
+  stampMode: 'one' | 'scatter' | 'road' | 'remove';
+  stampSize: number;
+  gap: number;
+  pen: number;
+  border: number;
+  /** The note to put on the map with the next click. */
+  note: string | null;
+}
+const options: MapOptions = {
+  count: 24, size: 50, spread: 55, brush: 70, raise: true, landShape: 'rough', terrainShape: 'rough', paintShape: 'smooth', terrain: 'hills', force: 50, level: 50, water: 'lake', paint: 'forest', road: 'road', roadMode: 'find', stamp: 'Cottage', stampMode: 'one', stampSize: 38, gap: 45, pen: 4, border: 0, note: null,
+};
+
+export type Picked = { kind: 'place' | 'border' | 'pin'; id: string } | null;
+/** A small card at a point of the map. */
+export type Card =
+  | { kind: 'place'; id: string; at: Pt }
+  | { kind: 'notes'; pins: string[]; at: Pt }
+  /** Nothing is named here yet: ask for a name. */
+  | { kind: 'name'; pin: string; at: Pt }
+  | { kind: 'border'; id: string; at: Pt }
+  | null;
+export interface Stop {
+  path: string;
+  view: MapView2D;
+  close: MapView2D;
+}
+type Hit = { kind: 'place'; place: MapPlace } | { kind: 'badge'; place: MapPlace } | { kind: 'border'; border: MapBorder } | { kind: 'pins'; pins: MapPin[] };
+type Box = [number, number, number, number];
+interface Gesture {
+  kind: 'pan' | 'pinch' | Tool;
+  x: number;
+  y: number;
+  lx: number;
+  ly: number;
+  t: Array<[number, number, number]>;
+  moved: boolean;
+  /** For two fingers. */
+  d: number;
+  drag?: { list: 'places' | 'notes' | 'borders'; id: string };
+}
+
+export interface EngineHooks extends MapFileHooks {
+  readOnly: boolean;
+  /** Names from the outermost map to this one, for showing tags. */
+  prefix: (path: string) => string[];
+  exists: (path: string) => boolean;
+  onPointer: (x: number | null, y: number | null) => void;
+  onTravel: (trail: readonly Stop[], path: string) => void;
+}
+
+const RED = '#a2382b';
+const FELL = '"IM Fell English", Georgia, serif';
+const LINEAR = (t: number) => t;
+const INOUT = (t: number) => t * t * (3 - 2 * t);
+const sleep = () => new Promise<void>((r) => setTimeout(r));
+
+function canvas(host: HTMLElement, name: string): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.className = `map-${name}`;
+  host.append(c);
+  return c;
+}
+
+export class MapEngine {
+  file!: MapFile;
+  readonly view: MapView2D = { x: 0, y: 0, z: 0.2 };
+  readonly o = options;
+  tool: Tool = 'look';
+  trail: Stop[] = [];
+  busy = false;
+  picked: Picked = null;
+  card: Card = null;
+  routes: { list: Way[]; on: number; to: Pt } | null = null;
+  tip = '';
+  ready = false;
+  /** Works on the drawing itself; for the tests. */
+  readonly stat = { frames: [] as number[] };
+
+  private readonly paper: HTMLCanvasElement;
+  private readonly inkCanvas: HTMLCanvasElement;
+  private readonly top: HTMLCanvasElement;
+  private readonly veil: HTMLDivElement;
+  private readonly paint: Paint;
+  private readonly ink = new Ink();
+  private W = 0;
+  private H = 0;
+  private dpr = 1;
+  private from: Pt | null = null;
+  private live: number[][] | null = null;
+  private pointer: { x: number; y: number } | null = null;
+  private gesture: Gesture | null = null;
+  private stroke: { at: Pt | null; box: Box; wait: boolean; set: Set<number>; list: MapStamp[] } | null = null;
+  private space = false;
+  private throwing: { m: Marble[]; t: number; phase: 'roll' | 'spread'; n: number; fresh: boolean } | null = null;
+  private last: { at: Pt; v: Pt; step: object | null; file: MapFile } | null = null;
+  private nextVariant = 0;
+  private labels: Array<{ b: Box; hit: Hit }> = [];
+  private pinSpots: Array<{ x: number; y: number; pins: MapPin[] }> = [];
+  private touches = new Map<number, { x: number; y: number }>();
+  private dirty = { gl: true, ink: true, top: true };
+  private asked = 0;
+  private runs = new Set<(now: number) => boolean>();
+  private listeners = new Set<() => void>();
+  private viewListeners = new Set<() => void>();
+  private version = 0;
+  private tipTimer = 0;
+  private off: Array<() => void> = [];
+  private stopListening: () => void = () => undefined;
+  private dead = false;
+
+  /** Throws when this computer can't draw maps. */
+  constructor(private readonly stage: HTMLDivElement, public hooks: EngineHooks) {
+    this.paper = canvas(stage, 'paper');
+    this.inkCanvas = canvas(stage, 'ink');
+    this.top = canvas(stage, 'pointer');
+    this.top.tabIndex = 0;
+    this.top.setAttribute('role', 'application');
+    this.top.setAttribute('aria-label', 'Map. Drag to move, scroll to zoom.');
+    this.veil = document.createElement('div');
+    this.veil.className = 'map-veil';
+    stage.append(this.veil);
+    this.paint = new Paint(this.paper);
+    const on = <K extends keyof HTMLElementEventMap>(el: HTMLElement, type: K, fn: (e: HTMLElementEventMap[K]) => void, opts?: AddEventListenerOptions) => {
+      el.addEventListener(type, fn, opts);
+      this.off.push(() => el.removeEventListener(type, fn, opts));
+    };
+    on(this.top, 'pointerdown', (e) => this.down(e));
+    on(this.top, 'pointermove', (e) => this.move(e));
+    on(this.top, 'pointerup', (e) => this.up(e));
+    on(this.top, 'pointercancel', (e) => {
+      this.touches.delete(e.pointerId);
+      this.drop();
+    });
+    on(this.top, 'pointerleave', () => {
+      this.pointer = null;
+      this.hooks.onPointer(null, null);
+      this.redrawTop();
+    });
+    on(this.top, 'contextmenu', (e) => e.preventDefault());
+    on(this.top, 'wheel', (e) => {
+      e.preventDefault();
+      if (this.busy) return;
+      const p = this.pos(e);
+      this.zoom(Math.exp(-clamp(e.deltaY * (e.deltaMode ? 30 : 1), -160, 160) * (e.ctrlKey ? 0.009 : 0.0022)), p.x, p.y);
+    }, { passive: false });
+    on(this.top, 'keydown', (e) => this.key(e));
+    on(this.top, 'keyup', (e) => {
+      if (e.key === ' ') this.space = false;
+    });
+    on(this.top, 'dragover', (e) => {
+      if (this.hooks.readOnly || !e.dataTransfer?.types.includes(NOTE_DRAG)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      this.pointer = this.pos(e);
+      this.redrawTop();
+    });
+    on(this.top, 'drop', (e) => {
+      const path = e.dataTransfer?.getData(NOTE_DRAG);
+      if (!path || this.hooks.readOnly) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const p = this.pos(e);
+      this.placeNote(path, p.x, p.y);
+    });
+    // The graphics card was reset (sleep, a driver update): start the drawing over. The canvas goes away with the view.
+    this.paper.addEventListener('webglcontextlost', (e) => {
+      if (!this.dead) e.preventDefault();
+    });
+    this.paper.addEventListener('webglcontextrestored', () => {
+      if (this.dead) return;
+      this.paint.start();
+      if (this.file) this.paint.all(this.world);
+      this.moved();
+    });
+    const size = new ResizeObserver(() => this.resize());
+    size.observe(stage);
+    this.off.push(() => size.disconnect());
+    this.off.push(stamps.subscribe(() => {
+      if (!this.file) return;
+      this.ink.dirty();
+      this.dirty.ink = true;
+      this.ask();
+      this.emit();
+    }));
+    this.resize();
+  }
+
+  get world(): World {
+    return this.file.world;
+  }
+  get doc() {
+    return this.file.doc;
+  }
+
+  dispose(): void {
+    this.dead = true;
+    if (this.stroke || this.throwing) this.file.end();
+    cancelAnimationFrame(this.asked);
+    clearTimeout(this.tipTimer);
+    this.stopListening();
+    for (const f of this.off) f();
+    for (const s of this.trail) releaseMap(s.path);
+    if (this.file) releaseMap(this.file.path);
+    this.paint.dispose();
+    this.stage.replaceChildren();
+  }
+
+  // ---- For React ----
+
+  subscribe = (fn: () => void): (() => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+  getVersion = (): number => this.version;
+  /** Called on every move of the view, for things that sit on the map. */
+  onView(fn: () => void): () => void {
+    this.viewListeners.add(fn);
+    return () => this.viewListeners.delete(fn);
+  }
+  emit(): void {
+    this.version++;
+    for (const fn of [...this.listeners]) fn();
+  }
+  setOption<K extends keyof MapOptions>(k: K, v: MapOptions[K]): void {
+    this.o[k] = v;
+    if (k === 'road' || k === 'roadMode') {
+      this.from = this.routes = null;
+      if (k === 'road' && v === 'wall' && this.o.roadMode === 'find') this.o.roadMode = 'draw';
+      if (k === 'roadMode' && v === 'find' && this.o.road === 'wall') this.o.road = 'road';
+    }
+    if (k === 'stamp' && (this.o.stampMode === 'remove' || String(v).startsWith('@'))) this.o.stampMode = 'one';
+    this.redrawTop();
+    this.emit();
+  }
+  say(text: string, ms = 5200): void {
+    clearTimeout(this.tipTimer);
+    this.tip = text;
+    if (text) this.tipTimer = window.setTimeout(() => { this.tip = ''; this.emit(); }, ms);
+    this.emit();
+  }
+  focus(): void {
+    this.top.focus({ preventScroll: true });
+  }
+
+  // ---- View ----
+
+  /** On a wide screen the map makes room for the tool settings. */
+  private side(): number {
+    return this.tool !== 'look' && this.W > 760 ? 322 : 0;
+  }
+  fit(m: { w: number; h: number } = this.world): number {
+    return Math.max(0.01, Math.min((this.W - this.side()) / m.w, (this.H - 76) / m.h) * 0.985);
+  }
+  private centre(m: { w: number; h: number }, z: number, at?: Pt): MapView2D {
+    const [x, y] = at ?? [m.w / 2, m.h / 2];
+    return { z, x: x - (this.W - (at ? 0 : this.side())) / 2 / z, y: y - (this.H - (at ? 0 : 66)) / 2 / z };
+  }
+  toMap = (x: number, y: number): Pt => [this.view.x + x / this.view.z, this.view.y + y / this.view.z];
+  toScreen = (x: number, y: number): Pt => [(x - this.view.x) * this.view.z, (y - this.view.y) * this.view.z];
+  private hold(): void {
+    const v = this.view;
+    v.z = clamp(v.z, this.fit() * 0.7, 3);
+    const mx = (this.W * 0.45) / v.z;
+    const my = (this.H * 0.45) / v.z;
+    v.x = clamp(v.x, -mx, this.world.w - this.W / v.z + mx);
+    v.y = clamp(v.y, -my, this.world.h - this.H / v.z + my);
+  }
+  moved(): void {
+    this.dirty.gl = this.dirty.ink = this.dirty.top = true;
+    this.ask();
+  }
+  private redrawTop(): void {
+    this.dirty.top = true;
+    this.ask();
+  }
+  zoom(k: number, x = this.W / 2, y = this.H / 2): void {
+    const v = this.view;
+    const p = this.toMap(x, y);
+    v.z = clamp(v.z * k, this.fit() * 0.7, 3);
+    v.x = p[0] - x / v.z;
+    v.y = p[1] - y / v.z;
+    this.hold();
+    this.closeCard();
+    this.moved();
+  }
+  whole(): void {
+    Object.assign(this.view, this.centre(this.world, this.fit()));
+    this.closeCard();
+    this.moved();
+  }
+  private isWhole(): boolean {
+    const c = this.centre(this.world, this.fit());
+    const v = this.view;
+    return Math.abs(v.z / c.z - 1) < 0.01 && Math.abs(v.x - c.x) * v.z < 4 && Math.abs(v.y - c.y) * v.z < 4;
+  }
+  showPoint(x: number, y: number): void {
+    Object.assign(this.view, this.centre(this.world, clamp(this.fit() * 4, 0.4, 0.85), [x, y]));
+    this.hold();
+    this.moved();
+  }
+  private resize(): void {
+    const was = this.file && this.W > 0 && this.isWhole();
+    this.W = this.stage.clientWidth;
+    this.H = this.stage.clientHeight;
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (!this.W || !this.H) return;
+    for (const c of [this.inkCanvas, this.top]) {
+      c.width = Math.round(this.W * this.dpr);
+      c.height = Math.round(this.H * this.dpr);
+    }
+    if (!this.file) return;
+    if (was) Object.assign(this.view, this.centre(this.world, this.fit()));
+    this.hold();
+    this.moved();
+  }
+
+  // ---- Frames ----
+
+  private ask(): void {
+    if (!this.asked && !this.dead) this.asked = requestAnimationFrame((t) => this.frame(t));
+  }
+  private animate(ms: number, fn: (eased: number, raw: number) => void, ease = LINEAR): Promise<void> {
+    return new Promise((ok) => {
+      const t0 = performance.now();
+      this.runs.add((now) => {
+        const t = clamp((now - t0) / ms);
+        fn(ease(t), t);
+        if (t >= 1) ok();
+        return t < 1;
+      });
+      this.ask();
+    });
+  }
+  private frame(now: number): void {
+    this.asked = 0;
+    if (!this.file || !this.W || this.dead) return;
+    const start = performance.now();
+    for (const r of [...this.runs]) if (!r(now)) this.runs.delete(r);
+    const d = this.dirty;
+    const looked = d.gl;
+    if (d.gl) {
+      d.gl = false;
+      const q = Math.min(this.dpr, 1.5);
+      this.paint.draw(this.world, this.view, Math.round(this.W * q), Math.round(this.H * q), q, Ink.lod(this.view.z));
+    }
+    if (d.ink) d.ink = this.ink.show(this.inkCanvas.getContext('2d')!, this.view, this.inkCanvas.width, this.inkCanvas.height, this.dpr, 9);
+    if (d.top || this.runs.size) {
+      d.top = false;
+      this.overlay();
+    }
+    if (looked) for (const fn of [...this.viewListeners]) fn();
+    this.stat.frames.push(performance.now() - start);
+    if (this.stat.frames.length > 240) this.stat.frames.shift();
+    if (this.runs.size || d.ink || d.gl || d.top) this.ask();
+  }
+
+  // ---- Names, notes, marbles and pointers ----
+
+  private overlay(): void {
+    const c = this.top.getContext('2d')!;
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    c.clearRect(0, 0, this.W, this.H);
+    this.names(c);
+    this.pins(c);
+    if (this.tool === 'roads') this.drawRoute(c);
+    if (this.live) {
+      const p = this.live.map((q) => this.toScreen(q[0], q[1]));
+      c.lineCap = c.lineJoin = 'round';
+      c.strokeStyle = this.tool === 'borders' ? BORDER_COLORS[this.o.border].ink : INK;
+      if (this.tool === 'quill') pen(c, p.map((q, i) => [q[0], q[1], 0, i]), this.o.pen, 0.28, 60, 1);
+      else {
+        c.lineWidth = 3;
+        c.setLineDash([7, 6]);
+        c.beginPath();
+        p.forEach((q, i) => (i ? c.lineTo(...q) : c.moveTo(...q)));
+        c.stroke();
+        c.setLineDash([]);
+        if (this.tool === 'borders' && p.length > 2) {
+          c.globalAlpha = 0.13;
+          c.fillStyle = c.strokeStyle;
+          c.fill();
+          c.globalAlpha = 0.5;
+          c.lineWidth = 1.5;
+          c.setLineDash([3, 6]);
+          c.beginPath();
+          c.moveTo(...p[p.length - 1]);
+          c.lineTo(...p[0]);
+          c.stroke();
+          c.setLineDash([]);
+          c.globalAlpha = 1;
+        }
+      }
+    }
+    if (this.throwing) this.glass(c, this.throwing.m);
+    if (this.pointer && !this.busy) this.cursor(c, this.pointer.x, this.pointer.y);
+  }
+
+  private free(b: Box): boolean {
+    return !this.labels.some((l) => l.b[0] < b[0] + b[2] && l.b[0] + l.b[2] > b[0] && l.b[1] < b[1] + b[3] && l.b[1] + l.b[3] > b[1]);
+  }
+  /** Names of borders and places. `scale` is set when drawing the picture file. */
+  private names(c: CanvasRenderingContext2D, scale?: number): void {
+    this.labels = [];
+    const { doc, view, W, H } = this;
+    const big = clamp((view.z / this.fit()) ** 0.22, 0.85, 1.35) * (scale ?? 1);
+    const pick = scale ? null : this.picked;
+    c.textAlign = 'center';
+    c.textBaseline = 'alphabetic';
+    c.lineJoin = 'round';
+    if (this.tool === 'places' && !scale)
+      for (const p of doc.places) {
+        const [x, y] = this.toScreen(...spotOf(p));
+        c.fillStyle = RED;
+        c.strokeStyle = '#f6ead2';
+        c.lineWidth = 2;
+        c.beginPath();
+        c.arc(x, y + (p.at ? 0 : 9), 5, 0, 7);
+        c.fill();
+        c.stroke();
+      }
+    const notes = new Map<string, number>();
+    if (!scale) for (const n of doc.notes) if (n.place) notes.set(n.place, (notes.get(n.place) ?? 0) + 1);
+    const chosen = (id: string) => pick?.id === id;
+    const order = [...doc.places].sort(
+      (a, b) => Number(chosen(b.id)) - Number(chosen(a.id)) || Number(Boolean(b.map)) - Number(Boolean(a.map)) || b.r - a.r || Number(notes.has(b.id)) - Number(notes.has(a.id))
+    );
+    // Large places first, then the names of borders, then everything smaller.
+    let borders = false;
+    for (const p of order) {
+      if (!borders && p.r < 3 && !p.map && !chosen(p.id)) {
+        borders = true;
+        this.borderNames(c, scale);
+      }
+      const [x, y] = this.toScreen(p.x, p.y);
+      const s = [0, 15, 19, 27][p.r] * big;
+      if (!scale && (x < -150 || y < -60 || x > W + 150 || y > H + 60)) continue;
+      const on = chosen(p.id);
+      c.font = `${s}px ${FELL}`;
+      const count = notes.get(p.id) ?? 0;
+      const badge = count ? 20 + (count > 9 ? 6 : 0) : 0;
+      const w = c.measureText(p.name).width + (p.map ? s * 1.15 : 0);
+      const box: Box = [x - w / 2 - 5, y - s, w + 10 + badge, s * 1.35];
+      if (!on && !this.free(box)) continue;
+      if (badge) this.labels.push({ b: [x + w / 2 + 2, y - s * 0.85, badge + 4, Math.max(20, s)], hit: { kind: 'badge', place: p } });
+      this.labels.push({ b: box, hit: { kind: 'place', place: p } });
+      const tx = x + (p.map ? s * 0.57 : 0);
+      c.strokeStyle = 'rgba(232,215,180,.82)';
+      c.lineWidth = Math.max(3, s * 0.24);
+      c.strokeText(p.name, tx, y);
+      c.fillStyle = p.map ? '#7d2a1f' : on ? RED : '#33221a';
+      c.fillText(p.name, tx, y);
+      if (p.map) sign(c, x - w / 2 + s * 0.45, y - s * 0.32, s * 0.86);
+      if (badge) tag(c, x + w / 2 + 14, y - s * 0.32, count);
+    }
+    if (!borders) this.borderNames(c, scale);
+  }
+  private borderNames(c: CanvasRenderingContext2D, scale?: number): void {
+    const { doc, view } = this;
+    const chosen = (id: string) => !scale && this.picked?.id === id;
+    for (const b of doc.borders) {
+      const [mx, my] = polygonMiddle(b.p);
+      const [x, y] = this.toScreen(mx, my);
+      const room = Math.sqrt(polygonArea(b.p)) * view.z;
+      const on = chosen(b.id);
+      if (on) {
+        c.strokeStyle = BORDER_COLORS[b.c].ink;
+        c.globalAlpha = 0.85;
+        c.lineWidth = 3;
+        c.beginPath();
+        b.p.forEach((q, i) => (i ? c.lineTo(...this.toScreen(q[0], q[1])) : c.moveTo(...this.toScreen(q[0], q[1]))));
+        c.closePath();
+        c.stroke();
+        c.globalAlpha = 1;
+      }
+      if (room < 70 && !on) continue;
+      const s = clamp(room / 13, 13, 34 * (scale ?? 1));
+      c.font = `italic ${s}px ${FELL}`;
+      c.letterSpacing = `${s * 0.16}px`;
+      const w = c.measureText(b.name).width;
+      let box: Box | null = null;
+      for (const dy of [0, s * 1.7, -s * 1.7, s * 3.2, -s * 3.2]) {
+        const t: Box = [x - w / 2 - 4, y + dy - s, w + 8, s * 1.4];
+        if (on || this.free(t)) {
+          box = t;
+          break;
+        }
+      }
+      if (box) {
+        this.labels.push({ b: box, hit: { kind: 'border', border: b } });
+        c.strokeStyle = 'rgba(232,215,180,.7)';
+        c.lineWidth = Math.max(3, s * 0.2);
+        c.strokeText(b.name, x, box[1] + s);
+        c.fillStyle = BORDER_COLORS[b.c].ink;
+        c.fillText(b.name, x, box[1] + s);
+      }
+      c.letterSpacing = '0px';
+    }
+  }
+
+  /** Notes that aren't on a named place; ones close together share a tag. */
+  private pins(c: CanvasRenderingContext2D): void {
+    this.pinSpots = [];
+    const known = new Set(this.doc.places.map((p) => p.id));
+    const cells = new Map<string, { x: number; y: number; pins: MapPin[] }>();
+    const size = this.view.z > 0.9 ? 18 : 34;
+    for (const n of this.doc.notes) {
+      if (n.place && known.has(n.place)) continue;
+      const [x, y] = this.toScreen(n.x, n.y);
+      if (x < -30 || y < -30 || x > this.W + 30 || y > this.H + 30) continue;
+      const key = `${Math.round(x / size)}:${Math.round(y / size)}`;
+      const cell = cells.get(key);
+      if (cell) cell.pins.push(n);
+      else cells.set(key, { x, y, pins: [n] });
+    }
+    for (const s of cells.values()) {
+      this.pinSpots.push(s);
+      const on = this.picked?.kind === 'pin' && s.pins.some((p) => p.id === this.picked!.id);
+      if (on) {
+        c.fillStyle = 'rgba(162,56,43,.25)';
+        c.beginPath();
+        c.arc(s.x, s.y, 17, 0, 7);
+        c.fill();
+      }
+      tag(c, s.x, s.y, s.pins.length);
+    }
+  }
+
+  private glass(c: CanvasRenderingContext2D, list: Marble[]): void {
+    const k = this.view.z;
+    for (const b of list) {
+      if (b.a <= 0) continue;
+      const [x, y] = this.toScreen(b.x, b.y);
+      const r = b.r * k;
+      const up = b.up * r;
+      c.globalAlpha = 0.3 * b.a;
+      c.fillStyle = '#2a1608';
+      c.beginPath();
+      c.ellipse(x + r * 0.35 + up * 0.5, y + r * 0.42 + up * 0.6, r * 1.02, r * 0.8, 0.5, 0, 7);
+      c.fill();
+    }
+    for (const b of list) {
+      if (b.a <= 0) continue;
+      const [x, y] = this.toScreen(b.x, b.y);
+      const r = b.r * k * (1 + b.up * 0.12) * 1.066;
+      c.globalAlpha = b.a;
+      c.save();
+      c.translate(x, y - b.up * b.r * k);
+      c.rotate(b.spin);
+      c.drawImage(marble(b.c), -r, -r, r * 2, r * 2);
+      c.restore();
+    }
+    c.globalAlpha = 1;
+  }
+
+  private cursor(c: CanvasRenderingContext2D, x: number, y: number): void {
+    const { o, tool } = this;
+    if (tool === 'land' || tool === 'paint' || tool === 'terrain' || (tool === 'water' && (o.water === 'lake' || o.water === 'swamp')) || (tool === 'stamps' && (o.stampMode === 'scatter' || o.stampMode === 'remove'))) {
+      c.lineWidth = 4;
+      c.strokeStyle = 'rgba(255,248,230,.8)';
+      c.beginPath();
+      c.arc(x, y, o.brush, 0, 7);
+      c.stroke();
+      c.lineWidth = 1.8;
+      c.strokeStyle = '#2b1c10';
+      c.stroke();
+    } else if (tool === 'stamps' && !o.stamp.startsWith('@')) {
+      if (this.gesture) return;
+      c.globalAlpha = 0.75;
+      stamps.draw(c, o.stamp, this.nextVariant, x, y, o.stampSize, this.dpr);
+      c.globalAlpha = 1;
+    } else if (tool === 'marbles' && !this.throwing) {
+      const n = Math.min(9, o.count);
+      const w = this.W / this.view.z;
+      for (let i = 0; i < n; i++) {
+        const a = i * 2.4;
+        const d = 6 + 5.2 * Math.sqrt(i) * (o.size / 60 + 0.5);
+        const r = clamp(w * (0.008 + (0.012 * ((i * 7) % 5)) / 5) * (o.size / 50) * this.view.z, 5, 34);
+        c.drawImage(marble(i % 6), x + Math.cos(a) * d * 2 - r, y + Math.sin(a) * d * 2 - r, r * 2, r * 2);
+      }
+    } else if (tool === 'notes' && o.note) tag(c, x, y, 1);
+  }
+
+  // ---- Opening maps, and the journey between them ----
+
+  async open(path: string, view?: MapView2D | null): Promise<void> {
+    const file = await acquireMap(path, this.hooks);
+    if (this.dead) return releaseMap(path);
+    this.show(file, view ?? undefined);
+    this.ready = true;
+    this.pick('look');
+  }
+  private show(file: MapFile, view?: MapView2D): void {
+    this.stopListening();
+    this.file = file;
+    this.stopListening = file.listen((c) => this.heard(c));
+    this.paint.all(file.world);
+    this.ink.setMap(file.world);
+    Object.assign(this.view, view ?? this.centre(file.world, this.fit(file.world)));
+    if (view) this.hold();
+    this.picked = this.card = this.routes = this.from = null;
+    this.moved();
+    this.emit();
+  }
+  /** The map changed: here, in another view, or on someone else's computer. */
+  private heard(c: MapChange): void {
+    if (c.by !== this) {
+      if (c.ground) this.paint.all(this.world);
+      if (c.ink) this.ink.changed();
+    }
+    if (this.picked && !this.find(this.picked)) this.picked = null;
+    this.moved();
+    this.emit();
+  }
+  find(p: Picked): MapPlace | MapBorder | MapPin | undefined {
+    if (!p) return undefined;
+    const list: ReadonlyArray<MapPlace | MapBorder | MapPin> = p.kind === 'place' ? this.doc.places : p.kind === 'border' ? this.doc.borders : this.doc.notes;
+    return list.find((i) => i.id === p.id);
+  }
+
+  /** Zoom while one point of the map stays on its way to the middle of the screen. */
+  private glide(a: MapView2D, b: MapView2D, t: number): void {
+    const { W, H } = this;
+    const z = Math.exp(Math.log(a.z) + (Math.log(b.z) - Math.log(a.z)) * t);
+    const A = [a.x + W / 2 / a.z, a.y + H / 2 / a.z];
+    const B = [b.x + W / 2 / b.z, b.y + H / 2 / b.z];
+    const k = Math.abs(a.z - b.z) < 1e-9 ? t : clamp((1 / a.z - 1 / z) / (1 / a.z - 1 / b.z));
+    const x = A[0] + (B[0] - A[0]) * k;
+    const y = A[1] + (B[1] - A[1]) * k;
+    Object.assign(this.view, { z, x: x - W / 2 / z, y: y - H / 2 / z });
+    this.dirty.gl = this.dirty.ink = true;
+  }
+  private cover(v: number): void {
+    this.veil.style.opacity = String(v);
+  }
+  /** Draw the first picture of a map behind the veil, so it never appears half finished. */
+  private async firstPicture(): Promise<void> {
+    const start = performance.now();
+    while (!this.dead && performance.now() - start < 900) {
+      if (!this.ink.show(this.inkCanvas.getContext('2d')!, this.view, this.inkCanvas.width, this.inkCanvas.height, this.dpr, 24)) break;
+      await sleep();
+    }
+  }
+
+  /** Into the map behind a place: zoom to the point, fade out, and the next map fades in. */
+  async travel(place: MapPlace): Promise<void> {
+    if (!place.map || this.busy) return;
+    if (this.trail.some((s) => s.path.toLowerCase() === place.map!.toLowerCase())) {
+      // It leads back to a map we came through.
+      return this.back(this.trail.findIndex((s) => s.path.toLowerCase() === place.map!.toLowerCase()));
+    }
+    if (!this.hooks.exists(place.map) || place.map.toLowerCase() === this.file.path.toLowerCase()) {
+      this.say(`The map “${mapName(place.map)}” isn’t in this vault any more. Link another one under Places.`);
+      return;
+    }
+    this.busy = true;
+    this.closeCard();
+    this.say('');
+    const loading = acquireMap(place.map, this.hooks);
+    loading.catch(() => undefined);
+    const a = { ...this.view };
+    const b = this.centre(this.world, clamp(this.view.z * 5, 1.5, 3), spotOf(place));
+    const motion = motionAllowed();
+    if (motion) await this.animate(1050, (t, r) => { this.glide(a, b, t); this.cover(step(r, 0.58, 1)); }, INOUT);
+    this.cover(motion ? 1 : 0);
+    let next: MapFile;
+    try {
+      next = await loading;
+    } catch (err) {
+      this.cover(0);
+      Object.assign(this.view, a);
+      this.busy = false;
+      this.moved();
+      this.say(err instanceof Error ? err.message : 'That map can’t be opened.');
+      return;
+    }
+    if (this.dead) return releaseMap(place.map);
+    this.trail = [...this.trail, { path: this.file.path, view: a, close: b }];
+    const world = next.world;
+    this.show(next, motion ? this.centre(world, this.fit(world) * 1.35) : undefined);
+    await this.firstPicture();
+    if (this.dead) return;
+    const d = this.centre(world, this.fit(world));
+    if (motion) {
+      const c = { ...this.view };
+      await this.animate(900, (t, r) => { this.glide(c, d, t); this.cover(1 - step(r, 0, 0.6)); }, (t) => 1 - (1 - t) ** 3);
+    }
+    this.arrive(d);
+  }
+  /** Out again, to a map we came through. */
+  async back(i = this.trail.length - 1): Promise<void> {
+    const stop = this.trail[i];
+    if (!stop || this.busy) return;
+    this.busy = true;
+    this.closeCard();
+    this.say('');
+    const left = [...this.trail.slice(i + 1).map((s) => s.path), this.file.path];
+    const motion = motionAllowed();
+    if (motion) {
+      const a = { ...this.view };
+      const b = this.centre(this.world, this.fit() * 0.8);
+      await this.animate(520, (t, r) => { this.glide(a, b, t); this.cover(step(r, 0.2, 1)); }, (t) => t * t);
+      this.cover(1);
+    }
+    const file = await acquireMap(stop.path, this.hooks);
+    releaseMap(stop.path); // The trail had its own hold on it.
+    if (this.dead) return;
+    this.trail = this.trail.slice(0, i);
+    this.show(file, motion ? stop.close : stop.view);
+    for (const p of left) releaseMap(p);
+    await this.firstPicture();
+    if (this.dead) return;
+    if (motion) await this.animate(1000, (t, r) => { this.glide(stop.close, stop.view, t); this.cover(1 - step(r, 0, 0.45)); }, INOUT);
+    this.arrive(stop.view);
+  }
+  private arrive(view: MapView2D): void {
+    Object.assign(this.view, view);
+    this.hold();
+    this.cover(0);
+    this.busy = false;
+    this.pick('look');
+    this.moved();
+    this.hooks.onTravel(this.trail, this.file.path);
+  }
+
+  // ---- Tools ----
+
+  pick(t: Tool): void {
+    if (this.busy || !this.file) return;
+    const tool = this.hooks.readOnly && t !== 'look' ? 'look' : t;
+    const whole = this.isWhole();
+    this.tool = tool;
+    if (whole) Object.assign(this.view, this.centre(this.world, this.fit()));
+    this.from = this.routes = null;
+    if (tool !== 'places' && this.picked?.kind === 'place') this.picked = null;
+    if (tool !== 'borders' && this.picked?.kind === 'border') this.picked = null;
+    if (tool !== 'notes' && this.picked?.kind === 'pin') this.picked = null;
+    this.card = null;
+    this.top.style.cursor = tool === 'look' ? 'grab' : 'crosshair';
+    this.moved();
+    this.say(TIPS[tool]);
+  }
+  choose(p: Picked): void {
+    this.picked = p;
+    this.redrawTop();
+    this.emit();
+  }
+  closeCard(): void {
+    if (!this.card) return;
+    this.card = null;
+    this.emit();
+  }
+  private openCard(card: NonNullable<Card>): void {
+    this.card = card;
+    this.emit();
+  }
+
+  undo(): void {
+    if (this.busy || this.throwing) return;
+    this.from = this.routes = null;
+    this.card = null;
+    this.file.undo();
+  }
+  redo(): void {
+    if (this.busy || this.throwing) return;
+    this.card = null;
+    this.file.redo();
+  }
+  /** One change to the lists or settings, with its own undo step. */
+  edit(change: () => void, redraw = true): void {
+    if (this.hooks.readOnly) return;
+    this.file.begin();
+    change();
+    if (redraw) {
+      this.world.blocks();
+      this.ink.changed();
+    }
+    this.file.end(this);
+  }
+
+  // Marbles
+
+  get canThrowAgain(): boolean {
+    return this.last !== null && this.last.file === this.file && this.last.step !== null && this.last.step === this.file.lastStep && !this.throwing;
+  }
+  get thrown(): boolean {
+    return this.throwing !== null;
+  }
+  throwAgain(): void {
+    const l = this.last;
+    if (!l || !this.canThrowAgain) return;
+    this.file.undo();
+    this.file.dropRedo();
+    this.toss(l.at, l.v);
+  }
+  toss(at: Pt, v: Pt): void {
+    if (this.throwing) return;
+    const { o, file } = this;
+    file.begin(true);
+    const w = this.W / this.view.z;
+    const burst = w * (0.05 + (o.spread / 100) * 0.34);
+    const m: Marble[] = [];
+    const r = Math.random;
+    for (let i = 0; i < o.count; i++) {
+      const a = r() * 6.283;
+      const d = Math.sqrt(r()) * w * 0.012;
+      const s = burst * (0.25 + 1.1 * r());
+      m.push({
+        x: at[0] + Math.cos(a) * d, y: at[1] + Math.sin(a) * d, r: w * (0.007 + 0.021 * r() ** 2.1) * (o.size / 50),
+        vx: v[0] * (0.55 + 0.7 * r()) + Math.cos(a) * s * 2, vy: v[1] * (0.55 + 0.7 * r()) + Math.sin(a) * s * 1.7,
+        up: 0.3, vu: 5 + 4 * r(), spin: r() * 6, c: Math.floor(r() * 6), a: 1, g: 0,
+      });
+    }
+    const T = (this.throwing = { m, t: 0, phase: 'roll' as 'roll' | 'spread', n: 0, fresh: this.world.empty });
+    this.last = { at, v, step: null, file };
+    this.closeCard();
+    this.say('');
+    let then = performance.now();
+    const rush = !motionAllowed();
+    this.runs.add((now) => {
+      const dt = clamp((now - then) / 1000, 0.001, 0.05);
+      then = now;
+      T.t += dt;
+      const world = this.world;
+      if (T.phase === 'roll') {
+        for (let n = rush ? 90 : 1; n--; ) rollMarbles(m, dt, world.w, world.h);
+        if (rush || T.t > 2.6 || (T.t > 0.6 && m.every((b) => Math.hypot(b.vx, b.vy) < w * 0.012))) {
+          T.phase = 'spread';
+          T.t = 0;
+        }
+      } else {
+        // Paint runs out from every marble, one after the other.
+        m.forEach((b, i) => {
+          const t = rush ? 1 : clamp((T.t - i * 0.018) / 0.95);
+          const g = 1 - (1 - t) ** 3;
+          const k = g - b.g;
+          b.g = g;
+          b.a = 1 - step(t, 0.35, 0.95);
+          if (k > 0) world.shape(...world.pour([[b.x, b.y, b.r]], k));
+        });
+        this.paint.land(world);
+        if (++T.n % 3 === 0) {
+          world.tide();
+          this.paint.coast(world);
+        }
+        this.dirty.gl = true;
+        if (m.every((b) => b.g >= 1)) {
+          this.landed(T.fresh);
+          return false;
+        }
+      }
+      this.dirty.top = true;
+      return true;
+    });
+    this.ask();
+    this.emit();
+  }
+  private landed(fresh: boolean): void {
+    this.throwing = null;
+    this.file.settle({ raised: true });
+    this.paint.all(this.world);
+    this.ink.changed();
+    this.file.end(this);
+    if (this.last) this.last.step = this.file.lastStep;
+    if (fresh && motionAllowed()) {
+      this.paint.glow = 0;
+      this.inkCanvas.style.opacity = '0';
+      void this.animate(1000, (t) => {
+        this.paint.glow = t;
+        this.inkCanvas.style.opacity = String(step(t, 0.25, 1));
+        this.dirty.gl = true;
+      });
+    }
+    this.moved();
+    this.emit();
+  }
+  /** Blank paper. */
+  clear(): void {
+    if (this.throwing || this.hooks.readOnly) return;
+    this.file.begin(true);
+    this.world.base.fill(0);
+    this.world.paint.fill(0);
+    this.world.elev.fill(0);
+    this.file.set({ stamps: [], roads: [], rivers: [], places: [], borders: [], ink: [], notes: [] });
+    this.world.shape();
+    this.world.settle();
+    this.paint.all(this.world);
+    this.ink.changed();
+    this.file.end(this);
+    this.picked = null;
+    this.moved();
+    this.say('Blank paper. Undo brings the map back.');
+  }
+
+  // Land and paint
+
+  private brushTo(x: number, y: number): void {
+    const s = this.stroke!;
+    const p = this.toMap(x, y);
+    const r = this.o.brush / this.view.z;
+    const a = s.at ?? p;
+    const n = Math.max(1, Math.ceil(Math.hypot(p[0] - a[0], p[1] - a[1]) / (r * 0.3)));
+    for (let i = 1; i <= n; i++) {
+      const q: Pt = [a[0] + ((p[0] - a[0]) * i) / n, a[1] + ((p[1] - a[1]) * i) / n];
+      const { o, world } = this;
+      if (this.tool === 'land') world.dig(q[0], q[1], r, o.raise, o.landShape);
+      else if (this.tool === 'terrain') world.sculpt(q[0], q[1], r, o.terrain, 0.25 + o.force / 66, 0.12 + (o.level / 100) * 1.3, o.terrainShape);
+      else if (this.tool === 'water') {
+        if (o.water === 'lake') world.dig(q[0], q[1], r, false, o.landShape);
+        else world.brush(q[0], q[1], r, 'swamp', o.paintShape);
+      } else world.brush(q[0], q[1], r, o.paint === 'bare' ? null : o.paint, o.paintShape);
+      s.box = [Math.min(s.box[0], q[0] - r), Math.min(s.box[1], q[1] - r), Math.max(s.box[2], q[0] + r), Math.max(s.box[3], q[1] + r)];
+    }
+    s.at = p;
+    if (s.wait) return;
+    s.wait = true;
+    this.runs.add(() => {
+      if (this.stroke !== s) return false;
+      s.wait = false;
+      if (this.sinks) this.paint.land(this.world);
+      else {
+        if (this.tool === 'terrain') this.paint.height(this.world);
+        this.paint.colours(this.world);
+        this.ink.dirty(...s.box);
+        s.box = [1e9, 1e9, -1e9, -1e9];
+        this.dirty.ink = true;
+      }
+      this.dirty.gl = true;
+      return false;
+    });
+    this.ask();
+  }
+
+  private get brushes(): boolean {
+    return this.tool === 'land' || this.tool === 'paint' || this.tool === 'terrain' || (this.tool === 'water' && (this.o.water === 'lake' || this.o.water === 'swamp'));
+  }
+  /** The brush in hand changes where land is, not only how it looks. */
+  private get sinks(): boolean {
+    return this.tool === 'land' || (this.tool === 'water' && this.o.water === 'lake');
+  }
+
+  // Stamps
+
+  private near(x: number, y: number, r: number): boolean {
+    return this.stroke!.list.some((s) => Math.abs(s.x - x) < r && Math.abs(s.y - y) * 1.7 < r);
+  }
+  private addStamp(n: string, x: number, y: number, z: number, v = Math.floor(Math.random() * 6)): void {
+    const s: MapStamp = { id: newMapId(), n, x, y, z, v };
+    if (z * this.view.z > 60 && packOf(n) && ['Keep', 'Church', 'Small castle', 'Monastery', 'Hill fort', 'Stepped temple', 'Temple', 'Pagoda'].includes(n)) s.big = true;
+    this.stroke!.list.push(s);
+    this.ink.insert(s);
+    this.ink.dirty(x - z * 1.4, y - z * 1.8, x + z * 1.4, y + z * 0.6);
+    this.dirty.ink = true;
+    this.ask();
+  }
+  private stampAt(x: number, y: number, first: boolean): void {
+    const { o, world, view } = this;
+    const s = this.stroke!;
+    const p = this.toMap(x, y);
+    const z = o.stampSize / view.z;
+    if (o.stampMode === 'remove') {
+      const r = o.brush / view.z;
+      const left = s.list.filter((q) => Math.hypot(q.x - p[0], q.y - q.z * 0.35 - p[1]) > r);
+      if (left.length !== s.list.length) {
+        s.list = left;
+        this.file.set({ stamps: left });
+        this.ink.sort();
+        this.ink.dirty(p[0] - r * 2, p[1] - r * 2, p[0] + r * 2, p[1] + r * 2);
+        this.dirty.ink = true;
+        this.ask();
+      }
+      return;
+    }
+    if (o.stamp.startsWith('@')) {
+      if (!first) return;
+      const found = settlement(o.stamp.slice(1) as Settlement, p[0], p[1], z * 0.8, world.landAt(...p), (n) => stamps.has(n), Math.floor(Math.random() * 1e9), newMapId);
+      const dry = found.filter((q) => world.isLand(q.x, q.y));
+      if (!dry.length) return this.say('There is only water here. Settlements need land.');
+      s.list.push(...dry);
+      for (const q of dry) this.ink.insert(q);
+      this.ink.dirty();
+      this.dirty.ink = true;
+      return this.ask();
+    }
+    const afloat = AFLOAT.test(o.stamp);
+    if (o.stampMode === 'one') {
+      if (!first) return;
+      this.addStamp(o.stamp, p[0], p[1], z, this.nextVariant);
+      this.nextVariant = Math.floor(Math.random() * 6);
+      return;
+    }
+    if (o.stampMode === 'scatter') {
+      const r = o.brush / view.z;
+      const g = z * (0.6 + o.gap / 50);
+      for (let i = 0; i < 10; i++) {
+        const a = Math.random() * 6.283;
+        const d = r * Math.sqrt(Math.random());
+        const X = p[0] + Math.cos(a) * d;
+        const Y = p[1] + Math.sin(a) * d;
+        const k = world.index(X, Y);
+        if (k < 0 || afloat === world.isLand(X, Y) || (!afloat && world.blocked(k) && !s.set.has(k)) || this.near(X, Y, g)) continue;
+        this.addStamp(o.stamp, X, Y, z * (0.88 + 0.24 * Math.random()));
+        s.set.add(k);
+      }
+      return;
+    }
+    // Along a road.
+    let best: { road: MapRoad; d: number } | null = null;
+    for (const r of world.roads) {
+      if (r.k === 'sea' || r.k === 'wall') continue;
+      for (const q of r.p) {
+        const d = Math.hypot(q[0] - p[0], q[1] - p[1]) * view.z;
+        if (d < (best?.d ?? 90)) best = { road: r, d };
+      }
+    }
+    if (!best) return this.say('Drag along a road. There is none here.');
+    const line = resample(best.road.p, Math.max(6, z * 0.3));
+    const g = z * (0.75 + o.gap / 90);
+    const w = 6 * world.sym;
+    for (let i = 1; i < line.length - 1; i++) {
+      const q = line[i];
+      if (Math.hypot(q[0] - p[0], q[1] - p[1]) > 46 / view.z) continue;
+      const a = line[i - 1];
+      const b = line[i + 1];
+      const flat = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]) * 0.8;
+      for (const side of [-1, 1]) {
+        const X = q[0] + (flat ? 0 : side * (w + z * 0.68));
+        const Y = q[1] + (flat ? (side < 0 ? -w - z * 0.12 : w + z * 0.82) : z * 0.2);
+        if (!world.isLand(X, Y) || this.near(X, Y, g)) continue;
+        const homes = ['Cottage', 'Timber house', 'Town house', 'Cottage'].filter((n) => stamps.has(n));
+        this.addStamp(o.stamp === 'Cottage' ? homes[Math.floor(Math.random() * homes.length)] : o.stamp, X, Y, z * (0.94 + 0.12 * Math.random()));
+      }
+    }
+  }
+
+  // Water
+
+  /** A change to the ground that isn't a brush stroke. */
+  private work(change: () => void): void {
+    if (this.hooks.readOnly) return;
+    this.file.begin(true);
+    change();
+    this.world.blocks();
+    this.paint.all(this.world);
+    this.ink.changed();
+    this.file.end(this);
+    this.moved();
+  }
+  private riverAt(x: number, y: number): MapRiver | null {
+    let best: MapRiver | null = null;
+    let near = 14;
+    for (const r of this.doc.rivers)
+      for (const q of resample(r.p, 12)) {
+        const s = this.toScreen(q[0], q[1]);
+        const d = Math.hypot(s[0] - x, s[1] - y) - q[2] * this.view.z;
+        if (d < near) {
+          near = d;
+          best = r;
+        }
+      }
+    return best;
+  }
+  private waterClick(x: number, y: number): void {
+    if (this.o.water === 'remove') {
+      const r = this.riverAt(x, y);
+      if (!r) return this.say('Click on a river to remove it.');
+      return this.edit(() => this.file.set({ rivers: this.doc.rivers.filter((q) => q !== r) }));
+    }
+    const at = this.toMap(x, y);
+    const river = this.world.spring(at[0], at[1], newMapId());
+    if (!river) return this.say('A spring needs land.');
+    this.work(() => {
+      this.world.markLine(river.p);
+      this.file.set({ rivers: this.world.reflow([...this.doc.rivers, river]) });
+    });
+    if (!this.doc.rivers.some((q) => q.id === river.id)) this.say('Water is right here already. Try a spot further up.');
+  }
+  /** Rivers that form by themselves: on for the whole map, or none. */
+  naturalRivers(on: boolean): void {
+    this.work(() => {
+      this.file.set({ settings: { ...this.doc.settings, water: on } });
+      if (on) this.world.markAll();
+      this.file.set({ rivers: on ? this.world.reflow(this.doc.rivers) : this.doc.rivers.filter((r) => r.k !== 'auto') });
+    });
+  }
+
+  // Roads
+
+  private snap(x: number, y: number): Pt {
+    let best: Pt | null = null;
+    let near = 22;
+    for (const p of this.doc.places) {
+      const s = this.toScreen(...spotOf(p));
+      const d = Math.hypot(s[0] - x, s[1] - y) - 14;
+      if (d < near) {
+        near = d;
+        best = [...spotOf(p)];
+      }
+    }
+    if (best) return best;
+    near = 16;
+    for (const r of this.doc.roads)
+      if (r.k !== 'wall')
+        for (const q of r.p) {
+          const s = this.toScreen(q[0], q[1]);
+          const d = Math.hypot(s[0] - x, s[1] - y);
+          if (d < near) {
+            near = d;
+            best = [q[0], q[1]];
+          }
+        }
+    return best ?? this.toMap(x, y);
+  }
+  private drawRoute(c: CanvasRenderingContext2D): void {
+    const dot = (p: Pt) => {
+      c.fillStyle = RED;
+      c.strokeStyle = '#f8eed8';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.arc(...this.toScreen(...p), 9, 0, 7);
+      c.fill();
+      c.stroke();
+    };
+    const r = this.routes;
+    if (r) {
+      for (const [w, on] of r.list.map((w, i) => [w, i === r.on] as const).sort((a, b) => Number(a[1]) - Number(b[1]))) {
+        const path = () => {
+          c.beginPath();
+          w.p.forEach((q, i) => (i ? c.lineTo(...this.toScreen(q[0], q[1])) : c.moveTo(...this.toScreen(q[0], q[1]))));
+          c.stroke();
+        };
+        c.lineCap = c.lineJoin = 'round';
+        c.strokeStyle = '#f8eed8';
+        c.lineWidth = on ? 9 : 5;
+        path();
+        c.strokeStyle = RED;
+        c.lineWidth = on ? 4.5 : 2.4;
+        c.setLineDash(on ? [] : [2, 7]);
+        path();
+        c.setLineDash([]);
+      }
+      dot(r.to);
+    } else if (this.from && this.pointer) {
+      c.strokeStyle = RED;
+      c.lineWidth = 2;
+      c.setLineDash([4, 7]);
+      c.beginPath();
+      c.moveTo(...this.toScreen(...this.from));
+      c.lineTo(this.pointer.x, this.pointer.y);
+      c.stroke();
+      c.setLineDash([]);
+    }
+    if (this.from) dot(this.from);
+  }
+  private roadClick(x: number, y: number): void {
+    const { o } = this;
+    if (o.roadMode === 'remove') {
+      let best: MapRoad | null = null;
+      let near = 16;
+      for (const r of this.doc.roads)
+        for (const q of resample(r.p, 12)) {
+          const s = this.toScreen(q[0], q[1]);
+          const d = Math.hypot(s[0] - x, s[1] - y);
+          if (d < near) {
+            near = d;
+            best = r;
+          }
+        }
+      if (!best) return this.say('Click on a road to remove it.');
+      return this.edit(() => this.file.set({ roads: this.doc.roads.filter((r) => r !== best) }));
+    }
+    const p = this.snap(x, y);
+    const sea = o.road === 'sea';
+    if (!this.from || this.routes) {
+      this.from = p;
+      this.routes = null;
+      this.redrawTop();
+      return this.say('Now click where it ends.');
+    }
+    if (Math.hypot(p[0] - this.from[0], p[1] - this.from[1]) < 20) return;
+    const easy = this.world.route(this.from, p, { sea });
+    if (!easy || (easy.wet && !sea)) return this.say(sea ? 'There is no way there by sea.' : 'There is water in between. Pick a place on the same land, or use a sea route.');
+    const list = [easy];
+    const direct = sea ? null : this.world.route(this.from, p, { easy: false });
+    if (direct && !direct.wet) {
+      let far = 0;
+      for (const q of direct.p) far = Math.max(far, Math.min(...easy.p.map((s) => Math.hypot(q[0] - s[0], q[1] - s[1]))));
+      if (far > 55 * this.world.sym) list.push(direct);
+    }
+    this.routes = { list, on: 0, to: p };
+    this.redrawTop();
+    this.say('');
+  }
+  chooseRoute(i: number): void {
+    if (this.routes) this.routes = { ...this.routes, on: i };
+    this.redrawTop();
+    this.emit();
+  }
+  buildRoad(): void {
+    const r = this.routes;
+    if (!r) return;
+    const kind = this.o.road;
+    const other = this.doc.roads.filter((q) => q.k !== 'sea' && q.k !== 'wall').flatMap((q) => resample(q.p, 12));
+    const met = (q: number[]) => other.some((s) => Math.abs(s[0] - q[0]) < 11 && Math.abs(s[1] - q[1]) < 11);
+    // Where a road is there already, the new one joins it.
+    const parts: number[][][] = [];
+    let run: number[][] = [];
+    let before: number[] | null = null;
+    for (const q of r.list[r.on].p) {
+      if (kind !== 'sea' && met(q)) {
+        if (run.length) {
+          run.push(q);
+          parts.push(run);
+          run = [];
+        }
+        before = q;
+      } else {
+        if (!run.length && before) run.push(before);
+        run.push(q);
+      }
+    }
+    if (run.length) parts.push(run);
+    const made = parts.filter((q) => q.length > 3).map((q): MapRoad => ({ id: newMapId(), k: kind, p: simplify(q, 0.8) }));
+    this.from = this.routes = null;
+    this.edit(() => this.file.set({ roads: [...this.doc.roads, ...made] }));
+    this.say(made.length ? 'Built. Click for the next road.' : 'There is a road here already.');
+  }
+
+  // Places, borders and notes
+
+  private hit(x: number, y: number): Hit | null {
+    const l = this.labels.find(({ b }) => x > b[0] - 4 && x < b[0] + b[2] + 4 && y > b[1] - 4 && y < b[1] + b[3] + 6);
+    if (l && l.hit.kind !== 'border') return l.hit;
+    let near = 17;
+    let best: MapPin[] | null = null;
+    for (const s of this.pinSpots) {
+      const d = Math.hypot(s.x - x, s.y - y);
+      if (d < near) {
+        near = d;
+        best = s.pins;
+      }
+    }
+    if (best) return { kind: 'pins', pins: best };
+    const p = this.placeNear(x, y, this.tool === 'look' ? (q) => Boolean(q.map) : undefined);
+    if (p) return { kind: 'place', place: p };
+    return l?.hit ?? null;
+  }
+  /** The place whose spot is under the pointer. */
+  private placeNear(x: number, y: number, ok: (p: MapPlace) => boolean = () => true): MapPlace | null {
+    let best: MapPlace | null = null;
+    let near = Infinity;
+    const reach = 34 * clamp(this.view.z * 2.2, 0.6, 3);
+    for (const p of this.doc.places) {
+      if (!ok(p)) continue;
+      const s = this.toScreen(...spotOf(p));
+      const d = Math.hypot(s[0] - x, s[1] - y);
+      if (d < reach && d < near) {
+        near = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  addPlace(name: string, at: Pt, r = 2): MapPlace {
+    const place: MapPlace = { id: newMapId(), name, x: at[0], y: at[1], r };
+    this.edit(() => this.file.set({ places: [...this.doc.places, place] }), false);
+    return place;
+  }
+  updatePlace(id: string, change: Partial<MapPlace>): void {
+    this.edit(() => this.file.set({ places: this.doc.places.map((p) => (p.id === id ? { ...p, ...change } : p)) }), false);
+  }
+  removePlace(id: string): void {
+    this.picked = null;
+    this.edit(() => this.file.set({ places: this.doc.places.filter((p) => p.id !== id), notes: this.doc.notes.map((n) => (n.place === id ? withoutPlace(n) : n)) }), false);
+  }
+  updateBorder(id: string, change: Partial<MapBorder>): void {
+    this.edit(() => this.file.set({ borders: this.doc.borders.map((b) => (b.id === id ? { ...b, ...change } : b)) }));
+  }
+  removeBorder(id: string): void {
+    this.picked = null;
+    this.card = null;
+    this.edit(() => this.file.set({ borders: this.doc.borders.filter((b) => b.id !== id) }));
+  }
+
+  /** Where a note at this pin is: the start of its location tag, readable. */
+  whereIs(pin: Pick<MapPin, 'x' | 'y' | 'place'>): string[] {
+    return [...this.hooks.prefix(this.file.path), ...pinNames(this.doc, pin)];
+  }
+  tagOf(pin: Pick<MapPin, 'x' | 'y' | 'place'>): string | null {
+    return locationTag(this.whereIs(pin));
+  }
+  /** Put a note on the map. On open land without a name and without a border around it, ask for one. */
+  placeNote(path: string, x: number, y: number): void {
+    if (this.hooks.readOnly || !/\.md$/i.test(path)) return;
+    const on = this.hit(x, y);
+    const place = on?.kind === 'place' || on?.kind === 'badge' ? on.place : this.placeNear(x, y);
+    const [mx, my] = place ? spotOf(place) : this.toMap(x, y);
+    if (mx < 0 || my < 0 || mx > this.world.w || my > this.world.h) return this.say('That is outside the map.');
+    this.pin(path, mx, my, place?.id);
+    this.o.note = null;
+    if (!place && !bordersAt(this.doc.borders, mx, my).length) {
+      const pin = this.doc.notes.find((n) => n.file === path)!;
+      this.openCard({ kind: 'name', pin: pin.id, at: [mx, my] });
+    }
+  }
+  /** A note has one spot on a map: putting it down again moves it. */
+  private pin(path: string, x: number, y: number, place?: string): void {
+    const old = this.doc.notes.find((n) => n.file.toLowerCase() === path.toLowerCase());
+    const pin: MapPin = { id: old?.id ?? newMapId(), file: path, x, y, ...(place ? { place } : {}) };
+    this.edit(() => this.file.set({ notes: old ? this.doc.notes.map((n) => (n === old ? pin : n)) : [...this.doc.notes, pin] }), false);
+    this.picked = { kind: 'pin', id: pin.id };
+    this.say(`Location: ${this.whereIs(pin).join(' › ')}`);
+  }
+  attach(path: string, place: MapPlace): void {
+    this.pin(path, ...spotOf(place), place.id);
+  }
+  removePin(id: string): void {
+    this.edit(() => this.file.set({ notes: this.doc.notes.filter((n) => n.id !== id) }), false);
+  }
+  /** Name the spot a note was just put on. */
+  nameSpot(pinId: string, name: string): void {
+    const pin = this.doc.notes.find((n) => n.id === pinId);
+    this.card = null;
+    if (!pin) return this.emit();
+    const place: MapPlace = { id: newMapId(), name, x: pin.x, y: pin.y + 24 / this.view.z, at: [pin.x, pin.y], r: 1 };
+    this.edit(() => this.file.set({ places: [...this.doc.places, place], notes: this.doc.notes.map((n) => (n.id === pinId ? { ...n, place: place.id } : n)) }), false);
+    this.say(`Location: ${this.whereIs({ ...pin, place: place.id }).join(' › ')}`);
+  }
+
+  // ---- Pointer ----
+
+  private pos(e: { clientX: number; clientY: number }): { x: number; y: number } {
+    const r = this.top.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+  private down(e: PointerEvent): void {
+    if (this.busy || !this.file) return;
+    this.focus();
+    this.top.setPointerCapture(e.pointerId);
+    const p = this.pos(e);
+    this.pointer = p;
+    this.touches.set(e.pointerId, p);
+    const base: Gesture = { kind: 'pan', x: p.x, y: p.y, lx: p.x, ly: p.y, t: [[performance.now(), p.x, p.y]], moved: false, d: 0 };
+    if (this.touches.size === 2) {
+      const [a, b] = [...this.touches.values()];
+      this.drop();
+      this.gesture = { ...base, kind: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), lx: (a.x + b.x) / 2, ly: (a.y + b.y) / 2 };
+      return;
+    }
+    this.closeCard();
+    if (e.button !== 0 || this.space || this.tool === 'look') {
+      this.gesture = base;
+      this.top.style.cursor = 'grabbing';
+      return;
+    }
+    if (this.throwing) return;
+    const g: Gesture = (this.gesture = { ...base, kind: this.tool });
+    if (this.brushes) {
+      this.file.begin(true);
+      this.stroke = { at: null, box: [1e9, 1e9, -1e9, -1e9], wait: false, set: new Set(), list: [] };
+      this.brushTo(p.x, p.y);
+    } else if (this.tool === 'stamps') {
+      this.file.begin();
+      const list = [...this.doc.stamps];
+      this.file.set({ stamps: list });
+      this.stroke = { at: null, box: [1e9, 1e9, -1e9, -1e9], wait: false, set: new Set(), list };
+      this.stampAt(p.x, p.y, true);
+    } else if (this.tool === 'quill' || (this.tool === 'water' && this.o.water === 'draw') || this.tool === 'borders' || (this.tool === 'roads' && this.o.roadMode === 'draw')) {
+      const h = this.tool === 'borders' ? this.hit(p.x, p.y) : null;
+      if (h?.kind === 'border') g.drag = { list: 'borders', id: h.border.id };
+      else this.live = [this.toMap(p.x, p.y)];
+    } else if (this.tool === 'places' || this.tool === 'notes') {
+      const h = this.o.note && this.tool === 'notes' ? null : this.hit(p.x, p.y);
+      if (this.tool === 'places' && (h?.kind === 'place' || h?.kind === 'badge')) {
+        g.drag = { list: 'places', id: h.place.id };
+        this.choose({ kind: 'place', id: h.place.id });
+      } else if (this.tool === 'notes' && h?.kind === 'pins') {
+        g.drag = { list: 'notes', id: h.pins[0].id };
+        this.choose({ kind: 'pin', id: h.pins[0].id });
+      }
+    }
+    this.redrawTop();
+  }
+  private move(e: PointerEvent): void {
+    if (!this.file) return;
+    const p = this.pos(e);
+    if (this.touches.has(e.pointerId)) this.touches.set(e.pointerId, p);
+    this.pointer = p;
+    this.hooks.onPointer(...this.toMap(p.x, p.y));
+    const g = this.gesture;
+    if (g?.kind === 'pinch') {
+      const [a, b] = [...this.touches.values()];
+      if (!b) return;
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      this.view.x -= (mx - g.lx) / this.view.z;
+      this.view.y -= (my - g.ly) / this.view.z;
+      this.zoom(d / (g.d || 1), mx, my);
+      Object.assign(g, { d, lx: mx, ly: my });
+      return;
+    }
+    this.redrawTop();
+    if (!g) {
+      if (!this.busy) this.top.style.cursor = this.tool === 'look' ? (this.hit(p.x, p.y) ? 'pointer' : 'grab') : 'crosshair';
+      return;
+    }
+    if (!g.moved && Math.hypot(p.x - g.x, p.y - g.y) > 5) g.moved = true;
+    g.t.push([performance.now(), p.x, p.y]);
+    if (g.t.length > 12) g.t.shift();
+    if (g.kind === 'pan') {
+      this.view.x -= (p.x - g.lx) / this.view.z;
+      this.view.y -= (p.y - g.ly) / this.view.z;
+      this.hold();
+      this.moved();
+    } else if (this.stroke && g.kind !== 'stamps') {
+      const all = e.getCoalescedEvents?.() ?? [];
+      for (const q of all.length ? all : [e]) {
+        const s = this.pos(q);
+        this.brushTo(s.x, s.y);
+      }
+    } else if (this.stroke && g.kind === 'stamps') {
+      if (Math.hypot(p.x - g.lx, p.y - g.ly) <= 6) return;
+      this.stampAt(p.x, p.y, false);
+    } else if (this.live) {
+      const q = this.toMap(p.x, p.y);
+      const l = this.live[this.live.length - 1];
+      if (Math.hypot(q[0] - l[0], q[1] - l[1]) * this.view.z > 3) this.live.push(q);
+    } else if (g.drag && g.drag.list !== 'borders' && g.moved) this.dragItem(g.drag, (p.x - g.lx) / this.view.z, (p.y - g.ly) / this.view.z);
+    g.lx = p.x;
+    g.ly = p.y;
+  }
+  private dragItem(d: NonNullable<Gesture['drag']>, dx: number, dy: number): void {
+    if (!this.file.editing) this.file.begin();
+    if (d.list === 'places') {
+      // The notes on a place go with it.
+      this.file.set({
+        places: this.doc.places.map((p) => (p.id === d.id ? { ...p, x: p.x + dx, y: p.y + dy, ...(p.at ? { at: [p.at[0] + dx, p.at[1] + dy] as Pt } : {}) } : p)),
+        notes: this.doc.notes.some((n) => n.place === d.id) ? this.doc.notes.map((n) => (n.place === d.id ? { ...n, x: n.x + dx, y: n.y + dy } : n)) : this.doc.notes,
+      });
+    } else this.file.set({ notes: this.doc.notes.map((n) => (n.id === d.id ? { ...withoutPlace(n), x: n.x + dx, y: n.y + dy } : n)) });
+  }
+  /** Stop what the pointer is doing, keeping what was painted. */
+  private drop(): void {
+    if (this.stroke) this.endStroke();
+    else if (this.file?.editing && !this.throwing) this.file.end(this);
+    this.live = this.gesture = null;
+  }
+  private endStroke(): void {
+    const s = this.stroke!;
+    this.stroke = null;
+    if (this.sinks || this.tool === 'terrain') {
+      this.file.settle({ raised: this.tool === 'land' && this.o.raise, hollows: this.tool === 'terrain' && this.o.terrain === 'valley' });
+      this.paint.all(this.world);
+      this.ink.changed();
+    } else if (this.tool !== 'stamps') {
+      this.paint.colours(this.world);
+      this.ink.dirty();
+    } else {
+      this.file.set({ stamps: s.list });
+      this.world.blocks();
+      this.ink.dirty();
+    }
+    this.file.end(this);
+    this.moved();
+  }
+  private up(e: PointerEvent): void {
+    this.touches.delete(e.pointerId);
+    const g = this.gesture;
+    this.gesture = null;
+    if (!g || g.kind === 'pinch') return;
+    const p = this.pos(e);
+    if (g.kind === 'pan') {
+      this.top.style.cursor = this.tool === 'look' ? 'grab' : 'crosshair';
+      if (!g.moved && this.tool === 'look' && e.button === 0) this.look(p.x, p.y);
+      return;
+    }
+    if (g.kind === 'marbles') this.release(g, p);
+    if (this.stroke) this.endStroke();
+    if (g.kind === 'roads' && this.o.roadMode !== 'draw') this.roadClick(p.x, p.y);
+    if (g.kind === 'water' && !g.moved && (this.o.water === 'spring' || this.o.water === 'remove')) this.waterClick(p.x, p.y);
+    if (this.live) this.endLine();
+    if (g.kind === 'borders' && g.drag) this.choose({ kind: 'border', id: g.drag.id });
+    if (g.kind === 'places' || g.kind === 'notes') this.endPlace(g, p);
+    this.redrawTop();
+  }
+  private look(x: number, y: number): void {
+    const h = this.hit(x, y);
+    if (!h) return;
+    const at = this.toMap(x, y);
+    // While putting notes on the map, a click shows what is there; in Look it travels.
+    if (h.kind === 'place' && h.place.map && this.tool === 'look') void this.travel(h.place);
+    else if (h.kind === 'place') this.openCard({ kind: 'place', id: h.place.id, at });
+    else if (h.kind === 'badge') this.openCard({ kind: 'notes', pins: this.doc.notes.filter((n) => n.place === h.place.id).map((n) => n.id), at });
+    else if (h.kind === 'pins') this.openCard({ kind: 'notes', pins: h.pins.map((n) => n.id), at });
+    else this.openCard({ kind: 'border', id: h.border.id, at });
+  }
+  private release(g: Gesture, p: { x: number; y: number }): void {
+    const now = performance.now();
+    const [t, x, y] = g.t.find((q) => now - q[0] < 110) ?? [0, p.x, p.y];
+    const dt = Math.max(0.016, (now - t) / 1000);
+    const k = 1.5 / this.view.z;
+    const v: Pt = [((p.x - x) / dt) * k, ((p.y - y) / dt) * k];
+    const s = Math.hypot(...v);
+    const max = (this.W / this.view.z) * 1.8;
+    this.toss(this.toMap(p.x, p.y), s > max ? [(v[0] * max) / s, (v[1] * max) / s] : v);
+  }
+  private endLine(): void {
+    const l = this.live!;
+    this.live = null;
+    if (l.length < 3) return;
+    const { o, view } = this;
+    const soft = resample(chaikin(relax(l, 2), 2), 5 / Math.max(view.z, 0.3));
+    const p = simplify(soft, 0.35 / Math.max(view.z, 0.3));
+    if (this.tool === 'quill') {
+      const line: MapInk = { id: newMapId(), w: o.pen / view.z, p };
+      return this.edit(() => this.file.set({ ink: [...this.doc.ink, line] }));
+    }
+    if (this.tool === 'borders') {
+      if (polygonArea(p) * view.z ** 2 < 900) return this.say('Draw around an area and let go near where you started.');
+      const b: MapBorder = { id: newMapId(), name: 'New border', p: simplify(p, 1.2 / Math.max(view.z, 0.3)), c: o.border };
+      this.edit(() => this.file.set({ borders: [...this.doc.borders, b] }));
+      this.picked = { kind: 'border', id: b.id };
+      return this.openCard({ kind: 'border', id: b.id, at: polygonMiddle(b.p) });
+    }
+    if (this.tool === 'water') return this.work(() => { const river = this.world.drawn(p, newMapId()); this.file.set({ rivers: [...this.doc.rivers, river] }); });
+    const road: MapRoad = { id: newMapId(), k: o.road, p };
+    this.edit(() => this.file.set({ roads: [...this.doc.roads, road] }));
+  }
+  private endPlace(g: Gesture, p: { x: number; y: number }): void {
+    if (this.file.editing) {
+      if (g.drag?.list === 'notes') {
+        const near = this.placeNear(p.x, p.y);
+        if (near) this.file.set({ notes: this.doc.notes.map((n) => (n.id === g.drag!.id ? { ...n, x: spotOf(near)[0], y: spotOf(near)[1], place: near.id } : n)) });
+      }
+      this.file.end(this);
+      const pin = g.drag?.list === 'notes' ? this.doc.notes.find((n) => n.id === g.drag!.id) : undefined;
+      if (pin) {
+        this.say(`Location: ${this.whereIs(pin).join(' › ')}`);
+        if (!pin.place && !bordersAt(this.doc.borders, pin.x, pin.y).length) this.openCard({ kind: 'name', pin: pin.id, at: [pin.x, pin.y] });
+      }
+      return;
+    }
+    if (g.moved || g.drag) {
+      if (g.drag?.list === 'notes') this.look(p.x, p.y);
+      return;
+    }
+    if (g.kind === 'places') {
+      const place = this.addPlace('New place', this.toMap(p.x, p.y));
+      return this.choose({ kind: 'place', id: place.id });
+    }
+    if (this.o.note) return this.placeNote(this.o.note, p.x, p.y);
+    const h = this.hit(p.x, p.y);
+    if (h) this.look(p.x, p.y);
+    else this.say('Pick a note in the list first, then click the map.');
+  }
+
+  private key(e: KeyboardEvent): void {
+    if (this.busy || !this.file) return;
+    const k = e.key.toLowerCase();
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && (k === 'z' || k === 'y')) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (k === 'y' || e.shiftKey) this.redo();
+      else this.undo();
+      return;
+    }
+    if (mod || e.altKey) return;
+    const { view, o } = this;
+    if (k === ' ') {
+      this.space = true;
+      e.preventDefault();
+    } else if (k === '[' || k === ']') this.setOption('brush', clamp(o.brush * (k === ']' ? 1.15 : 0.87), 8, 260));
+    else if (k === '+' || k === '=') this.zoom(1.25);
+    else if (k === '-') this.zoom(0.8);
+    else if (k === '0') this.whole();
+    else if (k.startsWith('arrow')) {
+      e.preventDefault();
+      const s = 80 / view.z;
+      view.x += k === 'arrowright' ? s : k === 'arrowleft' ? -s : 0;
+      view.y += k === 'arrowdown' ? s : k === 'arrowup' ? -s : 0;
+      this.hold();
+      this.moved();
+    } else if (k === 'enter' && this.routes) this.buildRoad();
+    else if ((k === 'delete' || k === 'backspace') && this.picked) {
+      const p = this.picked;
+      if (p.kind === 'place') this.removePlace(p.id);
+      else if (p.kind === 'border') this.removeBorder(p.id);
+      else {
+        this.picked = null;
+        this.removePin(p.id);
+      }
+    } else if (k === 'escape') this.escape();
+    else {
+      const t = TOOLS.find((q) => q.key.toLowerCase() === k);
+      if (t) this.pick(t.id);
+    }
+  }
+  private escape(): void {
+    if (this.routes || this.from) this.from = this.routes = null;
+    else if (this.card) this.card = null;
+    else if (this.o.note && this.tool === 'notes') this.o.note = null;
+    else if (this.picked) this.picked = null;
+    else if (this.trail.length && this.tool === 'look') return void this.back();
+    else this.pick('look');
+    this.redrawTop();
+    this.emit();
+  }
+
+  // ---- The whole map as a picture ----
+
+  async picture(onShare: (done: number) => void): Promise<Uint8Array> {
+    const m = this.world;
+    const P = 960;
+    const out = document.createElement('canvas');
+    out.width = m.w;
+    out.height = m.h;
+    const x = out.getContext('2d')!;
+    const glc = document.createElement('canvas');
+    const paint = new Paint(glc);
+    const t = document.createElement('canvas');
+    t.width = t.height = P;
+    const tx = t.getContext('2d')!;
+    try {
+      paint.all(m);
+      const all = Math.ceil(m.w / P) * Math.ceil(m.h / P);
+      let n = 0;
+      for (let b = 0; b < m.h; b += P)
+        for (let a = 0; a < m.w; a += P) {
+          paint.draw(m, { x: a, y: b, z: 1 }, P, P, 1, 1, false);
+          x.drawImage(glc, a, b);
+          tx.setTransform(1, 0, 0, 1, 0, 0);
+          tx.clearRect(0, 0, P, P);
+          tx.setTransform(1, 0, 0, 1, -a, -b);
+          this.ink.draw(tx, a, b, a + P, b + P, 1, 1);
+          x.drawImage(t, a, b);
+          onShare(++n / all);
+          await sleep();
+          if (this.dead) throw new Error('The map was closed.');
+        }
+      const v = { ...this.view };
+      const tool = this.tool;
+      try {
+        Object.assign(this.view, { x: 0, y: 0, z: 1 });
+        this.tool = 'look';
+        this.names(x, 1.25);
+      } finally {
+        Object.assign(this.view, v);
+        this.tool = tool;
+        this.redrawTop();
+      }
+    } finally {
+      paint.dispose();
+    }
+    const blob = await new Promise<Blob | null>((r) => out.toBlob(r, 'image/jpeg', 0.93));
+    if (!blob) throw new Error('The picture could not be made.');
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+
+  get starterOnly(): boolean {
+    return stamps.here.size === 1 && stamps.here.has(STARTER_PACK.id);
+  }
+}
+
+function withoutPlace(n: MapPin): MapPin {
+  const { place: _place, ...rest } = n;
+  return rest;
+}
+
+/** A small folded map: there is another map behind this place. */
+function sign(c: CanvasRenderingContext2D, x: number, y: number, s: number): void {
+  const u = s / 2;
+  c.save();
+  c.translate(x, y);
+  c.fillStyle = '#f3e6c8';
+  c.strokeStyle = '#7d2a1f';
+  c.lineWidth = Math.max(1.3, s * 0.08);
+  c.lineJoin = 'round';
+  c.beginPath();
+  [[-1, -0.55], [-0.33, -0.85], [0.33, -0.55], [1, -0.85], [1, 0.55], [0.33, 0.85], [-0.33, 0.55], [-1, 0.85]].forEach(([a, b], i) => (i ? c.lineTo(a * u, b * u) : c.moveTo(a * u, b * u)));
+  c.closePath();
+  c.fill();
+  c.stroke();
+  c.beginPath();
+  c.moveTo(-u * 0.33, -u * 0.85);
+  c.lineTo(-u * 0.33, u * 0.55);
+  c.moveTo(u * 0.33, -u * 0.55);
+  c.lineTo(u * 0.33, u * 0.85);
+  c.stroke();
+  c.restore();
+}
+/** A sheet of paper for a note, with a number when there are several. */
+function tag(c: CanvasRenderingContext2D, x: number, y: number, count: number): void {
+  c.save();
+  c.translate(Math.round(x), Math.round(y));
+  c.lineJoin = 'round';
+  c.shadowColor = 'rgba(40,22,8,.35)';
+  c.shadowBlur = 4;
+  c.shadowOffsetY = 1.5;
+  c.fillStyle = '#fbf4e2';
+  c.beginPath();
+  c.moveTo(-7, -9);
+  c.lineTo(3, -9);
+  c.lineTo(7, -5);
+  c.lineTo(7, 9);
+  c.lineTo(-7, 9);
+  c.closePath();
+  c.fill();
+  c.shadowColor = 'transparent';
+  c.strokeStyle = '#4a3020';
+  c.lineWidth = 1.4;
+  c.stroke();
+  c.beginPath();
+  if (count < 2) for (const q of [-3, 0.5, 4]) { c.moveTo(-4, q); c.lineTo(q === 4 ? 1.5 : 4, q); }
+  c.stroke();
+  if (count > 1) {
+    c.fillStyle = '#4a3020';
+    c.font = '600 11px Inter, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(count > 99 ? '99' : String(count), 0, 1.5);
+  }
+  c.restore();
+}

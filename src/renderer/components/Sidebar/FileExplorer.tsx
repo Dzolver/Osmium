@@ -15,6 +15,7 @@ import {
   KanbanSquare,
   Sheet,
   LayoutGrid,
+  Map as MapIcon,
   Pencil,
   Plus,
   Search,
@@ -36,6 +37,7 @@ interface FileExplorerProps {
   onCreateFolder: (folderPath: string) => void;
   onCreateCanvas: (folderPath: string) => void;
   onCreateKanban: (folderPath: string) => void;
+  onCreateMap: (folderPath: string) => void;
   onCreateSheet: (folderPath: string) => void;
   onRenameRequest: (entry: VaultEntry) => void;
   onMoveEntry: (oldPath: string, targetFolder: string) => void;
@@ -147,6 +149,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   onCreateNote,
   onCreateFolder,
   onCreateCanvas,
+  onCreateMap,
   onCreateKanban,
   onCreateSheet,
   onRenameRequest,
@@ -194,6 +197,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
     }
     const color = 'var(--text-muted)';
     if (entry.kind === 'canvas') return <LayoutGrid size={14} color={color} />;
+    if (entry.kind === 'map') return <MapIcon size={14} color={color} />;
     if (entry.kind === 'kanban') return <KanbanSquare size={14} color={color} />;
     if (isSheetPath(entry.path)) return <Sheet size={14} color={color} />;
     if (entry.attachmentCategory === 'image') return <FileImage size={14} color={color} />;
@@ -324,6 +328,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                 <MenuItem icon={<FilePlus size={15} />} onPick={make(onCreateNote)}>New note</MenuItem>
                 <MenuItem icon={<FolderPlus size={15} />} onPick={make(onCreateFolder)}>New folder</MenuItem>
                 <MenuItem icon={<LayoutGrid size={15} />} onPick={make(onCreateCanvas)}>New moodboard canvas</MenuItem>
+                <MenuItem icon={<MapIcon size={15} />} onPick={make(onCreateMap)}>New map</MenuItem>
                 <MenuItem icon={<KanbanSquare size={15} />} onPick={make(onCreateKanban)}>New kanban board</MenuItem>
                 <MenuItem icon={<Sheet size={15} />} onPick={make(onCreateSheet)}>New sheet</MenuItem>
               </>
@@ -448,6 +453,21 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
               }}
             >
               <LayoutGrid size={14} /> New Moodboard Canvas
+            </button>
+            <button
+              className="context-menu-item"
+              onClick={() => {
+                const targetDir =
+                  contextMenu.entry?.kind === 'folder'
+                    ? contextMenu.entry.path
+                    : contextMenu.entry
+                      ? getPosixDirname(contextMenu.entry.path)
+                      : '';
+                setContextMenu(null);
+                onCreateMap(targetDir);
+              }}
+            >
+              <MapIcon size={14} /> New Map
             </button>
             <button
               className="context-menu-item"

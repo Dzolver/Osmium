@@ -1,3 +1,4 @@
+import { isMapPath } from '../../shared/map/mapTypes';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -495,7 +496,7 @@ export class SyncHostService {
     const snap = this.vaultService.getSnapshot();
     for (const entry of snap.entries) {
       if (
-        (entry.kind === 'markdown' || entry.kind === 'canvas') &&
+        (entry.kind === 'markdown' || entry.kind === 'canvas' || entry.kind === 'map') &&
         shareableSyncPath(entry.path, syncPrefs.excludePatterns)
       ) {
         const sessionPath = this.toSession(normalizeVaultPath(entry.path));
@@ -1245,7 +1246,7 @@ export class SyncHostService {
           item.entryKind === 'note'
             ? 'markdown'
             : item.entryKind === 'canvas'
-              ? 'canvas'
+              ? isMapPath(item.path) ? 'map' : 'canvas'
               : item.entryKind === 'kanban'
                 ? 'kanban'
                 : 'attachment';
@@ -1684,6 +1685,8 @@ export class SyncHostService {
           ? 'markdown'
           : clean.endsWith('.canvas')
             ? 'canvas'
+            : isMapPath(clean)
+            ? 'map'
             : 'attachment';
         this.sendEncrypted(peer, {
           type: 'asset-data',

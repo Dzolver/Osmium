@@ -11,7 +11,7 @@
 
 <p align="center">
   <b>A local-first Markdown knowledge and world-building workspace</b><br>
-  Notes, a living relationship graph, moodboard canvases and kanban boards — all stored as plain files in a folder on your own disk.<br>
+  Notes, a living relationship graph, maps, moodboard canvases and kanban boards — all stored as plain files in a folder on your own disk.<br>
   Real-time collaboration and a built-in Claude plugin, with no cloud lock-in.
 </p>
 
@@ -39,6 +39,19 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 | Other Linux | `Osmium-<version>-linux-x86_64.AppImage` |
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
+
+## What's new in 0.30.0
+
+- **Maps.** New: draw maps of your world with ink and watercolor on old paper, up to 8K. Choose New map in the file list or the command palette.
+- **Land and paint.** New: throw marbles to raise land, or raise and sink it with a brush: smooth, rough, jagged or islands. Paint 15 kinds of land, such as forest, desert, jungle, farmland, swamp and tundra; trees and peaks grow in the paint.
+- **Terrain and rivers.** New: shape hills, mountains, plateaus and valleys. Rivers start on high ground and run down to a lake, another river or the sea. Add lakes, swamps and springs. When you change the ground, only the rivers there change.
+- **Roads and stamps.** New: click two points and a road finds its way, with distance and days on foot. Draw walls, and place stamps, villages, towns or cities. 43 stamps are built in; 11 more packs are free downloads.
+- **Notes and borders.** New: search your notes and put them on the map. Each note gets a location tag, such as location/World/Kingdom/Town. On open land, it takes the name of the border you drew around it. Tags you wrote yourself stay.
+- **Maps inside maps.** New: link a map to a place. Click the place to zoom in, and the next map fades in. The names at the top left lead back.
+- **Live sessions.** New: several people can draw on one map at the same time and see each other’s pointers. Undo takes back only your own changes.
+- **Claude (MCP).** New tool osmium_map: read, create and change maps, with land, terrain, water, places, borders, roads, stamps and notes.
+
+Guide: [docs/MAPS.md](docs/MAPS.md).
 
 ## What's new in 0.21.0
 
@@ -176,6 +189,7 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 - **Local-first vaults** — a vault is just a folder. File tree with drag-and-drop, rename with automatic `[[wikilink]]` / canvas / kanban link rewriting, safe trash deletion, live filesystem watching.
 - **CodeMirror 6 editor** — Live Preview, Source, Reading and two-page Book modes; tables with drag-to-reorder rows/columns; page breaks (`---pagebreak---`); columns (`:::columns 2`); colored text; Fix Grammar / Summarize context actions.
 - **Relationship graph** — fluid force-directed graph with global and local views, hover previews, `folder:` / `path:` / `tag:` / `prop:` filters, colour groups (or colour by folder), node shapes and styles, opacity, curved links, link pulses, physics presets, pinning, minimap and saved views.
+- **Maps** (`.osmap`) — draw your world, put notes on it, get location tags by themselves and travel from a world into its towns. See [docs/MAPS.md](docs/MAPS.md).
 - **Sheets** (`.xlsx`, `.csv`) — show a spreadsheet inside a note, search it and edit it with formulas. See [docs/SHEETS.md](docs/SHEETS.md).
 - **Moodboard** (`.canvas`) — cards, flowchart shapes, sticky notes, frames, images, notes and note maps, joined by arrows. Right-click to add; templates to start from; present the frames or save a PNG or PDF. See [docs/MOODBOARD.md](docs/MOODBOARD.md).
 - **Images & Gallery** — paste, drop or pick images for notes (compressed automatically); lay them out full width, centred, inline or floated with text beside them; browse them all in a snapped, resizable, reorderable grid with a focus view, magnifier and the note beside each image.

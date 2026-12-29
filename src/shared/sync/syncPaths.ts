@@ -73,7 +73,7 @@ export function replacePathPrefix(p: string, from: string, to: string): string {
 /** Files whose contents travel as live text (Yjs) rather than as binary blobs. */
 export function isLiveTextPath(p: string): boolean {
   const lower = p.toLowerCase();
-  return lower.endsWith('.md') || lower.endsWith('.canvas');
+  return lower.endsWith('.md') || lower.endsWith('.canvas') || lower.endsWith('.osmap');
 }
 
 /** Text files a collaborator may edit live once they exist in the real vault. */

@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileText, KanbanSquare, LayoutGrid } from 'lucide-react';
+import { FileText, KanbanSquare, LayoutGrid, Map as MapIcon } from 'lucide-react';
 import { getPosixBasename, KANBAN_CARD_COLORS, stripMdExtension } from '../../../shared/constants';
 import { safeCardColor } from '../../../shared/colorVision';
 import type { KanbanCardColor } from '../../../shared/types';
@@ -17,12 +17,13 @@ export function cardTint(color: KanbanCardColor): React.CSSProperties {
 
 export function linkName(path: string): string {
   const name = getPosixBasename(path);
-  return path.toLowerCase().endsWith('.md') ? stripMdExtension(name) : name.replace(/\.(kanban|canvas)$/i, '');
+  return path.toLowerCase().endsWith('.md') ? stripMdExtension(name) : name.replace(/\.(kanban|canvas|osmap)$/i, '');
 }
 
 export const LinkIcon: React.FC<{ path: string; size?: number }> = ({ path, size = 13 }) => {
   const p = path.toLowerCase();
   if (p.endsWith('.kanban')) return <KanbanSquare size={size} />;
+  if (p.endsWith('.osmap')) return <MapIcon size={size} />;
   if (p.endsWith('.canvas')) return <LayoutGrid size={size} />;
   return <FileText size={size} />;
 };

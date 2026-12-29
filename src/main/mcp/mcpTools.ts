@@ -56,6 +56,8 @@ import {
   GRAPH_PHYSICS_PRESETS,
   resolveGraphSettings,
 } from '../../shared/graph/graphSettings';
+import { isMapPath } from '../../shared/map/mapTypes';
+import { registerMapTool } from './mapTool';
 import { FONT_CATALOG } from '../../shared/fonts';
 import { findEmptyNotes } from '../../shared/emptyNotes';
 import { templateContent, type TemplateId } from '../../shared/noteTemplates';
@@ -486,7 +488,7 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
       description: 'List vault files and folders, optionally within a folder and/or filtered by kind.',
       inputSchema: {
         folder: z.string().optional().describe('Vault-relative folder, e.g. "World/Factions". Omit for whole vault.'),
-        kind: z.enum(['markdown', 'canvas', 'kanban', 'attachment', 'folder']).optional(),
+        kind: z.enum(['markdown', 'canvas', 'kanban', 'map', 'attachment', 'folder']).optional(),
         limit: z.number().int().min(1).max(5000).optional().default(500),
       },
       annotations: { readOnlyHint: true },
@@ -519,6 +521,7 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
     read(async ({ path, includeLinks, offset }: { path: string; includeLinks: boolean; offset?: number }) => {
       const s = snap();
       const p = resolveNotePath(path);
+      if (isMapPath(p)) return fail(`${p} is a map. Use osmium_map with op "read".`);
       const raw = await reader.readFile(p);
       const note = s.notes[p];
       const body = offset ? raw.slice(offset) : raw;
@@ -1098,6 +1101,8 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
       return res.applied ? text(made.length ? { message: res.message, added: made } : res.message) : fail(res.message);
     })
   );
+
+  registerMapTool(server, { runtime, readFile: (p) => reader.readFile(p), snap, resolve: resolveNotePath, client, text, fail });
 
   const cellValue = z.union([z.string().max(32_000), z.number(), z.boolean(), z.null()]);
   const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
@@ -2131,6 +2136,8 @@ export const OSMIUM_MCP_INSTRUCTIONS = [
   'Code: write code as a ``` block with its language (```cpp, ```python); use ```cpp unreal for Unreal Engine C++. Osmium colors it and adds line numbers.',
   'Sheets: osmium_sheet reads, creates and changes spreadsheets (.xlsx, .csv) with formulas; a link like [[Budget.xlsx#Sheet1!A1:F20]] alone',
   'on its line shows that part of the sheet in the note. Prefer it over a Markdown table for data with numbers, formulas or many rows.',
+  'Maps: osmium_map reads, creates and changes maps of the world (.osmap): land, places, borders, roads and which note is where. Notes on a map',
+  'get their location/… tags from it by themselves; to say where something is, put its note on the map instead of writing the tag.',
   'Graph: osmium_graph_settings reads/changes colour groups, look (shapes, opacity, labels, curved links, pulse), physics',
   'presets and saved views; changes appear live. osmium_appearance switches Flat / Frosted Glass / E-ink and the default',
   'font; a single note can use its own font via osmium_set_properties({ font: "Cinzel" }). On moodboards (.canvas), leave x/y',

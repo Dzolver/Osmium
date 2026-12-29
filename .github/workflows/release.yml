@@ -59,6 +59,14 @@ jobs:
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --draft --verify-tag --title "Osmium ${{ steps.v.outputs.version }}" --notes-file notes.md
+      - name: Attach the stamp packs for maps
+        # Only the release named in src/shared/map/stamps.ts carries them; older tags don't have the script.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ -f scripts/map-packs.mjs ] || exit 0
+          mapfile -t PACKS < <(node scripts/map-packs.mjs files "$TAG")
+          if [ "${#PACKS[@]}" -gt 0 ]; then gh release upload "$TAG" "${PACKS[@]}" --clobber; fi
       - id: m
         name: Choose platforms
         env:

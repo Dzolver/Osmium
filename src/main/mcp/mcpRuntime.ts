@@ -11,6 +11,8 @@
  *
  * Deliberately Electron-free so it can be exercised end-to-end in tests.
  */
+import { parseMap } from '../../shared/map/mapDoc';
+import { isMapPath } from '../../shared/map/mapTypes';
 import crypto from 'node:crypto';
 import {
   normalizeMcpSettings,
@@ -54,7 +56,7 @@ const MAX_ACTIVITY = 200;
 const MAX_UNDO_BYTES = 2 * 1024 * 1024;
 /** Paths Claude may never modify: vault config, ownership, history, sync metadata. */
 const PROTECTED_SEGMENTS = new Set(['.osmium', '.git', '.trash', '.obsidian']);
-const WRITABLE_EXTENSIONS = /\.(md|markdown|txt|canvas|kanban|csv|json|ya?ml)$/i;
+const WRITABLE_EXTENSIONS = /\.(md|markdown|txt|canvas|kanban|osmap|csv|json|ya?ml)$/i;
 
 export function assertClaudeWritablePath(relPath: string): string {
   const norm = relPath.replace(/\\/g, '/').replace(/^\/+/, '').trim();
@@ -72,7 +74,7 @@ export function assertClaudeWritablePath(relPath: string): string {
 export function assertWritableFileType(relPath: string): void {
   if (!WRITABLE_EXTENSIONS.test(relPath)) {
     throw new McpPolicyError(
-      'Claude can only write text files (.md, .canvas, .kanban, .txt, .csv, .json, .yaml).'
+      'Claude can only write text files (.md, .canvas, .kanban, .osmap, .txt, .csv, .json, .yaml).'
     );
   }
 }
@@ -154,12 +156,16 @@ export class McpRuntime {
     next: string;
     permission?: McpPermission;
     mustExist?: boolean;
+    /** What to show the user instead of the file's text, for files that aren't readable. */
+    show?: { before: string; after: string };
   }): Promise<{ applied: boolean; path: string; message: string }> {
     const permission = params.permission ?? 'write';
     this.ensureAllowed(permission);
     const path = assertClaudeWritablePath(params.path);
     assertWritableFileType(path);
 
+    // Any other text would make the map unreadable.
+    if (isMapPath(path) && !parseMap(params.next)) throw new McpPolicyError('That is not a map. Use osmium_map to change maps.');
     const exists = this.deps.fileExists(path);
     if (params.mustExist && !exists) {
       throw new McpPolicyError(`"${path}" doesn't exist. Use osmium_create_note to create it.`);
@@ -174,8 +180,8 @@ export class McpRuntime {
       summary: params.summary,
       permission,
       path,
-      before: before ?? '',
-      after: params.next,
+      before: params.show?.before ?? before ?? '',
+      after: params.show?.after ?? params.next,
     });
     if (!ok) {
       this.pushActivity({ tool: params.tool, permission, summary: params.summary, path, status: 'denied' });

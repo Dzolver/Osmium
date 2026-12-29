@@ -53,6 +53,10 @@ The Mac apps for Apple and Intel chips are both built on GitHub's Intel Macs (`m
 
 The Mac apps are signed ad hoc (`"identity": "-"`), which Apple chips need to run them. Without a paid Apple Developer ID, macOS still asks people to confirm the first start, and the app can't replace itself, so **Update** opens the download page on a Mac. `npm run check:mac` checks both apps and starts one; CI runs it on every push to `main`.
 
+### Stamp packs for maps
+
+The packs in `stamp-packs/` are attached to the release named in `STAMP_PACK_SOURCE` (`src/shared/map/stamps.ts`), `v0.30.0`, by the workflow. Installed copies download them from that release, so don't delete it or its `osmium-stamps-*.webp` files. `stampCatalog.json` lists what is in each pack with its size and SHA-256. To change a pack, give it a new file name. `node scripts/map-packs.mjs check` compares the released files with the list.
+
 ## What clients do
 
 From 0.10.0, **Settings → Updates → Check for updates** (and a quiet check at start-up and every 6 hours) asks the GitHub API for the latest release of `Dzolver/Osmium`. It shows the release's *What's new* bullets and a title-bar button, and a message at the bottom right with **Update now** and **Later** (quiet for a day). Nothing downloads until the user clicks **Update**:

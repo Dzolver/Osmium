@@ -1,6 +1,6 @@
 import type { SpeechModelState } from './speechModels';
 import type { NoteMargins, TextStyles } from './textStyles';
-export type FileKind = 'markdown' | 'canvas' | 'kanban' | 'attachment' | 'folder';
+export type FileKind = 'markdown' | 'canvas' | 'kanban' | 'map' | 'attachment' | 'folder';
 
 export type AttachmentCategory = 'image' | 'audio' | 'pdf' | 'other';
 
@@ -665,6 +665,21 @@ export interface CanvasEdge {
   dash?: boolean;
   thick?: boolean;
   mod?: number;
+}
+
+/** A map of the vault, for finding where notes are (0.30). */
+export interface MapIndexEntry {
+  path: string;
+  /** Names from the outermost map inwards; the start of the location tags on this map. */
+  names: string[];
+  notes: string[];
+  leadsTo: string[];
+}
+export interface MapPackState {
+  id: string;
+  installed: boolean;
+  busy: boolean;
+  error?: string;
 }
 
 export interface CanvasDocument {

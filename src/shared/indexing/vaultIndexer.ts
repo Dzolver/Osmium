@@ -263,7 +263,8 @@ export class VaultIndexer {
       } else if (
         entry.kind === 'attachment' ||
         entry.kind === 'canvas' ||
-        entry.kind === 'kanban'
+        entry.kind === 'kanban' ||
+        entry.kind === 'map'
       ) {
         const nameLower = entry.name.toLowerCase();
         const existing = this.attachmentNameToPaths.get(nameLower) ?? [];
@@ -561,7 +562,7 @@ export class VaultIndexer {
     // 2. Add attachments if enabled
     if (settings.showAttachments) {
       for (const entry of this.entriesByPath.values()) {
-        if (entry.kind === 'attachment' || entry.kind === 'canvas' || entry.kind === 'kanban') {
+        if (entry.kind === 'attachment' || entry.kind === 'canvas' || entry.kind === 'kanban' || entry.kind === 'map') {
           if (
             settings.searchQuery.trim() &&
             !matchesQuery(

@@ -17,6 +17,8 @@ import { VaultIndexer } from '../../shared/indexing/vaultIndexer';
 import { createDefaultKanbanBoard, parseKanbanDocument, remapLinkedPathsInKanban } from '../../shared/kanban/kanbanUtils';
 import { rewriteWikiLinksInContent } from '../../shared/parser/linkRewriter';
 import { isPathExcluded } from '../../shared/sync/syncProtocol';
+import { isMapPath } from '../../shared/map/mapTypes';
+import { renameInMap } from '../../shared/map/mapDoc';
 import type {
   CanvasDocument,
   FileKind,
@@ -234,6 +236,7 @@ export class VaultService {
     if (ext === '.md') return 'markdown';
     if (ext === '.canvas') return 'canvas';
     if (ext === '.kanban') return 'kanban';
+    if (ext === '.osmap') return 'map';
     return 'attachment';
   }
 
@@ -595,6 +598,27 @@ export class VaultService {
     return { path: unique, snapshot };
   }
 
+  async createMap(relativePath: string, content: string): Promise<{ path: string; snapshot: VaultSnapshot }> {
+    const norm = normalizeVaultPath(relativePath);
+    const unique = await this.ensureUniquePath(isMapPath(norm) ? norm : `${norm}.osmap`);
+    return { path: unique, snapshot: await this.writeFile(unique, content) };
+  }
+
+  /** Write several notes and update the index once at the end. */
+  async writeNotes(notes: readonly { path: string; content: string }[]): Promise<void> {
+    for (const n of notes) {
+      const norm = normalizeVaultPath(n.path);
+      const abs = this.resolveSafePath(norm);
+      const entry = this.indexer.getEntry(norm);
+      if (!entry || entry.kind !== 'markdown') continue;
+      this.markInternalWrite(norm);
+      await fs.writeFile(abs, n.content, 'utf-8');
+      const stats = await fs.stat(abs);
+      this.indexer.upsertEntry({ ...entry, modifiedAt: stats.mtimeMs, size: stats.size }, n.content);
+    }
+    this.indexer.rebuildIndex();
+  }
+
   async createKanban(relativePath: string): Promise<{ path: string; snapshot: VaultSnapshot }> {
     let norm = normalizeVaultPath(relativePath);
     if (!norm.toLowerCase().endsWith('.kanban')) {
@@ -713,6 +737,17 @@ export class VaultService {
             }
           } catch {
             // Skip malformed canvas
+          }
+        } else if (entry.kind === 'map') {
+          try {
+            const abs = this.resolveSafePath(entry.path);
+            const next = renameInMap(await fs.readFile(abs, 'utf-8'), mappingMap);
+            if (next !== null) {
+              this.markInternalWrite(entry.path);
+              await fs.writeFile(abs, next, 'utf-8');
+            }
+          } catch {
+            // Skip a map that can't be read
           }
         } else if (entry.kind === 'kanban') {
           try {

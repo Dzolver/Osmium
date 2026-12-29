@@ -114,7 +114,7 @@ export const KanbanCardModal: React.FC<KanbanCardModalProps> = ({
     const linkedSet = new Set(card.linkedNotes.map((p) => p.toLowerCase()));
     const q = linkSearch.trim().toLowerCase();
     return entries
-      .filter((e) => e.kind === 'markdown' || e.kind === 'kanban' || e.kind === 'canvas')
+      .filter((e) => e.kind === 'markdown' || e.kind === 'kanban' || e.kind === 'canvas' || e.kind === 'map')
       .filter((e) => e.path.toLowerCase() !== boardPath.toLowerCase())
       .filter((e) => !linkedSet.has(e.path.toLowerCase()))
       .filter(

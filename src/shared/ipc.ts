@@ -7,6 +7,8 @@ import type {
   GraphEdge,
   GraphNode,
   GraphSettings,
+  MapIndexEntry,
+  MapPackState,
   NoteRevisionDetail,
   NoteRevisionMeta,
   PendingSyncJoin,
@@ -104,6 +106,15 @@ export interface OsmiumAPI {
   createNote: (relativePath: string, content?: string) => Promise<{ path: string; snapshot: VaultSnapshot }>;
   createFolder: (relativePath: string) => Promise<VaultSnapshot>;
   createCanvas: (relativePath: string) => Promise<{ path: string; snapshot: VaultSnapshot }>;
+  /** A new map; returns the path it got. */
+  createMap: (relativePath: string, content: string) => Promise<{ path: string; snapshot: VaultSnapshot }>;
+  getMapIndex: () => Promise<MapIndexEntry[]>;
+  getMapPacks: () => Promise<MapPackState[]>;
+  downloadMapPack: (id: string) => Promise<void>;
+  removeMapPack: (id: string) => Promise<void>;
+  /** The picture of a downloaded pack (WebP). */
+  readMapPack: (id: string) => Promise<Uint8Array | null>;
+  onMapPacks: (callback: (packs: MapPackState[]) => void) => () => void;
   createKanban: (relativePath: string) => Promise<{ path: string; snapshot: VaultSnapshot }>;
   renameEntry: (oldPath: string, newPath: string, updateLinks: boolean) => Promise<VaultSnapshot>;
   moveEntry: (oldPath: string, targetFolder: string, updateLinks: boolean) => Promise<VaultSnapshot>;

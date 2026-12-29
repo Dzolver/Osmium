@@ -64,6 +64,10 @@ import { emptyBook, isSheetPath, MAX_SHEET_BYTES, type SheetBook } from '../shar
 import { editSheet } from './sheet/sheetEdits';
 import { flushSheets, goToPlace, messageOf, sheetsChanged, sheetTask } from './sheet/sheetStore';
 import { flushBoards, MoodboardCanvas } from './components/Canvas/MoodboardCanvas';
+import { flushMaps } from './map/mapFile';
+import { safeNoteName } from '../shared/strata/noteEdits';
+import { NewMapDialog } from './map/NewMapDialog';
+import { isMapPath } from '../shared/map/mapTypes';
 import { AttachmentViewer } from './components/Editor/AttachmentViewer';
 import { NoteWorkspace } from './components/Editor/NoteWorkspace';
 import { GraphView } from './components/Graph/GraphView';
@@ -145,6 +149,8 @@ function createTabFromId(tabId: string, entries: VaultEntry[]): OpenTab | null {
   };
 }
 
+const MapView = React.lazy(() => import('./map/MapView').then((m) => ({ default: m.MapView })));
+
 const CITY_KEY = 'osmium.start.city';
 
 export const App: React.FC = () => {
@@ -171,6 +177,10 @@ export const App: React.FC = () => {
   const [showQuickSwitcher, setShowQuickSwitcher] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   const [showTour, setShowTour] = useState(false);
+  /** The folder for a new map while its dialog is open. */
+  const [newMapIn, setNewMapIn] = useState<string | null>(null);
+  /** A note to point out on a map, after "Show on map". */
+  const [mapFocus, setMapFocus] = useState<{ map: string; note: string; at: number } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'general' | 'notes'>('general');
   // Next time Settings opens on General again, unless a button asks for another tab.
@@ -1051,6 +1061,16 @@ export const App: React.FC = () => {
     );
   };
 
+  const handleShowOnMap = async (note: string) => {
+    const all = await window.osmium.getMapIndex();
+    const low = note.toLowerCase();
+    // The most detailed map first: a town before the world it is in.
+    const found = all.filter((m) => m.notes.some((n) => n.toLowerCase() === low)).sort((a, b) => b.names.length - a.names.length)[0];
+    if (!found) return showToast('This note isn’t on a map yet. Open a map and use Notes to put it there.');
+    await openFileTab(found.path);
+    setMapFocus({ map: found.path, note, at: Date.now() });
+  };
+
   const handleCreateSheet = async (folderPath = '') => {
     try {
       const bytes = await sheetTask({ do: 'create', book: emptyBook() });
@@ -1122,7 +1142,7 @@ export const App: React.FC = () => {
     }
     if ((syncState.mode === 'idle' || syncState.mode === 'offline' || syncState.mode === 'error') && syncState.isMasterOfVault) {
       // Flush any pending unsaved local typing before loading virtual MasterDocStore
-      await Promise.all([flushBoards(), flushSheets()]);
+      await Promise.all([flushBoards(), flushSheets(), flushMaps()]);
       for (const [relPath, timer] of Array.from(saveTimersRef.current.entries())) {
         clearTimeout(timer);
         saveTimersRef.current.delete(relPath);
@@ -1667,11 +1687,13 @@ export const App: React.FC = () => {
       add({ id: 'note.cleanup', section: 'Notes', title: 'Clean up empty notes…', keywords: 'delete remove tidy blank', run: () => setShowCleanup(true) });
       add({ id: 'folder.new', section: 'Notes', title: 'New folder', run: () => void handleCreateFolder() });
       add({ id: 'canvas.new', section: 'Notes', title: 'New moodboard (canvas)', keywords: 'canvas board images', run: () => void handleCreateCanvas() });
+      add({ id: 'map.new', section: 'Notes', title: 'New map', keywords: 'world building land geography location draw', run: () => setNewMapIn('') });
       add({ id: 'kanban.new', section: 'Notes', title: 'New kanban board', keywords: 'tasks todo columns', run: () => void handleCreateKanban() });
       add({ id: 'sheet.new', section: 'Notes', title: 'New sheet', keywords: 'spreadsheet excel google sheets table xlsx csv cells formula', run: () => void handleCreateSheet() });
       add({ id: 'search', section: 'Notes', title: 'Search the vault', shortcut: 'Mod+Shift+F', keywords: 'find text tag', run: () => { setLeftOpen(true); setLeftTab('search'); } });
       if (activeFilePath?.toLowerCase().endsWith('.md')) {
         const p = activeFilePath;
+        add({ id: 'map.show', section: 'Notes', title: 'Show this note on the map', keywords: 'location where place world', run: () => void handleShowOnMap(p) });
         add({ id: 'note.milestone', section: 'Time', title: 'Add a milestone to this note', keywords: '@@ date event chronology', run: () => window.dispatchEvent(new CustomEvent('osmium:add-milestone', { detail: { path: p } })) });
       }
       add({ id: 'view.graph', section: 'Views', title: 'Open the graph', shortcut: 'Mod+G', keywords: 'node graph links', run: () => openGlobalGraphTab() });
@@ -2095,6 +2117,7 @@ export const App: React.FC = () => {
                   onCreateNote={(dir) => startNewNote(dir)}
                   onCreateFolder={(dir) => void handleCreateFolder(dir)}
                   onCreateCanvas={(dir) => void handleCreateCanvas(dir)}
+                  onCreateMap={setNewMapIn}
                   onCreateSheet={(dir) => void handleCreateSheet(dir)}
                   onCreateKanban={(dir) => void handleCreateKanban(dir)}
                   onRenameRequest={(entry) => setRenameTarget(entry)}
@@ -2466,6 +2489,29 @@ export const App: React.FC = () => {
                       }}
                       onOpenNote={(p) => void openFileTab(p, undefined, col.id)}
                     />
+                  ) : colTab.path && isMapPath(colTab.path) ? (
+                    <React.Suspense fallback={null}>
+                      <MapView
+                        key={colTab.path}
+                        path={colTab.path}
+                        entries={snapshot.entries}
+                        notes={snapshot.notes}
+                        live={syncState.mode === 'hosting' || syncState.mode === 'connected'}
+                        readOnly={syncState.mode === 'connected' && syncState.myAccess === 'view'}
+                        profile={appConfig.userProfile ?? null}
+                        focus={mapFocus?.map === colTab.path ? mapFocus : null}
+                        onSnapshot={setSnapshot}
+                        onToast={showToast}
+                        onOpenNote={(p) => void openFileTab(p, undefined, col.id)}
+                        onCreateNote={async (title, folder) => {
+                          const name = safeNoteName(title) || 'New note';
+                          const res = await window.osmium.createNote(folder ? `${folder}/${name}.md` : `${name}.md`, `# ${name}\n\n`);
+                          setSnapshot(res.snapshot);
+                          setRefreshToken((n) => n + 1);
+                          return res.path;
+                        }}
+                      />
+                    </React.Suspense>
                   ) : colTab.path && isSheetPath(colTab.path) ? (
                     <React.Suspense fallback={null}>
                       <SheetView
@@ -2649,6 +2695,17 @@ export const App: React.FC = () => {
         />
       )}
 
+      {newMapIn !== null && snapshot && (
+        <NewMapDialog
+          onClose={() => setNewMapIn(null)}
+          onCreate={async (file, content) => {
+            const res = await window.osmium.createMap(newMapIn ? `${newMapIn}/${file}.osmap` : `${file}.osmap`, content);
+            setSnapshot(res.snapshot);
+            setRefreshToken((n) => n + 1);
+            await openFileTab(res.path);
+          }}
+        />
+      )}
       {renameTarget && (
         <RenameModal
           entry={renameTarget}

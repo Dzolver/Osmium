@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FilePlus, FileText, LayoutGrid, Search } from 'lucide-react';
+import { FilePlus, FileText, LayoutGrid, Map as MapIcon, Search } from 'lucide-react';
 import type { VaultEntry } from '../../../shared/types';
 
 interface QuickSwitcherModalProps {
@@ -117,7 +117,9 @@ export const QuickSwitcherModal: React.FC<QuickSwitcherModalProps> = ({
               }}
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {item.kind === 'canvas' ? (
+                {item.kind === 'map' ? (
+                  <MapIcon size={14} color="var(--accent-amber)" />
+                ) : item.kind === 'canvas' ? (
                   <LayoutGrid size={14} color="var(--accent-amber)" />
                 ) : (
                   <FileText size={14} color="var(--accent-blue)" />
