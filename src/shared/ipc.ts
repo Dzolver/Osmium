@@ -107,7 +107,10 @@ export interface OsmiumAPI {
   createFolder: (relativePath: string) => Promise<VaultSnapshot>;
   createCanvas: (relativePath: string) => Promise<{ path: string; snapshot: VaultSnapshot }>;
   /** A new map; returns the path it got. */
-  createMap: (relativePath: string, content: string) => Promise<{ path: string; snapshot: VaultSnapshot }>;
+  /** `about` is the note that describes the map; it is made at the same time. */
+  createMap: (relativePath: string, content: string) => Promise<{ path: string; about: string; snapshot: VaultSnapshot }>;
+  /** Make the note that describes a map that has none. */
+  createMapNote: (mapPath: string) => Promise<{ path: string; snapshot: VaultSnapshot }>;
   getMapIndex: () => Promise<MapIndexEntry[]>;
   getMapPacks: () => Promise<MapPackState[]>;
   downloadMapPack: (id: string) => Promise<void>;

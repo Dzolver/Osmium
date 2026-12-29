@@ -6,8 +6,7 @@ import { Marked } from 'marked';
 import { classifyAttachment, getPosixBasename, stripMdExtension } from '../../../shared/constants';
 import { extractFrontmatter, inlineTagRegex, isTagLikeColor, maskCodeRegions, parseWikiLinkContent } from '../../../shared/parser/markdownParser';
 import { lifespanTagTitle } from '../../tags/tagEvents';
-import { sheetLines } from '../../../shared/sheet/links';
-import { isSheetPath } from '../../../shared/sheet/model';
+import { isShownPath, sheetLines } from '../../../shared/sheet/links';
 import type { ParsedNote, VaultEntry } from '../../../shared/types';
 
 export function escapeHtml(str: string): string {
@@ -93,7 +92,7 @@ function placeSheets(body: string, resolveEntry: (target: string) => VaultEntry 
   let at = 0;
   for (const l of sheetLines(body)) {
     const entry = resolveEntry(l.file);
-    if (!entry || !isSheetPath(entry.path)) continue;
+    if (!entry || !isShownPath(entry.path)) continue;
     const link = `<a class="wikilink" data-target="${escapeHtml(entry.path)}">${escapeHtml(l.alias ?? entry.name)}</a>`;
     out += `${body.slice(at, l.from)}\n\n<div class="sheet-slot" data-sheet-path="${escapeHtml(entry.path)}" data-sheet-target="${escapeHtml(l.target)}">${link}</div>\n\n`;
     at = l.to;

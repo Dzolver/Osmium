@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
-import { TOUR_STEPS, type TourAction } from './tourSteps';
+import { TOUR_PARTS, TOUR_STEPS, type TourAction } from './tourSteps';
 
 interface Props {
   onClose: () => void;
@@ -22,6 +22,7 @@ export const WelcomeTour: React.FC<Props> = ({ onClose, onAction }) => {
   const [i, setI] = useState(0);
   const step = TOUR_STEPS[i];
   const last = i === TOUR_STEPS.length - 1;
+  const inPart = TOUR_STEPS.map((s, k) => ({ s, k })).filter((v) => v.s.part === step.part);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -50,7 +51,7 @@ export const WelcomeTour: React.FC<Props> = ({ onClose, onAction }) => {
         </div>
         <div className="tour-text">
           <div className="tour-step-count">
-            {i + 1} / {TOUR_STEPS.length}
+            {i + 1} of {TOUR_STEPS.length}
           </div>
           <h2>{step.title}</h2>
           <div id="tour-body">
@@ -73,8 +74,15 @@ export const WelcomeTour: React.FC<Props> = ({ onClose, onAction }) => {
           )}
         </div>
         <div className="tour-nav">
-          <div className="tour-dots" role="tablist" aria-label="Tour steps">
-            {TOUR_STEPS.map((s, k) => (
+          <div className="tour-parts" role="group" aria-label="Parts of the tour">
+            {TOUR_PARTS.map((part) => (
+              <button key={part} aria-pressed={part === step.part} onClick={() => setI(TOUR_STEPS.findIndex((s) => s.part === part))}>
+                {part}
+              </button>
+            ))}
+          </div>
+          <div className="tour-dots" role="tablist" aria-label="Steps of this part">
+            {inPart.map(({ s, k }) => (
               <button
                 key={s.id}
                 role="tab"

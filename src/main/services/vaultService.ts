@@ -18,7 +18,8 @@ import { createDefaultKanbanBoard, parseKanbanDocument, remapLinkedPathsInKanban
 import { rewriteWikiLinksInContent } from '../../shared/parser/linkRewriter';
 import { isPathExcluded } from '../../shared/sync/syncProtocol';
 import { isMapPath } from '../../shared/map/mapTypes';
-import { renameInMap } from '../../shared/map/mapDoc';
+import { aboutPath } from '../../shared/map/about';
+import { parseMap, renameInMap, serializeMap } from '../../shared/map/mapDoc';
 import type {
   CanvasDocument,
   FileKind,
@@ -598,10 +599,19 @@ export class VaultService {
     return { path: unique, snapshot };
   }
 
-  async createMap(relativePath: string, content: string): Promise<{ path: string; snapshot: VaultSnapshot }> {
+  /** A new map and where the note that describes it goes; that note is made by the caller. */
+  async createMap(relativePath: string, content: string): Promise<{ path: string; about: string; content: string; snapshot: VaultSnapshot }> {
     const norm = normalizeVaultPath(relativePath);
     const unique = await this.ensureUniquePath(isMapPath(norm) ? norm : `${norm}.osmap`);
-    return { path: unique, snapshot: await this.writeFile(unique, content) };
+    const about = this.freeAboutPath(unique);
+    const doc = parseMap(content);
+    const text = doc ? serializeMap({ ...doc, settings: { ...doc.settings, about } }) : content;
+    return { path: unique, about, content: text, snapshot: await this.writeFile(unique, text) };
+  }
+  /** No note in the vault has the name yet, so that links to it stay clear. */
+  freeAboutPath(mapPath: string): string {
+    const names = new Set(this.getSnapshot().entries.filter((e) => e.kind === 'markdown').map((e) => e.name.toLowerCase()));
+    return aboutPath(mapPath, (p) => names.has((p.split('/').pop() ?? p).toLowerCase()));
   }
 
   /** Write several notes and update the index once at the end. */

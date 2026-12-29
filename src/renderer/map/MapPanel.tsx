@@ -2,15 +2,25 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, Download, Trash2 } from 'lucide-react';
 import { mapName } from '../../shared/map/locations';
 import { BORDER_COLORS, type MapBorder, type MapPin, type MapPlace, type RoadKind } from '../../shared/map/mapTypes';
+import { isNotation, kmText, NOTATIONS, scaleOf } from '../../shared/map/notations';
 import { STAMP_PACKS, STARTER_PACK } from '../../shared/map/stamps';
 import { World, type BrushShape, type Terrain } from '../../shared/map/world';
 import type { ParsedNote } from '../../shared/types';
 import type { MapEngine, MapOptions } from './engine';
 import { Ink, type Drawable } from './ink';
-import { Seg } from './NewMapDialog';
 import { NotePicker } from './NotePicker';
 import { PackList, useStamps } from './PackList';
 import { stamps } from './stampStore';
+
+export const Seg = <T extends string | number>({ label, value, items, onPick }: { label: string; value: T; items: ReadonlyArray<readonly [T, string]>; onPick: (v: T) => void }) => (
+  <div className="map-seg" role="radiogroup" aria-label={label}>
+    {items.map(([v, name]) => (
+      <button key={String(v)} type="button" role="radio" aria-checked={v === value} onClick={() => onPick(v)}>
+        {name}
+      </button>
+    ))}
+  </div>
+);
 
 export interface PanelProps {
   engine: MapEngine;
@@ -79,7 +89,31 @@ const Marbles: React.FC<PanelProps> = ({ engine }) => (
   </>
 );
 
-const Check: React.FC<{ on: boolean; onChange: (v: boolean) => void; children: React.ReactNode }> = ({ on, onChange, children }) => (
+/** Width of the whole map, short enough for a small field. */
+export const kmWide = (doc: { w: number; settings: { km: number } }): string => {
+  const width = doc.settings.km * doc.w;
+  return String(width >= 10 ? Math.round(width) : Math.round(width * 100) / 100);
+};
+export const parseKm = (text: string | null): number | null => {
+  const v = Number((text ?? '').trim().replace(',', '.'));
+  return text !== null && Number.isFinite(v) && v > 0 && v <= 1e6 ? v : null;
+};
+
+/** Choose one note of the vault. */
+export const NoteChoice: React.FC<{ notes: Record<string, ParsedNote>; onPick: (path: string) => void; onClose: () => void }> = ({ notes, onPick, onClose }) => {
+  const [text, setText] = useState('');
+  const q = text.trim().toLowerCase();
+  const found = useMemo(() => Object.values(notes).filter((n) => !q || n.title.toLowerCase().includes(q) || n.path.toLowerCase().includes(q)).sort((a, b) => (q ? a.title.length - b.title.length : b.modifiedAt - a.modifiedAt)).slice(0, 8), [notes, q]);
+  return (
+    <>
+      <input className="low-input" autoFocus placeholder="Find a note" aria-label="Find a note" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') onClose(); if (e.key === 'Enter' && found[0]) onPick(found[0].path); }} />
+      <div className="map-list">{found.map((n) => <button key={n.path} title={n.path} onClick={() => onPick(n.path)}>{n.title}</button>)}</div>
+      <button className="low-btn" onClick={onClose}>Cancel</button>
+    </>
+  );
+};
+
+export const Check: React.FC<{ on: boolean; onChange: (v: boolean) => void; children: React.ReactNode }> = ({ on, onChange, children }) => (
   <label className="map-check"><span>{children}</span><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} /></label>
 );
 
@@ -225,11 +259,10 @@ const Roads: React.FC<PanelProps> = ({ engine }) => {
   const sea = o.road === 'sea';
   const [wide, setWide] = useState<string | null>(null);
   const s = engine.doc.settings;
-  const width = s.km * engine.doc.w;
-  const shown = wide ?? String(width >= 10 ? Math.round(width) : Math.round(width * 100) / 100);
+  const shown = wide ?? kmWide(engine.doc);
   const save = () => {
-    const v = Number((wide ?? '').replace(',', '.'));
-    if (wide !== null && Number.isFinite(v) && v > 0 && v <= 1e6) engine.edit(() => engine.file.set({ settings: { ...s, km: v / engine.doc.w } }), false);
+    const v = parseKm(wide);
+    if (v) engine.edit(() => engine.file.set({ settings: { ...s, km: v / engine.doc.w } }));
     setWide(null);
   };
   return (
@@ -285,6 +318,7 @@ const StampsPanel: React.FC<PanelProps> = ({ engine }) => {
         <PackList />
       </>
     );
+  const signs = q ? NOTATIONS.filter((n) => n.toLowerCase().includes(q)) : [];
   const groups = STAMP_PACKS.filter((p) => here.has(p.id))
     .map((p) => ({ p, names: Object.keys(p.stamps).filter((n) => !q || n.toLowerCase().includes(q) || (p !== STARTER_PACK && p.name.toLowerCase().includes(q))) }))
     .filter((g) => g.names.length);
@@ -296,10 +330,20 @@ const StampsPanel: React.FC<PanelProps> = ({ engine }) => {
       <Range engine={engine} k="stampSize" name="Size" min={12} max={120} />
       {(o.stampMode === 'scatter' || o.stampMode === 'remove') && <Brush engine={engine} />}
       {(o.stampMode === 'scatter' || o.stampMode === 'road') && <Range engine={engine} k="gap" name="Spacing" min={0} max={100} say={words(['Tight', 'Normal', 'Wide'])} />}
+      {!q && (
+        <section className="map-pack">
+          <h3>Compass and scale</h3>
+          <div className="map-stamps" role="radiogroup" aria-label="Compass and scale">
+            {NOTATIONS.map((n) => <Thumb key={n} name={n} on={o.stamp === n} onPick={() => engine.setOption('stamp', n)} />)}
+          </div>
+          {isNotation(o.stamp) && o.stamp.startsWith('Scale') && <p>{kmText(scaleOf(o.stampSize / engine.view.z, engine.doc.settings.km).km)} at this size. The numbers follow the width of the map, which you set under Map settings.</p>}
+        </section>
+      )}
       <h3>Whole settlements</h3>
       <Seg label="Whole settlements" value={o.stamp} items={[['@village', 'Village'], ['@town', 'Town'], ['@city', 'City']]} onPick={(v) => engine.setOption('stamp', v)} />
       <button className="low-btn" onClick={() => setPacks(true)}><Download size={14} /> {more ? `Get more stamps (${more} packs)` : 'Stamp packs'}</button>
       <input className="low-input" type="search" placeholder="Find a stamp" aria-label="Find a stamp" value={find} onChange={(e) => setFind(e.target.value)} />
+      {signs.length > 0 && <div className="map-stamps" role="radiogroup" aria-label="Compass and scale">{signs.map((n) => <Thumb key={n} name={n} on={o.stamp === n} onPick={() => engine.setOption('stamp', n)} />)}</div>}
       {groups.map(({ p, names }) => (
         <section key={p.id} className="map-pack">
           <h3>{p.name}<span>{names.length}</span></h3>
@@ -308,7 +352,7 @@ const StampsPanel: React.FC<PanelProps> = ({ engine }) => {
           </div>
         </section>
       ))}
-      {!groups.length && !elsewhere.length && <p>No stamp has this name.</p>}
+      {!groups.length && !elsewhere.length && !signs.length && <p>No stamp has this name.</p>}
       {elsewhere.length > 0 && <p>Also in {elsewhere.map((p) => p.name).join(', ')}, which you can download.</p>}
     </>
   );

@@ -674,6 +674,16 @@ export interface MapIndexEntry {
   names: string[];
   notes: string[];
   leadsTo: string[];
+  places: string[];
+  borders: string[];
+  /** The note that describes the map. */
+  about?: string;
+  /** Shown in the gallery. */
+  gallery: boolean;
+  /** Size in pixels. */
+  size: [number, number];
+  /** Changes with the file. */
+  stamp: string;
 }
 export interface MapPackState {
   id: string;

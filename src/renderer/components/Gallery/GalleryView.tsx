@@ -13,7 +13,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import type { ParsedNote, ResolvedLink, VaultEntry } from '../../../shared/types';
+import type { MapIndexEntry, ParsedNote, ResolvedLink, VaultEntry, VaultSnapshot } from '../../../shared/types';
 import {
   clampSpan,
   defaultSpan,
@@ -27,6 +27,8 @@ import {
   type GalleryGrid,
 } from '../../../shared/galleryGrid';
 import type { CityTower } from '../../../shared/vaultCity';
+import { mapName } from '../../../shared/map/locations';
+import { MapsMenu, Picture, useMaps, usePicture } from './galleryMaps';
 import { VaultCloud } from '../../start/VaultCloud';
 import { mountCode } from '../../code/mountCode';
 import { renderMarkdownToHtml } from '../Editor/markdownRender';
@@ -38,6 +40,8 @@ export interface GalleryImage {
   modifiedAt: number;
   /** Notes that embed or link this image (first = primary). */
   notes: Array<{ path: string; line: number }>;
+  /** For a map: changes with its file. */
+  map?: string;
 }
 
 const NO_CITY: CityTower[] = [];
@@ -49,6 +53,10 @@ interface Props {
   grid: unknown;
   onSaveGrid: (next: GalleryGrid) => void;
   onOpenNote: (path: string, line?: number) => void;
+  onOpenMap: (path: string) => void;
+  /** Missing where maps can't be changed. */
+  onSnapshot?: (s: VaultSnapshot) => void;
+  onToast: (message: string) => void;
   /** Local graph for the side panel. */
   renderLocalGraph: (notePath: string) => React.ReactNode;
   /** Ask the gallery to focus an image (e.g. from Claude). */
@@ -57,21 +65,36 @@ interface Props {
 
 export function collectGalleryImages(
   entries: VaultEntry[],
-  backlinksByTarget: Record<string, ResolvedLink[]>
+  backlinksByTarget: Record<string, ResolvedLink[]>,
+  maps: readonly MapIndexEntry[] = []
 ): GalleryImage[] {
+  const shown = new Map(maps.filter((m) => m.gallery).map((m) => [m.path, m]));
+  const known = new Set(entries.map((e) => e.path));
   return entries
-    .filter((e) => e.kind === 'attachment' && e.attachmentCategory === 'image')
+    .filter((e) => (e.kind === 'attachment' && e.attachmentCategory === 'image') || shown.has(e.path))
     .map((e) => {
       const seen = new Set<string>();
       const refs: Array<{ path: string; line: number }> = [];
+      const map = shown.get(e.path);
+      // The note that describes a map comes first.
+      if (map?.about && known.has(map.about)) {
+        seen.add(map.about);
+        refs.push({ path: map.about, line: 0 });
+      }
       for (const l of backlinksByTarget[e.path] ?? []) {
         if (seen.has(l.sourcePath) || !l.sourcePath.toLowerCase().endsWith('.md')) continue;
         seen.add(l.sourcePath);
         refs.push({ path: l.sourcePath, line: l.line ?? 0 });
       }
-      return { path: e.path, name: e.name, modifiedAt: e.modifiedAt, notes: refs };
+      return { path: e.path, name: map ? mapName(e.path) : e.name, modifiedAt: e.modifiedAt, notes: refs, ...(map ? { map: map.stamp } : {}) };
     })
     .sort((a, b) => b.modifiedAt - a.modifiedAt);
+}
+
+const plural = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
+function countOf(all: GalleryImage[]): string {
+  const maps = all.filter((i) => i.map).length;
+  return maps ? `${plural(all.length - maps, 'image')}, ${plural(maps, 'map')}` : plural(all.length, 'image');
 }
 
 export const GalleryView: React.FC<Props> = ({
@@ -81,10 +104,14 @@ export const GalleryView: React.FC<Props> = ({
   grid: gridProp,
   onSaveGrid,
   onOpenNote,
+  onOpenMap,
+  onSnapshot,
+  onToast,
   renderLocalGraph,
   focusRequest,
 }) => {
-  const allImages = useMemo(() => collectGalleryImages(entries, backlinksByTarget), [entries, backlinksByTarget]);
+  const maps = useMaps(entries);
+  const allImages = useMemo(() => collectGalleryImages(entries, backlinksByTarget, maps), [entries, backlinksByTarget, maps]);
   const [grid, setGrid] = useState<GalleryGrid>(() => resolveGalleryGrid(gridProp));
   const gridRef = useRef(grid);
   gridRef.current = grid;
@@ -128,6 +155,8 @@ export const GalleryView: React.FC<Props> = ({
   }, [ordered, query, unusedOnly, notes]);
 
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
+  const clicked = useRef<{ path: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  useEffect(() => () => { if (clicked.current) clearTimeout(clicked.current.timer); }, []);
 
   // ---- measure the scroll area: the fixed dimension decides columns (vertical) or rows (horizontal)
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -226,7 +255,17 @@ export const GalleryView: React.FC<Props> = ({
         updateGrid((g) => g); // save the new order
       } else {
         const idx = images.findIndex((img) => img.path === path);
-        if (idx >= 0) setFocusIndex(idx);
+        if (idx < 0) return;
+        if (!images[idx].map) return setFocusIndex(idx);
+        // A second click opens the map itself.
+        if (clicked.current?.path === path) {
+          clearTimeout(clicked.current.timer);
+          clicked.current = null;
+          onOpenMap(path);
+        } else {
+          if (clicked.current) clearTimeout(clicked.current.timer);
+          clicked.current = { path, timer: setTimeout(() => { clicked.current = null; setFocusIndex(idx); }, 260) };
+        }
       }
     };
     window.addEventListener('pointermove', move);
@@ -313,7 +352,7 @@ export const GalleryView: React.FC<Props> = ({
         <h2>Gallery</h2>
         <span className="view-count">
           {images.length === allImages.length
-            ? `${allImages.length.toLocaleString()} ${allImages.length === 1 ? 'image' : 'images'}`
+            ? countOf(allImages)
             : `${images.length.toLocaleString()} of ${allImages.length.toLocaleString()}`}
         </span>
         <span className="grow" />
@@ -336,6 +375,7 @@ export const GalleryView: React.FC<Props> = ({
         >
           Unused <span className="view-count">{unusedCount}</span>
         </button>
+        {onSnapshot && <MapsMenu maps={maps} onSnapshot={onSnapshot} onToast={onToast} />}
         <input
           className="gallery-cell"
           type="range"
@@ -379,7 +419,7 @@ export const GalleryView: React.FC<Props> = ({
                 style={{ gridColumn: `span ${c}`, gridRow: `span ${r}` }}
                 role="button"
                 tabIndex={0}
-                aria-label={note ? `${img.name}, in ${note}` : `${img.name}, not used in any note`}
+                aria-label={img.map ? `Map: ${img.name}` : note ? `${img.name}, in ${note}` : `${img.name}, not used in any note`}
                 onKeyDown={(e) => {
                   if (e.key !== 'Enter' && e.key !== ' ') return;
                   e.preventDefault();
@@ -387,8 +427,9 @@ export const GalleryView: React.FC<Props> = ({
                 }}
                 onPointerDown={(e) => onTilePointerDown(e, img.path)}
               >
-                <img
-                  src={window.osmium.getAssetUrl(img.path)}
+                <Picture
+                  path={img.path}
+                  stamp={img.map}
                   alt={img.name}
                   loading="lazy"
                   decoding="async"
@@ -396,10 +437,10 @@ export const GalleryView: React.FC<Props> = ({
                   onLoad={(e) => onImageLoad(img.path, e.currentTarget)}
                 />
                 <div className="gg-caption">
-                  <b>{note ?? 'Not in any note'}</b>
-                  <span>{img.name}</span>
+                  <b>{img.map ? img.name : note ?? 'Not in any note'}</b>
+                  <span>{img.map ? 'Map. Double-click to open it.' : img.name}</span>
                 </div>
-                {!note && <span className="gg-unused">Unused</span>}
+                {!note && !img.map && <span className="gg-unused">Unused</span>}
                 <div className="gg-size-badge">
                   {c}×{r}
                 </div>
@@ -424,7 +465,7 @@ export const GalleryView: React.FC<Props> = ({
 
       {ghost && (
         <div className="gg-ghost" style={{ left: ghost.x, top: ghost.y, width: ghost.w, height: ghost.h }}>
-          <img src={window.osmium.getAssetUrl(ghost.path)} alt="" draggable={false} />
+          <Picture path={ghost.path} stamp={images.find((i) => i.path === ghost.path)?.map} alt="" draggable={false} />
         </div>
       )}
 
@@ -439,6 +480,10 @@ export const GalleryView: React.FC<Props> = ({
           onOpenNote={(p, line) => {
             setFocusIndex(null);
             onOpenNote(p, line);
+          }}
+          onOpenMap={(p) => {
+            setFocusIndex(null);
+            onOpenMap(p);
           }}
           renderLocalGraph={renderLocalGraph}
         />
@@ -458,6 +503,7 @@ interface LightboxProps {
   onIndex: (i: number) => void;
   onClose: () => void;
   onOpenNote: (path: string, line?: number) => void;
+  onOpenMap: (path: string) => void;
   renderLocalGraph: (notePath: string) => React.ReactNode;
 }
 
@@ -465,7 +511,7 @@ const PANEL_KEY = 'osmium.gallery.notePanel';
 /** Thumbnails kept on each side of the current one; the pictures are the full files. */
 const STRIP = 7;
 
-const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entries, onIndex, onClose, onOpenNote, renderLocalGraph }) => {
+const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entries, onIndex, onClose, onOpenNote, onOpenMap, renderLocalGraph }) => {
   const img = images[index];
   const [noteIdx, setNoteIdx] = useState(0);
   const notePath = img.notes[noteIdx]?.path ?? img.notes[0]?.path;
@@ -556,7 +602,7 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
     const onUp = () => {
       target.removeEventListener('pointermove', onMove);
       target.removeEventListener('pointerup', onUp);
-      if (!moved && notePath) onOpenNote(notePath, img.notes[noteIdx]?.line);
+      if (!moved && notePath && !img.map) onOpenNote(notePath, img.notes[noteIdx]?.line);
     };
     target.addEventListener('pointermove', onMove);
     target.addEventListener('pointerup', onUp);
@@ -573,7 +619,10 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
   };
 
   const first = Math.max(0, Math.min(index - STRIP, images.length - STRIP * 2 - 1));
-  const url = window.osmium.getAssetUrl(img.path);
+  // A map's small picture is there at once; the sharp one takes a moment.
+  const small = usePicture(img.path, img.map, 960);
+  const large = usePicture(img.path, img.map, 2560);
+  const url = large ?? small;
   const LENS = 190;
   const LENS_ZOOM = 3;
   const imgRect = imgRef.current?.getBoundingClientRect();
@@ -621,6 +670,7 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
             <button className={`lb-btn lb-panel ${showNote ? 'active' : ''}`} title="Note beside the image (I)" aria-label="Note beside the image" aria-pressed={showNote} onClick={togglePanel}>
               <PanelRight size={15} />
             </button>
+            {img.map && <button className="low-btn" onClick={() => onOpenMap(img.path)}>Open map</button>}
             <button className="lb-btn" title="Close (Esc)" aria-label="Close" onClick={onClose}>
               <X size={16} />
             </button>
@@ -634,11 +684,15 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
           onMouseMove={onMouseMove}
           onMouseLeave={() => setLens(null)}
         >
+          {!url && <span className="gg-map-wait">Drawing the map…</span>}
           <img
             ref={imgRef}
-            src={url}
+            src={url ?? undefined}
+            hidden={!url}
             alt={img.name}
+            title={img.map ? 'Double-click to open the map' : undefined}
             draggable={false}
+            onDoubleClick={() => img.map && onOpenMap(img.path)}
             onPointerDown={onPointerDown}
             onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
             style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
@@ -668,7 +722,7 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
           <div className="lightbox-strip">
             {images.slice(first, first + STRIP * 2 + 1).map((other, i) => (
               <button key={other.path} className={first + i === index ? 'active' : ''} aria-label={other.name} aria-current={first + i === index || undefined} onClick={() => onIndex(first + i)}>
-                <img src={window.osmium.getAssetUrl(other.path)} alt="" decoding="async" draggable={false} />
+                <Picture path={other.path} stamp={other.map} alt="" decoding="async" draggable={false} />
               </button>
             ))}
           </div>
@@ -683,7 +737,7 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
               <span className="lb-side-title" title={notePath}>
                 {note.title}
               </span>
-              <button className="low-btn" onClick={() => onOpenNote(notePath, img.notes[noteIdx]?.line)} title="Or click the image">
+              <button className="low-btn" onClick={() => onOpenNote(notePath, img.notes[noteIdx]?.line)} title={img.map ? undefined : 'Or click the image'}>
                 Open note
               </button>
             </div>
@@ -701,8 +755,8 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
           </>
         ) : (
           <div className="lb-side-empty">
-            <div className="lb-side-title">Not used in any note</div>
-            <div className="lb-side-empty-hint">This image is in your vault but no note shows it. Drag it from the file list into a note to use it.</div>
+            <div className="lb-side-title">{img.map ? 'No note about this map yet' : 'Not used in any note'}</div>
+            <div className="lb-side-empty-hint">{img.map ? 'Open the map and press Note about this map to write one.' : 'This image is in your vault but no note shows it. Drag it from the file list into a note to use it.'}</div>
           </div>
         )}
       </aside>

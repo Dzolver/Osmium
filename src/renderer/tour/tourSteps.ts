@@ -1,12 +1,16 @@
 /**
- * The welcome tour (0.13.2): what a first-time user needs to run Osmium, Chronology and Strata.
+ * The welcome tour (0.13.2, larger in 0.31): what a first-time user needs to run Osmium.
  * Each step has a real screenshot (tour/shots, made by scripts/tour-shots) and a few short lines.
  * Code-like text in `body` is written between backticks and shown as code.
  */
-export type TourAction = 'palette' | 'chronology' | 'strata' | 'graph';
+export type TourAction = 'palette' | 'chronology' | 'strata' | 'graph' | 'sheet' | 'map' | 'gallery';
+/** The parts of the tour, which can be opened one by one. */
+export const TOUR_PARTS = ['Notes', 'Sheets', 'Maps', 'Time', 'Together'] as const;
+export type TourPart = (typeof TOUR_PARTS)[number];
 
 export interface TourStep {
   id: string;
+  part: TourPart;
   title: string;
   body: string[];
   shot: string;
@@ -18,15 +22,17 @@ const shot = (name: string) => new URL(`./shots/${name}.webp`, import.meta.url).
 export const TOUR_STEPS: TourStep[] = [
   {
     id: 'welcome',
+    part: 'Notes',
     title: 'Welcome to Osmium',
     body: [
       'Your vault is a folder of Markdown notes on your computer. Everything you write stays there, as plain text.',
-      'This tour takes about two minutes. You can replay it any time from About ▸ Take the tour.',
+      'This tour takes about five minutes. Use the parts below to jump ahead, and replay it any time from About ▸ Take the tour.',
     ],
     shot: shot('welcome'),
   },
   {
     id: 'links',
+    part: 'Notes',
     title: 'Link your notes',
     body: [
       'Type `[[` and pick a note to link it. Every link also shows up as a backlink on the other note.',
@@ -37,6 +43,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'templates',
+    part: 'Notes',
     title: 'Start from a template',
     body: [
       'Press `Ctrl+N` for a new note. Start blank, or from a Profile, Design Document, Literature Event, Coding Specification or Light Novel Chapter.',
@@ -46,6 +53,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'tags',
+    part: 'Notes',
     title: 'Fill in tags like a form',
     body: [
       'The Details form at the top of each note holds its tags, location, group and dates. Start typing and pick from what you already use, or press Enter to add something new.',
@@ -55,6 +63,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'palette',
+    part: 'Notes',
     title: 'Every command, one shortcut',
     body: [
       'Press `Ctrl+P` (⌘P on a Mac) and type what you want to do. The shortcut for each command is shown on the right, so you learn them as you go.',
@@ -64,6 +73,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'writing',
+    part: 'Notes',
     title: 'Lists, checkboxes and your voice',
     body: [
       'Type `1. ` for a numbered list: Enter continues it and Tab nests an item. Type `[] ` for a checkbox you can click.',
@@ -73,6 +83,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'workspace',
+    part: 'Notes',
     title: 'Make it comfortable',
     body: [
       'Hold `Ctrl` and scroll over a sidebar or toolbar to resize the interface, or press `Ctrl++` and `Ctrl+-`. Over a note, the same scroll changes only the note text.',
@@ -81,7 +92,81 @@ export const TOUR_STEPS: TourStep[] = [
     shot: shot('workspace'),
   },
   {
+    id: 'sheets',
+    part: 'Sheets',
+    title: 'Work with spreadsheets',
+    body: [
+      'Put an `.xlsx` or `.csv` file in your vault and open it, or press + ▸ New sheet. Formulas, colors, filters and several tabs work, and the file stays an ordinary spreadsheet that Excel and Google Sheets can open.',
+      'You can also copy cells from Google Sheets or Excel and paste them into a note, as a sheet or as a table.',
+    ],
+    shot: shot('sheet'),
+    action: { label: 'Make a sheet', run: 'sheet' },
+  },
+  {
+    id: 'sheet-note',
+    part: 'Sheets',
+    title: 'Show a sheet in a note',
+    body: [
+      'Drag a sheet from the file list into a note, or write `[[Harvest.xlsx]]` on a line of its own.',
+      'Drag inside it to move, and point at it to search. The pin makes the part you see the one the note always starts with.',
+    ],
+    shot: shot('sheet-note'),
+  },
+  {
+    id: 'maps',
+    part: 'Maps',
+    title: 'Draw your world',
+    body: [
+      'Press + ▸ New map. Choose a world, a region or a town, what is there at the start and the paper it is drawn on.',
+      'The tools are at the bottom. Throw marbles to raise land, or brush it, then paint woods, deserts and snow.',
+    ],
+    shot: shot('map-new'),
+    action: { label: 'Make a map', run: 'map' },
+  },
+  {
+    id: 'map-terrain',
+    part: 'Maps',
+    title: 'Shape mountains, rivers and towns',
+    body: [
+      'Terrain raises hills, mountains and plateaus and digs valleys. Rivers find their own way down; Water adds lakes, swamps and springs.',
+      'Roads finds a way between two points and tells you how long it takes. Stamps has houses, whole towns, a compass and scales in km.',
+    ],
+    shot: shot('map-terrain'),
+  },
+  {
+    id: 'map-notes',
+    part: 'Maps',
+    title: 'Put your notes on the map',
+    body: [
+      'Under Notes, find a note and click where it belongs. It gets a location tag by itself, such as `location/World/Kingdom/Town`.',
+      'Draw borders around kingdoms and forests. Notes on open land inside a border get its name.',
+    ],
+    shot: shot('map-notes'),
+  },
+  {
+    id: 'map-travel',
+    part: 'Maps',
+    title: 'Find places and travel',
+    body: [
+      'The field at the top left finds notes, places and borders on every map and takes you there.',
+      'Under Places, link a town map to its place in the world. Click the place to travel into it; the names at the top lead back.',
+    ],
+    shot: shot('map-travel'),
+  },
+  {
+    id: 'map-note',
+    part: 'Maps',
+    title: 'Maps in notes and in the gallery',
+    body: [
+      'Every map has a note that describes it. Write `[[World.osmap]]` on a line of its own to show the map in any note: drag it, zoom in and search it there.',
+      'In the gallery, press Maps to add one. Click it to read its note, double-click to open the map.',
+    ],
+    shot: shot('map-note'),
+    action: { label: 'Open the gallery', run: 'gallery' },
+  },
+  {
     id: 'timeline',
+    part: 'Time',
     title: 'Set up your timeline',
     body: [
       'Open Chronology (`Ctrl+Shift+Y`) and press Timeline setup: pick your calendar, then add eras such as First Age and Second Age.',
@@ -92,6 +177,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'lifespan',
+    part: 'Time',
     title: 'Give a note a lifespan',
     body: [
       'Fill in Starts and Ends in the Details form. A date can be a year, `1350-03`, `1350-03-12` or the name of an era.',
@@ -101,6 +187,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'milestones',
+    part: 'Time',
     title: 'Add milestones with @@',
     body: [
       'A line that starts with `@@` is a milestone: `@@ 1350-03-12 | The harbor burns`. The text under it belongs to it.',
@@ -110,6 +197,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'gaps',
+    part: 'Time',
     title: 'See what is missing',
     body: [
       'The Chronology list shows every note across the eras: filled where you wrote something, hollow where it lives but nothing is written yet.',
@@ -120,6 +208,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'strata',
+    part: 'Time',
     title: 'Walk through it as a city',
     body: [
       'Switch Chronology to Strata: every dated note is a building where the graph puts it. Height is time and each era is a floor.',
@@ -130,6 +219,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'strata-controls',
+    part: 'Time',
     title: 'Shape the city',
     body: [
       'The controls panel on the right sets name size, how much links widen buildings, and which eras to show.',
@@ -139,6 +229,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'sss',
+    part: 'Together',
     title: 'Write together, live',
     body: [
       'Press Share live at the top right to start a live session and send the invite link. You approve who joins and choose who can edit.',
@@ -148,6 +239,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'done',
+    part: 'Together',
     title: 'You are all set',
     body: [
       'Press `Ctrl+P` whenever you are looking for something to do.',

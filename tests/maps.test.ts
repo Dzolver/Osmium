@@ -3,10 +3,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  applyLists, commitMap, emptyMap, loadGround, mergeMaps, packTile, parseMap, patchLists, randomLand, readTile, sameMap, serializeMap, unpackTile, worldOf,
+  applyLists, commitMap, emptyMap, loadGround, mergeMaps, packTile, parseMap, patchLists, randomLand, readTile, renameInMap, sameMap, serializeMap, unpackTile, worldOf,
 } from '../src/shared/map/mapDoc';
 import { bordersAt, locationTag, locationTags, mapPaths, pinNames, retag, tagPart, type MapFacts } from '../src/shared/map/locations';
 import { insidePolygon, polygonMiddle, resample, simplify } from '../src/shared/map/mapMath';
+import { aboutPath } from '../src/shared/map/about';
+import { kmText, scaleOf } from '../src/shared/map/notations';
+import { sheetLines } from '../src/shared/sheet/links';
 import { newMap, withGround } from '../src/shared/map/newMap';
 import { findPack, missingPacks, packOf, settlement, STAMP_PACKS, STARTER_PACK, standIn } from '../src/shared/map/stamps';
 import type { MapDoc, MapPlace, MapRiver } from '../src/shared/map/mapTypes';
@@ -285,6 +288,37 @@ describe('roads and shapes', () => {
     expect(simplify([[0, 0], [5, 0.01], [10, 0]], 1)).toEqual([[0, 0], [10, 0]]);
     const l = [[0, 0], [100, 0], [100, 20], [20, 20], [20, 100], [0, 100]];
     expect(insidePolygon(l, ...polygonMiddle(l))).toBe(true);
+  });
+});
+
+describe('looks, notations and links (0.31)', () => {
+  it('keeps paper, shadow, gallery and the description note, and nothing it does not know', () => {
+    const d = emptyMap(3840, 2160, 1);
+    const on = parseMap(serializeMap({ ...d, settings: { ...d.settings, paper: 'graph', coast: 40, about: 'Maps/A.md', gallery: true } }))!;
+    expect(on.settings).toMatchObject({ paper: 'graph', coast: 40, about: 'Maps/A.md', gallery: true });
+    expect(parseMap(serializeMap(on).replace('"graph"', '"gold"').replace('"coast":40', '"coast":900'))!.settings).toMatchObject({ coast: 100 });
+    expect(Object.keys(parseMap(serializeMap(d))!.settings).sort()).toEqual(['grow', 'km', 'smooth', 'sym', 'water']);
+    const moved = parseMap(renameInMap(serializeMap(on), new Map([['maps/a.md', 'Lore/B.md']]))!)!;
+    expect(moved.settings.about).toBe('Lore/B.md');
+  });
+  it('makes scales with round numbers that fit the map', () => {
+    for (const km of [0.125, 0.0006, 3, 0.03125])
+      for (const z of [20, 38, 90, 240]) {
+        const s = scaleOf(z, km);
+        expect(s.length * km).toBeCloseTo(s.km, 6);
+        expect(['1', '2', '5']).toContain(s.km.toExponential()[0]);
+        expect(s.length).toBeLessThanOrEqual(z * 6 + 1e-6);
+        expect(s.length).toBeGreaterThan(z * 2);
+      }
+    expect([kmText(0.5), kmText(1), kmText(2000)]).toEqual(['500 m', '1 km', '2,000 km']);
+  });
+  it('finds maps that stand alone on a line', () => {
+    const text = 'a [[World.osmap]]\n\n[[Maps/World.osmap#Virelia Spire]]\n\n```\n[[World.osmap]]\n```\n![[World.osmap#@10,20,300|x]]';
+    expect(sheetLines(text).map((l) => [l.file, l.target])).toEqual([['Maps/World.osmap', 'Virelia Spire'], ['World.osmap', '@10,20,300']]);
+  });
+  it('names description notes so that links stay clear', () => {
+    expect(aboutPath('Maps/Isle.osmap', () => false)).toBe('Maps/Isle.md');
+    expect(aboutPath('Isle.osmap', (p) => p === 'Isle.md')).toBe('Isle map.md');
   });
 });
 

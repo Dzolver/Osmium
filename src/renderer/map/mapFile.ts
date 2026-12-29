@@ -5,7 +5,7 @@
 import {
   applyLists, changedTiles, commitMap, copyGround, loadGround, mergeMaps, parseMap, patchIsEmpty, patchLists, readTile, sameMap, sameTile, savedTile, serializeMap, takeLists, writeTile, type Ground, type MapPatch,
 } from '../../shared/map/mapDoc';
-import type { MapDoc, MapTile } from '../../shared/map/mapTypes';
+import { isMapPath, type MapDoc, type MapSettings, type MapTile } from '../../shared/map/mapTypes';
 import { World } from '../../shared/map/world';
 import type { VaultSnapshot } from '../../shared/types';
 
@@ -20,6 +20,8 @@ export interface MapFileHooks {
   live: boolean;
   onSnapshot: (s: VaultSnapshot) => void;
   onToast: (message: string) => void;
+  /** A view inside a note or dialog: the map stays with the view that opened it for editing. */
+  small?: boolean;
 }
 
 const SAVE_AFTER = 500;
@@ -28,13 +30,27 @@ const UNDO_STEPS = 60;
 
 const open = new Map<string, { file: MapFile; users: number; loading: Promise<MapFile> }>();
 
+// Changes from outside: another program, Claude, or someone in a live session.
+let listening = false;
+function listen(): void {
+  if (listening) return;
+  listening = true;
+  window.osmium.onVaultUpdated(({ events }) => {
+    for (const ev of events) if (isMapPath(ev.path) && ev.eventType !== 'unlink') void mapChanged(ev.path);
+  });
+  window.osmium.onSyncNoteTextUpdated(({ notePath, text }) => {
+    if (isMapPath(notePath)) void mapChanged(notePath, text);
+  });
+}
+
 /** Open a map, or share the one that is open already. Call `release` when done. */
 export function acquireMap(path: string, hooks: MapFileHooks): Promise<MapFile> {
+  listen();
   const key = path.toLowerCase();
   const known = open.get(key);
   if (known) {
     known.users++;
-    known.file.hooks = hooks;
+    if (!hooks.small) known.file.hooks = hooks;
     return known.loading;
   }
   const file = new MapFile(path, hooks);
@@ -52,8 +68,20 @@ export function releaseMap(path: string): void {
 }
 /** Write every open map now, e.g. before a live session starts. */
 export const flushMaps = (): Promise<void> => Promise.all([...open.values()].map((e) => e.file.flush())).then(() => undefined);
+/** Change a map's settings from outside its own view: the gallery, or a note that describes it. */
+export async function changeMapSettings(path: string, change: Partial<MapSettings>, hooks: MapFileHooks): Promise<void> {
+  const file = await acquireMap(path, { ...hooks, small: true });
+  try {
+    file.begin();
+    file.set({ settings: { ...file.doc.settings, ...change } });
+    file.end();
+    await file.flush();
+  } finally {
+    releaseMap(path);
+  }
+}
 /** A map file changed outside this window, or a collaborator changed it. */
-export async function mapChanged(path: string, text?: string): Promise<void> {
+async function mapChanged(path: string, text?: string): Promise<void> {
   const e = open.get(path.toLowerCase());
   if (!e) return;
   const file = await e.loading.catch(() => null);

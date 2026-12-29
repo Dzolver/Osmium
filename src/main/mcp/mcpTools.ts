@@ -120,6 +120,8 @@ export interface McpVaultReader {
     /** Save the world's calendar (in someone else's session: a request to the Vault Master). */
     setCalendar: (calendar: { monthsPerYear: number; daysPerMonth: number }) => Promise<{ status: 'saved' | 'requested'; conflicts: number }>;
     /** Change the app appearance (Flat / Frosted Glass / E-ink) and default note font. */
+    /** Maps that the gallery shows, with the note that describes each. */
+    galleryMaps: () => Promise<Array<{ path: string; about: string | null }>>;
     setAppearance: (patch: {
       style?: 'flat' | 'glass' | 'eink';
       glassColors?: [string, string, string];
@@ -1667,7 +1669,8 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
         .filter((i) => (!a.unusedOnly || i.notes.length === 0) && (!q || i.name.toLowerCase().includes(q) || i.notes.some((n) => n.title.toLowerCase().includes(q))))
         .slice(0, a.limit ?? 100)
         .map((i) => ({ ...i, notes: i.notes.map(({ path, title }) => ({ path, title })) }));
-      return text({ count: list.length, images: list });
+      const maps = a.unusedOnly ? [] : (await reader.ops.galleryMaps()).filter((m) => !q || m.path.toLowerCase().includes(q));
+      return text({ count: list.length, images: list, ...(maps.length ? { maps } : {}) });
     })
   );
 
@@ -2136,7 +2139,7 @@ export const OSMIUM_MCP_INSTRUCTIONS = [
   'Code: write code as a ``` block with its language (```cpp, ```python); use ```cpp unreal for Unreal Engine C++. Osmium colors it and adds line numbers.',
   'Sheets: osmium_sheet reads, creates and changes spreadsheets (.xlsx, .csv) with formulas; a link like [[Budget.xlsx#Sheet1!A1:F20]] alone',
   'on its line shows that part of the sheet in the note. Prefer it over a Markdown table for data with numbers, formulas or many rows.',
-  'Maps: osmium_map reads, creates and changes maps of the world (.osmap): land, places, borders, roads and which note is where. Notes on a map',
+  'Maps: osmium_map lists, finds, reads, draws (picture), shows, creates and changes maps of the world (.osmap): land, heights, water, places, borders, roads, stamps, paper and which note is where. A [[map.osmap]] link alone on a line shows the map in a note. Notes on a map',
   'get their location/… tags from it by themselves; to say where something is, put its note on the map instead of writing the tag.',
   'Graph: osmium_graph_settings reads/changes colour groups, look (shapes, opacity, labels, curved links, pulse), physics',
   'presets and saved views; changes appear live. osmium_appearance switches Flat / Frosted Glass / E-ink and the default',

@@ -4,6 +4,7 @@
  */
 import { hash, polygonArea, resample } from '../../shared/map/mapMath';
 import { BORDER_COLORS, type MapBorder, type MapStamp, type RoadKind } from '../../shared/map/mapTypes';
+import { isNotation, notationReach } from '../../shared/map/notations';
 import { standIn } from '../../shared/map/stamps';
 import type { Growth, World } from '../../shared/map/world';
 import type { MapView2D } from './paint';
@@ -148,6 +149,8 @@ export class Ink {
   private lines = new Map<object, Record<number, P[]>>();
   private sorted: MapStamp[] = [];
   private clock = 0;
+  /** Draw the borders. */
+  borders = true;
   get tileCount(): number {
     return this.tiles.size;
   }
@@ -247,7 +250,7 @@ export class Ink {
     }
 
     this.slopes(ctx, x0, y0, x1, y1, one, m, y);
-    for (const b of map.borders) this.border(ctx, b, x0 - g, y0 - g, x1 + g, y1 + g, one, m, y);
+    if (this.borders) for (const b of map.borders) this.border(ctx, b, x0 - g, y0 - g, x1 + g, y1 + g, one, m, y);
 
     // Roads: first all the edges, then all the surfaces, so that they join up.
     const roads: Array<[RoadKind, P[]]> = [];
@@ -485,6 +488,7 @@ export class Ink {
     const most = Math.min(6, 13 / (2 * cs));
     let from = 0;
     let to = this.sorted.length;
+    // Long scales and tall stamps start further up.
     const first = y0 - 2000 * 0.4 * Math.max(1, most);
     while (from < to) {
       const mid = (from + to) >> 1;
@@ -493,6 +497,12 @@ export class Ink {
     }
     for (let i = from; i < this.sorted.length; i++) {
       const q = this.sorted[i];
+      if (isNotation(q.n)) {
+        // Always at their true size: a scale has to stay right.
+        const [side, up, down] = notationReach(q.n, q.z, map.settings.km);
+        if (q.x > x0 - side && q.x < x1 + side && q.y > y0 - down && q.y < y1 + up) list.push({ y: q.y, x: q.x, n: q.n, v: 0, z: q.z });
+        continue;
+      }
       const k = Math.max(1, 13 / (q.z * cs));
       if (k > 1 && !q.big && hash(q.x, q.y, 9) > 1 / k ** 1.8) continue;
       const z = q.z * Math.min(k, 6);
@@ -512,7 +522,7 @@ export class Ink {
     list.sort((a, b) => a.y - b.y);
     for (const q of list) {
       if ('a' in q) this.wall(ctx, q.a, q.b, q.i, 1 / cs, y, Math.min(m, 2.2), s);
-      else stamps.draw(ctx, q.n, q.v, q.x, q.y, q.z, s);
+      else stamps.draw(ctx, q.n, q.v, q.x, q.y, q.z, s, map.settings.km);
     }
   }
 

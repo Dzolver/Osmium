@@ -52,6 +52,7 @@ const api: OsmiumAPI = {
   createFolder: (relativePath) => ipcRenderer.invoke('osmium:createFolder', relativePath),
   createCanvas: (relativePath) => ipcRenderer.invoke('osmium:createCanvas', relativePath),
   createMap: (relativePath, content) => ipcRenderer.invoke('osmium:createMap', relativePath, content),
+  createMapNote: (mapPath) => ipcRenderer.invoke('osmium:createMapNote', mapPath),
   getMapIndex: () => ipcRenderer.invoke('osmium:getMapIndex'),
   getMapPacks: () => ipcRenderer.invoke('osmium:getMapPacks'),
   downloadMapPack: (id) => ipcRenderer.invoke('osmium:downloadMapPack', id),

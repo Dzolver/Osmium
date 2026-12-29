@@ -3,6 +3,7 @@
  * pixels on screen, so an 8K map costs no more than a small one.
  */
 import type { World } from '../../shared/map/world';
+import { paperOf } from './papers';
 
 export interface MapView2D {
   /** Left and top in map pixels, and CSS pixels per map pixel. */
@@ -18,7 +19,8 @@ const FRAG = `#version 300 es
 precision highp float;
 uniform vec3 uView;   // left, top (map px) and scale (device px per map px)
 uniform vec2 uRes,uMap;
-uniform float uLod,uDpr,uGlow,uEdge;
+uniform float uLod,uDpr,uGlow,uEdge,uAge,uCoast;
+uniform vec3 uPaper;uniform int uSurface;
 uniform sampler2D tLand,tCoast,tA,tB,tNoise,tC,tD,tHigh;
 out vec4 o;
 vec4 N(vec2 p,float period){return texture(tNoise,p/period);}
@@ -34,6 +36,12 @@ vec3 wash(vec3 c,float v,vec3 col,float a,float n){   // uneven body, dark dryin
   float body=smoothstep(.45,.53,v),rim=smoothstep(.45,.5,v)*(1.-smoothstep(.5,.64,v));
   float d=clamp((body*pig*gran+rim*.42)*a,0.,.95);
   return c*(1.-d*(1.-col));}
+// what the sheet is made of: threads, lines, fibers or squares
+float surface(vec2 q){
+  if(uSurface==1){float n=N(q,512.).g-.5;return .11*(sin(q.x*1.15+n*3.)*.5+sin(q.y*1.15+n*3.)*.5)+.10*(N(q*vec2(.12,1.),256.).g-.5)+.10*(N(q*vec2(1.,.12)+77.,256.).g-.5);}
+  if(uSurface==2)return .028*sin(q.y*1.3)-.07*smoothstep(.93,1.,sin(q.x*.052));
+  if(uSurface==3)return .26*(N(q*vec2(.16,1.6),512.).g-.5)+.20*(N(q*vec2(1.4,.2)+33.,512.).a-.5);
+  return 0.;}
 void main(){
   vec2 px=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y),p=uView.xy+px/uView.z,uv=p/uMap;
   vec2 e2=min(p,uMap-p);float rag=(N(p,900.*uLod).r-.5)*16.*uLod;float inside=min(e2.x,e2.y)+rag-3.*uLod;
@@ -43,11 +51,15 @@ void main(){
   float grain=fine.g,cold=fine.a;
   float b1=N(p,uMap.x*.62).r,b2=N(p+900.,uMap.x*.24).b,b3=N(p,1500.*uLod).b;
   // old paper
-  float light=1.+.15*(b1-.5)+.07*(b2-.5)+.10*(grain-.5);
+  float light=1.+(.15*(b1-.5)+.07*(b2-.5))*uAge+.10*(grain-.5);
   float wear=exp(-max(0.,min(e2.x,e2.y)/uMap.x*28.+3.*(b2-.5)));
-  light-=.20*wear;
-  vec3 c=vec3(.918,.848,.722)*light;c*=1.-vec3(0.,.035,.12)*(clamp(-(b1-.5)*2.4,0.,1.)+.9*wear);
-  float sp=N(p+300.,uMap.x*.9).a;c*=1.-vec3(.03,.06,.10)*smoothstep(.84,.92,sp);
+  light-=.20*wear*uAge;
+  if(uSurface>0&&uSurface<4)light+=mix(surface(g),surface(g*2.),t);
+  vec3 c=uPaper*light;c*=1.-vec3(0.,.035,.12)*(clamp(-(b1-.5)*2.4,0.,1.)+.9*wear)*uAge;
+  float sp=N(p+300.,uMap.x*.9).a;c*=1.-vec3(.03,.06,.10)*smoothstep(.84,.92,sp)*min(uAge,1.4);
+  if(uSurface==4){vec2 s1=uMap.xx/160.,s5=uMap.xx/32.;vec2 a=abs(fract(p/s1-.5)-.5)*s1*uView.z/uDpr,b=abs(fract(p/s5-.5)-.5)*s5*uView.z/uDpr;
+    float fineLines=(1.-smoothstep(.3,1.,min(a.x,a.y)))*smoothstep(5.,14.,s1.x*uView.z/uDpr),bold=1.-smoothstep(.5,1.3,min(b.x,b.y));
+    c*=1.-(max(fineLines*.42,bold*.5))*(.75+.5*grain)*(1.-vec3(.55,.72,.80));}
   // land or sea
   float hf=(N(p,620.).b-.5)*.075+(N(p,230.).r-.5)*.04;
   float f=soft(tLand,uv).r;f+=hf*smoothstep(.45,.0,abs(f));
@@ -57,6 +69,9 @@ void main(){
   vec3 s=c;
   float shore=exp(-ds/(95.*uLod));
   s*=1.-(shore*.50*gran+.18*smoothstep(.46,.6,b2)*pig)*(1.-vec3(.478,.612,.635));
+  // deeper water and a cast shadow along the coast, as strong as someone set it
+  if(uCoast>0.){float under=smoothstep(-6.,10.,soft(tCoast,(p-vec2(11.,15.)*uLod)/uMap).r/uLod);
+    s*=1.-uCoast*clamp(.62*exp(-ds/(70.*uLod))*(.8+.4*gran*.5)+.42*exp(-ds/(16.*uLod))+.45*under,0.,.93)*(1.-vec3(.23,.31,.36));}
   float w=(N(p,420.*uLod).r-.5)*9.*uLod,line=0.;
   for(int i=0;i<4;i++){float n=float(i),D=(11.+13.*n+2.2*n*n)*uLod;
     float r=abs(ds-D-w*(1.+.3*n))*uView.z/uDpr;
@@ -91,12 +106,14 @@ void main(){
   l*=1.-clamp(-lit,0.,.85)*(.55+.35*cold)*(1.-vec3(.60,.52,.50));l+=(vec3(1.,.97,.88)-l)*clamp(lit,0.,1.)*.30;
   float sn=smoothstep(.44,.56,B.g+(n2-.5)*.2)*uGlow;l=mix(l,vec3(.945,.92,.865)*(.93+.12*grain),sn*.55);
   l=mix(l,l*vec3(.86,.84,.80),exp(-max(dist,0.)/(16.*uLod))*.45*gran);
+  if(uCoast>0.)l*=1.-uCoast*.5*exp(-max(dist,0.)/(13.*uLod))*(.7+.5*cold)*(1.-vec3(.52,.42,.34));
   c=mix(s,l,land);
   // the coast, drawn with a drying pen
   float hw=clamp(3.2*uView.z/uDpr*pow(uLod,.7),1.15,5.)*.5*uDpr;
   hw*=.72+.6*N(p,500.*uLod).b;
+  hw*=1.+.55*uCoast;
   float pen=1.-smoothstep(hw-.6,hw+.7,abs(fs));
-  pen*=smoothstep(.26,.40,fine.a*.55+fine.g*.45+.06);
+  pen*=smoothstep(.26,.40,fine.a*.55+fine.g*.45+.06+.10*uCoast);
   c=mix(c,ink,pen*.9);
   float al=uEdge>.5?smoothstep(-1.,1.,inside*uView.z):1.;
   o=vec4(clamp(c,0.,1.)*al,al);}`;
@@ -143,7 +160,7 @@ function noisePixels(n = 512): Uint8Array {
   return (made = out);
 }
 
-const UNIFORMS = ['uView', 'uRes', 'uMap', 'uLod', 'uDpr', 'uGlow', 'uEdge'] as const;
+const UNIFORMS = ['uView', 'uRes', 'uMap', 'uLod', 'uDpr', 'uGlow', 'uEdge', 'uAge', 'uCoast', 'uPaper', 'uSurface'] as const;
 
 export class Paint {
   private readonly gl: WebGL2RenderingContext;
@@ -283,10 +300,74 @@ export class Paint {
     gl.uniform1f(u.uDpr, dpr);
     gl.uniform1f(u.uGlow, this.glow);
     gl.uniform1f(u.uEdge, edge ? 1 : 0);
+    const paper = paperOf(m.settings.paper);
+    gl.uniform3f(u.uPaper, ...paper.base);
+    gl.uniform1f(u.uAge, paper.age);
+    gl.uniform1i(u.uSurface, paper.surface);
+    gl.uniform1f(u.uCoast, (m.settings.coast ?? 0) / 100);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
+  get lost(): boolean {
+    return this.gl.isContextLost();
+  }
   dispose(): void {
     this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+  }
+}
+
+/** What the engine needs to paint with: its own graphics context, or the one all small views share. */
+export type Painter = Pick<Paint, 'land' | 'coast' | 'colours' | 'height' | 'all' | 'draw' | 'dispose' | 'start' | 'glow'>;
+
+let common: { paint: Paint; of: World | null } | null = null;
+/**
+ * Paints into an ordinary canvas (0.31), for maps in notes, the gallery and dialogs. They all use one graphics
+ * context, because a window can only have a few.
+ */
+export class SharedPaint implements Painter {
+  glow = 1;
+  private stale = true;
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    common ??= { paint: new Paint(document.createElement('canvas')), of: null };
+  }
+  start(): void {
+    this.stale = true;
+  }
+  land(): void {
+    this.stale = true;
+  }
+  coast(): void {
+    this.stale = true;
+  }
+  colours(): void {
+    this.stale = true;
+  }
+  height(): void {
+    this.stale = true;
+  }
+  all(): void {
+    this.stale = true;
+  }
+  draw(m: World, view: MapView2D, w: number, h: number, dpr: number, lod: number, edge = true): void {
+    const c = common!;
+    if (c.paint.lost) {
+      c.paint = new Paint(document.createElement('canvas'));
+      c.of = null;
+    }
+    if (this.stale || c.of !== m) c.paint.all(m);
+    c.of = m;
+    this.stale = false;
+    c.paint.glow = this.glow;
+    c.paint.draw(m, view, w, h, dpr, lod, edge);
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+    const x = this.canvas.getContext('2d')!;
+    x.clearRect(0, 0, w, h);
+    x.drawImage(c.paint.canvas, 0, 0);
+  }
+  dispose(): void {
+    if (common) common.of = null;
   }
 }

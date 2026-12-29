@@ -52,7 +52,7 @@ Claude can never modify the hidden `.osmium/` folder (vault config, ownership, h
 | `osmium_table` | write | Create tables; add/delete/move rows & columns; set cells |
 | `osmium_canvas` | write | Read/create/edit moodboards: cards, flowchart shapes, sticky notes, frames, notes, note maps, images and arrows (color, path, dash, labels), text styles, templates, `tidy`; items without x/y get a free spot, `connectFrom` draws the arrow, `inFrame` puts them in a frame |
 | `osmium_sheet` | write | Read, create and change spreadsheets (.xlsx, .csv): ranges as values, formulas or text; cells, formulas, formats, merged cells, column widths, new sheets. Formulas are worked out in the window |
-| `osmium_map` | write (`read` needs only read) | Read, create and change maps (.osmap): a sketch of the land in letters, places, borders and notes with their location tags; raise or sink land, shape heights, paint, add lakes, springs and rivers, build roads, settlements and stamps, put notes on places, link maps |
+| `osmium_map` | write (`list`, `find`, `read`, `route` need read; `picture`, `show` need ui) | List maps, find where a note, place or border is, see a map or a part of it as a picture, measure routes, open a map for the user at a spot, create and change maps (.osmap): a sketch of the land in letters, places, borders and notes with their location tags; raise or sink land, shape heights, paint, add lakes, springs and rivers, build roads, settlements and stamps, scatter and remove stamps, compass and scales, quill lines, change paper, coast shadow and borders, put notes on places, link maps, write the note about a new map |
 | `osmium_kanban` | write (+ destructive to delete) | Read/create boards; add, rename, color, move and delete columns; add, change, move, archive, restore and delete cards; comments |
 | `osmium_create_folder` | write | New folder |
 | `osmium_link_mention` | write | Turn an unlinked mention into a `[[link]]` |
@@ -66,7 +66,7 @@ Claude can never modify the hidden `.osmium/` folder (vault config, ownership, h
 | `osmium_edit_selection` | ui + write | Replace the user's selection or insert at the cursor (undoable with Ctrl+Z) |
 | `osmium_add_image` | write | Add an image to a note from an https URL, a local file or base64 — compressed to WebP, saved in `Attachments/`, shown in the Gallery |
 | `osmium_remove_image` | write (+ destructive to delete) | Remove an image from a note, then keep it, move it to another note, or delete it permanently if unused |
-| `osmium_gallery` | read / ui | List images with the notes that use them; open the Gallery focused on one |
+| `osmium_gallery` | read / ui | List images and shown maps with the notes that use them; open the Gallery focused on one |
 | `osmium_graph_settings` | read / ui | Colour groups, node/label/link look, opacity, physics presets, saved views — applied live |
 | `osmium_find_empty_notes` | read | Notes with no text (empty or only a title), with backlink counts, for cleaning up |
 | `osmium_appearance` | ui | Flat / Frosted Glass / E-ink, glass colours, E-ink brightness, color theme, interface size, default note font, text styles, note margins |

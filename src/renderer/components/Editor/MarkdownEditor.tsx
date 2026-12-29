@@ -4,7 +4,7 @@ import { joinDictation } from '../../../shared/dictationText';
 import type { ListKind } from '../../../shared/lists';
 import { dictationPreview, setPreview } from './dictationPreview';
 import { formEdit, hiddenProperties, hiddenUntil, textChange } from './hiddenProperties';
-import { sheetLines, sheetLink } from '../../../shared/sheet/links';
+import { isShownPath, sheetLines, sheetLink } from '../../../shared/sheet/links';
 import { isSheetPath, type SheetBook } from '../../../shared/sheet/model';
 import { fenceAt } from '../../../shared/code/fences';
 import { closeFenceKey, codeBrace, codeNewline, codeTab, codeBlocks, codeCompletions, codeLineDecorations, fencesOf, inCode, insertCodeBlock, setLanguage, type PickLanguage } from '../../code/editorCode';
@@ -801,7 +801,7 @@ function buildBlockDecorations(
   const sheetCount = new Map<string, number>();
   for (const l of sheetLines(text)) {
     const entry = ctxRef.current.resolveTarget(l.file);
-    if (!entry || !isSheetPath(entry.path)) continue;
+    if (!entry || !isShownPath(entry.path)) continue;
     const n = sheetCount.get(entry.path) ?? 0;
     sheetCount.set(entry.path, n + 1);
     const line = state.doc.lineAt(l.from);
@@ -1107,7 +1107,7 @@ function buildLiveDecorations(
           const resolved = ctx.resolveTarget(parsed.target);
           const linkClass = resolved ? 'cm-wikilink' : 'cm-wikilink-unresolved';
           // The sheet itself is shown here (buildBlockDecorations).
-          if (isLive && !lineActive && resolved && isSheetPath(resolved.path) && lineText.trim() === wm[0]) continue;
+          if (isLive && !lineActive && resolved && isShownPath(resolved.path) && lineText.trim() === wm[0]) continue;
 
           const cursorInside = selection.from <= absEnd && selection.to >= absStart;
           const isImage =
@@ -1635,7 +1635,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           insertImageEmbeds(view, pos, [vaultPath]);
           return true;
         }
-        if (vaultPath && isSheetPath(vaultPath) && !view.state.readOnly) {
+        if (vaultPath && isShownPath(vaultPath) && !view.state.readOnly) {
           event.preventDefault();
           insertSheetLinks(view, pos, [vaultPath]);
           return true;

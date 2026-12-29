@@ -66,7 +66,8 @@ import { flushSheets, goToPlace, messageOf, sheetsChanged, sheetTask } from './s
 import { flushBoards, MoodboardCanvas } from './components/Canvas/MoodboardCanvas';
 import { flushMaps } from './map/mapFile';
 import { safeNoteName } from '../shared/strata/noteEdits';
-import { NewMapDialog } from './map/NewMapDialog';
+import { mapEnv } from './map/mapEnv';
+import type { MapSpot } from './map/MapSearch';
 import { isMapPath } from '../shared/map/mapTypes';
 import { AttachmentViewer } from './components/Editor/AttachmentViewer';
 import { NoteWorkspace } from './components/Editor/NoteWorkspace';
@@ -149,6 +150,7 @@ function createTabFromId(tabId: string, entries: VaultEntry[]): OpenTab | null {
   };
 }
 
+const NewMapDialog = React.lazy(() => import('./map/NewMapDialog').then((m) => ({ default: m.NewMapDialog })));
 const MapView = React.lazy(() => import('./map/MapView').then((m) => ({ default: m.MapView })));
 
 const CITY_KEY = 'osmium.start.city';
@@ -173,6 +175,7 @@ export const App: React.FC = () => {
   const chronologyIndex = useChronology(snapshot?.notes, snapshot?.config.chronology);
   const snapshotRef = useRef<VaultSnapshot | null>(null);
   snapshotRef.current = snapshot;
+  useEffect(() => mapEnv.set(snapshot?.notes ?? {}, snapshot?.entries ?? []), [snapshot]);
   const [showVaultPicker, setShowVaultPicker] = useState(false);
   const [showQuickSwitcher, setShowQuickSwitcher] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
@@ -180,7 +183,7 @@ export const App: React.FC = () => {
   /** The folder for a new map while its dialog is open. */
   const [newMapIn, setNewMapIn] = useState<string | null>(null);
   /** A note to point out on a map, after "Show on map". */
-  const [mapFocus, setMapFocus] = useState<{ map: string; note: string; at: number } | null>(null);
+  const [mapFocus, setMapFocus] = useState<{ map: string; what: MapSpot; at: number } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'general' | 'notes'>('general');
   // Next time Settings opens on General again, unless a button asks for another tab.
@@ -1068,7 +1071,7 @@ export const App: React.FC = () => {
     const found = all.filter((m) => m.notes.some((n) => n.toLowerCase() === low)).sort((a, b) => b.names.length - a.names.length)[0];
     if (!found) return showToast('This note isn’t on a map yet. Open a map and use Notes to put it there.');
     await openFileTab(found.path);
-    setMapFocus({ map: found.path, note, at: Date.now() });
+    setMapFocus({ map: found.path, what: { kind: 'note', name: note }, at: Date.now() });
   };
 
   const handleCreateSheet = async (folderPath = '') => {
@@ -1303,6 +1306,7 @@ export const App: React.FC = () => {
       }
       if (heading && isSheetPath(match.path)) goToPlace(match.path, heading);
       await openFileTab(match.path, targetLine);
+      if (heading && isMapPath(match.path)) setMapFocus({ map: match.path, what: { kind: 'place', name: heading }, at: Date.now() });
     } else {
       const folder = activeFilePath ? getPosixDirname(activeFilePath) : '';
       await handleCreateNote(folder, target.trim());
@@ -1591,6 +1595,15 @@ export const App: React.FC = () => {
           case 'openGallery':
             ctx.openGalleryTab(cmd.focusPath ?? undefined);
             return reply({ ok: true });
+          case 'showMap':
+            await ctx.openFileTab(cmd.path);
+            if (cmd.what) setMapFocus({ map: cmd.path, what: cmd.what, at: Date.now() });
+            return reply({ ok: true });
+          case 'mapPicture': {
+            await flushMaps();
+            const { mapSnapshot } = await import('./map/mapPicture');
+            return reply({ ok: true, result: await mapSnapshot(cmd.path, cmd.width, cmd.area) });
+          }
           case 'editSheet': {
             let path = cmd.path;
             if (cmd.create) {
@@ -2388,6 +2401,9 @@ export const App: React.FC = () => {
                       grid={snapshot.config.galleryGrid}
                       onSaveGrid={(galleryGrid) => void handleSaveGalleryGrid(galleryGrid)}
                       onOpenNote={(p, line) => void openFileTab(p, line)}
+                      onOpenMap={(p) => void openFileTab(p)}
+                      onSnapshot={syncState.mode === 'connected' && syncState.myAccess === 'view' ? undefined : setSnapshot}
+                      onToast={showToast}
                       focusRequest={galleryFocus}
                       renderLocalGraph={(notePath) => (
                         <GraphView
@@ -2683,6 +2699,9 @@ export const App: React.FC = () => {
             else if (action === 'strata' && snapshot) openStrata();
             else if (action === 'chronology' && snapshot) openChronologyList();
             else if (action === 'graph' && snapshot) openGlobalGraphTab();
+            else if (action === 'gallery' && snapshot) openGalleryTab();
+            else if (action === 'sheet' && snapshot) void handleCreateSheet();
+            else if (action === 'map' && snapshot) setNewMapIn('');
           }}
         />
       )}
@@ -2696,6 +2715,7 @@ export const App: React.FC = () => {
       )}
 
       {newMapIn !== null && snapshot && (
+        <React.Suspense fallback={null}>
         <NewMapDialog
           onClose={() => setNewMapIn(null)}
           onCreate={async (file, content) => {
@@ -2705,6 +2725,7 @@ export const App: React.FC = () => {
             await openFileTab(res.path);
           }}
         />
+        </React.Suspense>
       )}
       {renameTarget && (
         <RenameModal

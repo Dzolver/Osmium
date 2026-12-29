@@ -19,7 +19,7 @@ import {
   type McpUiRequest,
 } from '../../shared/mcp';
 import type { SheetFile } from '../../shared/ipc';
-import type { AppConfig, GraphSettings } from '../../shared/types';
+import type { AppConfig, GraphSettings, MapIndexEntry } from '../../shared/types';
 import { MAX_IMAGE_BYTES, sniffImageType } from '../../shared/images';
 import { resolveAppearance } from '../../shared/themes';
 import { resolveFont } from '../../shared/fonts';
@@ -217,6 +217,7 @@ export function setupMcpIntegration(deps: McpIntegrationDeps) {
         await invokeInternal('osmium:deleteImagePermanently', p);
         deps.vaultService.emitSnapshotRefresh([{ eventType: 'unlink', path: p, external: false }]);
       },
+      galleryMaps: async () => (await invokeInternal<MapIndexEntry[]>('osmium:getMapIndex')).filter((m) => m.gallery).map((m) => ({ path: m.path, about: m.about ?? null })),
       setAppearance: async (patch) => {
         const cfg = await deps.readAppConfig();
         const theme = cfg.theme ?? ({} as NonNullable<AppConfig['theme']>);

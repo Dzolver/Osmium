@@ -107,7 +107,11 @@ export type McpUiCommand =
   /** Change cells of a sheet in the window, where formulas are worked out. `create` makes the file first. */
   | { kind: 'editSheet'; path: string; edits: SheetEdits; create?: boolean }
   /** Compress image bytes in the window (WebP, balanced); returns { base64, ext }. */
-  | { kind: 'prepareImage'; base64: string };
+  | { kind: 'prepareImage'; base64: string }
+  /** Open a map for the user, at a place, border, note or `@x,y,width`. */
+  | { kind: 'showMap'; path: string; what?: { kind: 'note' | 'place' | 'border'; name: string } }
+  /** Draw a map or a part of it (left, top, width, height); returns { base64, width, height } of a JPEG. */
+  | { kind: 'mapPicture'; path: string; width: number; area?: [number, number, number, number] };
 
 export interface McpUiRequest {
   id: string;

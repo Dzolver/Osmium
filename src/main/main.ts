@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, nativeImage, net, protocol, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, nativeImage, net, protocol, shell, screen } from 'electron';
 import {
   confirmUpdateFeedChange,
   installWebContentsGuards,
@@ -58,6 +58,7 @@ import { attachmentFileName, attachmentsFolder, isImagePath, MAX_IMAGE_BYTES, sn
 import { calendarConflicts, normalizeCalendar } from '../shared/chronology/chronology';
 import { sanitizeStrataLayout } from '../shared/strata/strataLayoutFile';
 import { parseMap } from '../shared/map/mapDoc';
+import { aboutText } from '../shared/map/about';
 import { isMapPath } from '../shared/map/mapTypes';
 import { isVaultSnapshot, SnapshotEncoder } from '../shared/snapshotDelta';
 import type { VaultSnapshot } from '../shared/types';
@@ -402,9 +403,11 @@ async function createWindow(): Promise<void> {
   const bundledRoot = process.env.OSMIUM_BUNDLED_ROOT || path.resolve(__dirname, '..');
 
   const isLinux = process.platform === 'linux';
+  // Most of the screen, whatever its size.
+  const { width: screenW, height: screenH } = screen.getPrimaryDisplay().workAreaSize;
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    width: Math.max(960, Math.round(screenW * 0.88)),
+    height: Math.max(620, Math.round(screenH * 0.9)),
     minWidth: 960,
     minHeight: 620,
     backgroundColor: resolved.colors.bgPrimary,
@@ -807,7 +810,7 @@ function registerIpcHandlers(): void {
     writeVaultFile(relPath, content)
   );
 
-  guardedHandle('osmium:createNote', async (_e, relPath: string, content?: string) => {
+  const createNote = async (relPath: string, content?: string) => {
     const res = await vaultService.createNote(relPath, content);
     mapLocations.schedule();
     if (syncHostService.isHosting()) {
@@ -819,7 +822,8 @@ function registerIpcHandlers(): void {
       });
     }
     return res;
-  });
+  };
+  guardedHandle('osmium:createNote', (_e, relPath: string, content?: string) => createNote(relPath, content));
 
   guardedHandle('osmium:createFolder', async (_e, relPath: string) => {
     const snap = await vaultService.createFolder(relPath);
@@ -851,9 +855,16 @@ function registerIpcHandlers(): void {
       await syncHostService.notifyMasterFileOp('createCanvas', res.path);
     } else if (syncClientService.isConnected()) {
       // Maps travel like moodboards: a text file that is edited live.
-      await syncClientService.sendFileOp('createCanvas', res.path, { contentBase64: Buffer.from(content, 'utf-8').toString('base64') });
+      await syncClientService.sendFileOp('createCanvas', res.path, { contentBase64: Buffer.from(res.content, 'utf-8').toString('base64') });
     }
-    return res;
+    // Every map has a note of its own that describes it.
+    const note = await createNote(res.about, aboutText(res.path));
+    return { path: res.path, about: note.path, snapshot: note.snapshot };
+  });
+  guardedHandle('osmium:createMapNote', async (_e, mapPath: unknown) => {
+    if (typeof mapPath !== 'string' || !isMapPath(mapPath)) throw new Error('Not a map.');
+    const res = await createNote(vaultService.freeAboutPath(mapPath), aboutText(mapPath));
+    return { path: res.path, snapshot: res.snapshot };
   });
   secureHandle('osmium:getMapIndex', () => mapLocations.index());
   secureHandle('osmium:getMapPacks', () => mapPacks.list());

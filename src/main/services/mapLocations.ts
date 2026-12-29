@@ -17,6 +17,10 @@ interface Owned {
 type Index = Record<string, Owned[]>;
 interface Facts extends MapFacts {
   id: string;
+  about?: string;
+  gallery: boolean;
+  size: [number, number];
+  stamp: string;
 }
 
 export interface MapLocationDeps {
@@ -81,7 +85,7 @@ export class MapLocations {
       }
       const doc = parseMap(await this.deps.readFile(e.path).catch(() => ''));
       if (doc) {
-        const facts: Facts = { id: doc.id || e.path, path: e.path, places: doc.places, borders: doc.borders, notes: doc.notes };
+        const facts: Facts = { id: doc.id || e.path, path: e.path, places: doc.places, borders: doc.borders, notes: doc.notes, about: doc.settings.about, gallery: doc.settings.gallery === true, size: [doc.w, doc.h], stamp };
         this.cache.set(e.path, { stamp, facts });
         maps.push(facts);
       } else {
@@ -102,6 +106,12 @@ export class MapLocations {
       names: paths.get(m.path.toLowerCase()) ?? [],
       notes: [...new Set(m.notes.map((n) => n.file))],
       leadsTo: [...new Set(m.places.flatMap((p) => (p.map ? [p.map] : [])))],
+      places: m.places.map((p) => p.name),
+      borders: m.borders.map((b) => b.name),
+      about: m.about,
+      gallery: m.gallery,
+      size: m.size,
+      stamp: m.stamp,
     }));
   }
 

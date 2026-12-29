@@ -97,8 +97,28 @@ export interface MapSettings {
   water: boolean;
   /** Even coasts, for towns. */
   smooth: boolean;
+  /** What the map is drawn on; old paper when missing. */
+  paper?: MapPaper;
+  /** 0 to 100: extra shadow along the coasts; none when missing. */
+  coast?: number;
+  /** Vault path of the note that describes this map. */
+  about?: string;
+  /** Shown in the gallery. */
+  gallery?: boolean;
   mod?: number;
 }
+
+export const MAP_PAPERS = [
+  { id: 'old', name: 'Old paper' },
+  { id: 'parchment', name: 'Parchment' },
+  { id: 'white', name: 'White paper' },
+  { id: 'linen', name: 'Linen' },
+  { id: 'laid', name: 'Laid paper' },
+  { id: 'kraft', name: 'Kraft' },
+  { id: 'chart', name: 'Sea chart' },
+  { id: 'graph', name: 'Graph paper' },
+] as const;
+export type MapPaper = (typeof MAP_PAPERS)[number]['id'];
 
 export interface MapDoc extends MapLists {
   /** Stays the same when the file is renamed. */

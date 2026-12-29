@@ -109,11 +109,12 @@
 }
 .map-tip {
   position: absolute;
-  top: 14px;
+  top: 60px;
   left: 50%;
   z-index: 2;
   width: max-content;
-  max-width: min(560px, calc(100% - 330px));
+  max-width: min(560px, calc(100% - 680px));
+  min-width: min(300px, calc(100% - 340px));
   padding: 8px 15px;
   font-size: 13px;
   text-align: center;
@@ -606,12 +607,318 @@ html[data-motion='on'] .map-tip {
   font-size: 13px;
   transform: translateX(-50%);
 }
+.modal-backdrop:has(> .map-new) {
+  align-items: center;
+  padding-top: 0;
+}
 .modal-card.map-new {
+  display: grid;
+  grid-template-columns: minmax(380px, 1fr) minmax(0, 1.25fr);
+  gap: 28px;
+  width: min(1180px, calc(100vw - 48px));
+  max-width: none;
+  max-height: calc(100vh - 48px);
+  padding: 26px 28px;
+  overflow-y: auto;
+  font-size: 14px;
+}
+.map-new h2 {
+  font-size: 20px;
+}
+.map-new :is(.map-field, .map-check, .map-inline) {
+  font-size: 14px;
+}
+.map-new .map-field > span {
+  font-weight: 600;
+}
+.map-new-form,
+.map-new-view {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  width: min(430px, calc(100vw - 32px));
-  padding: 20px;
+  gap: 18px;
+  min-width: 0;
+}
+.map-new-view {
+  gap: 14px;
+}
+.map-new-view > .map-row.end {
+  margin-top: auto;
+}
+.map-new .low-btn {
+  min-height: 36px;
+  font-size: 14px;
+}
+.map-cards {
+  display: grid;
+  gap: 8px;
+}
+.map-cards > button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 11px 12px;
+  color: var(--text-primary);
+  text-align: left;
+  background: var(--fill-1);
+  border: 0;
+  border-radius: 11px;
+  cursor: pointer;
+}
+.map-cards > button:hover {
+  background: var(--fill-2);
+}
+.map-cards > button[aria-checked='true'] {
+  background: var(--fill-2);
+  outline: 2px solid var(--text-primary);
+}
+.map-cards b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.map-new .map-cards small {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.map-new-km input {
+  width: 104px;
+}
+.map-new-km input[aria-invalid='true'] {
+  border-color: var(--accent-rose);
+}
+.map-new-picture {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--fill-1);
+}
+.map-new-picture canvas {
+  display: block;
+  width: 100%;
+}
+.map-new-picture[data-ready='false'] canvas {
+  opacity: 0.45;
+}
+.map-new-picture > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+}
+.map-new-note {
+  flex: 1;
+  color: var(--text-secondary);
+}
+.map-new-view .map-row > .low-btn {
+  flex: none;
+}
+.map-papers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.map-new .map-papers {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.map-papers > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 0 6px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--text-primary);
+  text-align: center;
+  background: var(--fill-1);
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.map-papers > button[aria-checked='true'] {
+  outline: 2px solid var(--text-primary);
+}
+.map-papers canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+@media (max-width: 900px) {
+  .modal-card.map-new {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  .map-new .map-papers {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Finding things on a map */
+.map-search {
+  position: relative;
+  flex: 0 1 250px;
+  min-width: 140px;
+}
+.map-search > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 6px 0 12px;
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+  border-radius: 12px;
+  box-shadow: var(--shadow-float);
+  cursor: text;
+}
+.map-search > label:focus-within {
+  outline: 2px solid var(--accent-teal);
+}
+.map-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-primary);
+  background: none;
+  border: 0;
+  outline: none;
+}
+.map-search input::placeholder {
+  color: var(--text-secondary);
+}
+.map-search .icon-btn {
+  width: 26px;
+  height: 26px;
+}
+.map-found {
+  position: absolute;
+  top: 44px;
+  left: 0;
+  z-index: 5;
+  width: max(100%, 320px);
+  max-height: 340px;
+  padding: 6px;
+  overflow-y: auto;
+  background: var(--bg-elevated);
+  border-radius: 12px;
+  box-shadow: var(--shadow-float);
+}
+.map-embed .map-found {
+  max-height: 250px;
+}
+.map-found > button {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 9px;
+  color: var(--text-primary);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.map-found > button:is(:hover, [aria-selected='true']) {
+  background: var(--fill-1);
+}
+.map-found svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-secondary);
+}
+.map-found span {
+  min-width: 0;
+}
+.map-found :is(b, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.map-found b {
+  font-size: 13px;
+  font-weight: 500;
+}
+.map-found small {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.map-found p {
+  margin: 0;
+  padding: 8px 9px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.map-buttons > .icon-btn.active {
+  background: var(--fill-2);
+}
+
+/* A map inside a note */
+.map-embed {
+  position: relative;
+  overflow: hidden;
+  container-type: inline-size;
+  font-family: var(--font-ui, inherit);
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-primary);
+  background: var(--bg-editor);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  user-select: none;
+}
+.map-embed:focus-within {
+  border-color: var(--accent-teal);
+}
+.map-embed .map-stage > canvas:focus-visible {
+  outline: none;
+}
+.map-embed .map-top {
+  inset: 8px 8px auto;
+}
+.map-embed :is(.map-search, .map-buttons) {
+  opacity: 0;
+}
+html[data-motion='on'] .map-embed :is(.map-search, .map-buttons) {
+  transition: opacity 0.15s;
+}
+.map-embed:is(:hover, :focus-within) :is(.map-search, .map-buttons) {
+  opacity: 1;
+}
+.map-embed .map-search {
+  flex-basis: 210px;
+}
+.map-embed .map-search > label {
+  height: 34px;
+}
+.map-embed .map-buttons {
+  padding: 3px;
+}
+.map-embed .map-buttons .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+.map-embed p {
+  margin: 0;
+}
+.map-grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  height: 6px;
+  cursor: ns-resize;
+  touch-action: none;
 }
 @container (max-width: 700px) {
   .map-panel,
@@ -628,7 +935,7 @@ html[data-motion='on'] .map-tip {
     height: 44%;
   }
   .map-tip {
-    top: 58px;
+    min-width: 0;
     max-width: calc(100% - 24px);
   }
 }
@@ -638,10 +945,10 @@ html[data-appearance='eink'] .map-stage > canvas {
 html[data-appearance='eink'] .map-veil {
   background: #fff;
 }
-html[data-appearance='eink'] :is(.map-stamps > button, .map-packrow > img, .map-kinds canvas, .map-swatches i) {
+html[data-appearance='eink'] :is(.map-stamps > button, .map-packrow > img, .map-kinds canvas, .map-swatches i, .map-papers canvas, .map-new-picture canvas) {
   filter: grayscale(1) contrast(1.25);
 }
-html[data-appearance='eink'] :is(.map-crumbs, .map-buttons, .map-tip, .map-panel, .map-dock, .map-card, .map-need) {
+html[data-appearance='eink'] :is(.map-crumbs, .map-buttons, .map-tip, .map-panel, .map-dock, .map-card, .map-need, .map-search > label, .map-found) {
   border: 1px solid var(--border-strong);
   box-shadow: none;
 }

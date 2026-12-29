@@ -6,11 +6,16 @@ Draw the maps of your world in Osmium, put your notes on them, and let the map w
 
 **+ above the files → New map**, or **New map** in the command palette (Ctrl+P).
 
+The window shows the map you will get. **Try another** makes other land with the same choices.
+
 | Choice | What it does |
 | --- | --- |
-| World, Region, Town | Sets the size of roads and drawings, and the width in kilometres (you can change the width later under Roads) |
-| 8K, 4K | 7680 × 4320 or 3840 × 2160 pixels. 8K is the largest and has four times the room |
-| Open sea, Random land, All land | What is there when you start |
+| World, Region, Town | Sets the size of roads and drawings, and a fitting width in kilometres |
+| Random land, Open sea, All land | What is there when you start |
+| Large, Medium | 7680 × 4320 or 3840 × 2160 pixels. Large has four times the room |
+| Width in km | Roads, travel times and scales use it. You can change it later under Map settings |
+| Paper | What the map is drawn on. You can change it later |
+| Compass and scales | Puts them in the corners |
 
 ## Tools
 
@@ -25,13 +30,26 @@ The tools are at the bottom; their settings are on the right. The letter is the 
 | **Water** (W) | Lakes and swamps with a brush. A spring sends a river downhill from where you click. You can also draw a river by hand, or remove one |
 | **Paint** (P) | Meadow, forest, desert, mountains, hills, savanna, farmland, jungle, marsh, swamp, moor, tundra, snow, ash, earth or bare paper. Trees, peaks and dunes grow in the paint |
 | **Roads** (R) | Click start and end: Osmium finds a way around mountains and along roads that are there, and says how long it takes on foot. Or draw by hand. Also walls and sea routes |
-| **Stamps** (S) | Place one, scatter many, line them up along a road, or put down a whole village, town or city |
+| **Stamps** (S) | Place one, scatter many, line them up along a road, or put down a whole village, town or city. **Compass and scale** has a compass rose, a wind rose, a north arrow and scales across and down; their kilometres always fit the map |
 | **Quill** (Q) | Draw anything |
 | **Borders** (B) | Draw around a kingdom, a province or a forest and name it |
 | **Places** (O) | Name a spot, and link another map to it |
 | **Notes** (N) | Put notes on the map |
 
 Ctrl+Z and Ctrl+Y undo and redo. `[` and `]` change the brush, `0` shows the whole map, the arrow keys move it, Esc goes back.
+
+The buttons at the top right undo, redo, show or hide the borders, open the note about this map, open **Map settings**, show the whole map and save a picture. Whether borders are shown is your own choice; it isn't saved in the map.
+
+## Map settings
+
+- **Paper:** old paper, parchment, white paper, linen, laid paper, kraft, sea chart or graph paper.
+- **Coastline shadow:** darkens the water along the coasts and the edge of the land. *Standard* is the look without extra shadow.
+- **Width in km**, and whether trees and hills grow in the paint.
+- **Show in the gallery**, and the **note about this map**.
+
+## Find something
+
+The field at the top left (Ctrl+F) finds notes, places and borders. Pick one, and the map moves there and shows what is at that spot. Results on other maps are listed below; picking one travels to that map.
 
 Land, Terrain, Water and Paint have four brush shapes: **Smooth**, **Rough**, **Jagged** (deep inlets) and **Islands** (scattered pieces).
 
@@ -68,6 +86,25 @@ When you move or rename a place, a border or a map, the tags follow. Osmium only
 
 Under **Places**, pick a place and choose the map behind it, or make a new one. In Look, clicking that place zooms in to the point, fades out and shows the next map. The names at the top left lead back.
 
+## Maps in notes
+
+Put the link to a map on a line of its own, and the note shows the map:
+
+```
+[[Aethelgard.osmap]]
+[[Aethelgard.osmap#Virelia Spire]]
+```
+
+Dragging a map from the file list into a note does the same. After the `#` you can name a place or border to start at. The pin on the map writes the part you see into the link, so that everyone starts there.
+
+Drag to move and click once to scroll inside the map; until then, scrolling moves the note. Searching, clicking notes and travelling into linked maps work too. Double-click opens the map in its own tab.
+
+## The note about a map, and the gallery
+
+Every new map gets a note with its name for general information, with the map in it. The notebook button opens it; for older maps it makes one. Under **Map settings** you can choose another note.
+
+In the gallery, **Maps** chooses which maps are shown. Click a map to see it with its note beside it, and double-click to open it.
+
 ## Stamps
 
 The starter set has 43 stamps. Eleven more packs are free downloads under **Stamps → Get more stamps**: mountains and terrain, woods and wildlife, villages and towns, ruins, harbors, desert cities, marble, the frozen north, eastern courts, marshes and beasts. They are kept on your computer, not in the vault.
@@ -87,4 +124,5 @@ Everyone can draw on a map at the same time and sees the others' pointers. If tw
 - Maps need WebGL 2, which computers of the last ten years have.
 - A full 8K world takes about 0.8 MB, plus about 50 bytes for each stamp.
 - With Interface motion off, in E-ink or with reduced motion in your system, maps change without zooming and marbles land at once.
-- Claude can read and build maps with the `osmium_map` tool. See [MCP.md](MCP.md).
+- Paper, coastline shadow and the note about a map came with 0.31. In a live session, everyone should have 0.31 or newer: older versions drop these settings when they save the map.
+- Claude can look at, search and build maps with the `osmium_map` tool. See [MCP.md](MCP.md).

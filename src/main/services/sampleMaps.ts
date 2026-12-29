@@ -2,12 +2,16 @@
 import { blur, chaikin, insidePolygon, step, type Pt } from '../../shared/map/mapMath';
 import { commitMap, emptyMap, serializeMap, takeLists } from '../../shared/map/mapDoc';
 import type { MapDoc, MapPlace, MapRoad, MapStamp, RoadKind } from '../../shared/map/mapTypes';
+import { aboutText } from '../../shared/map/about';
+import { cornerNotations } from '../../shared/map/notations';
 import { withGround } from '../../shared/map/newMap';
 import { packOf, STARTER_PACK, standIn } from '../../shared/map/stamps';
 import { CHANNELS, LAND_INDEX, World } from '../../shared/map/world';
 import recipe from './sampleMaps.json';
 
+const WORLD = '06 - Maps/Aethelgard.osmap';
 const TOWN = '06 - Maps/Virelia Spire.osmap';
+const ABOUT = { world: '06 - Maps/Aethelgard.md', town: '06 - Maps/Virelia Spire map.md' };
 const pairs = (flat: readonly number[], n = 2) => Array.from({ length: flat.length / n }, (_, i) => flat.slice(i * n, i * n + n));
 const own = (n: string) => (packOf(n) === STARTER_PACK ? n : standIn(n));
 const ids = (prefix: string) => { let i = 0; return () => `${prefix}${(i++).toString(36)}`; };
@@ -37,7 +41,8 @@ function world(): MapDoc {
   return withGround({
     ...blank,
     rivers,
-    stamps: things,
+    settings: { ...blank.settings, about: ABOUT.world, gallery: true },
+    stamps: [...things, ...cornerNotations(blank.w, blank.h, id)],
     roads: ways,
     places: list,
     borders: [{ id: id(), name: 'Northern Reach', p: reach, c: 1 }],
@@ -52,7 +57,7 @@ function town(): MapDoc {
   const t = recipe.town;
   const id = ids('t');
   const blank = emptyMap(t.w, t.h, 77, 'sample-town');
-  const settings = { ...blank.settings, sym: 2, km: 0.0006, grow: false, water: false, smooth: true };
+  const settings = { ...blank.settings, sym: 2, km: 0.0006, grow: false, water: false, smooth: true, about: ABOUT.town, gallery: true };
   const w = new World(t.w, t.h, 77);
   takeLists(w, { ...blank, settings });
   const coast = pairs(t.coast);
@@ -85,7 +90,7 @@ function town(): MapDoc {
   ];
   return withGround({
     ...blank, settings, places,
-    stamps: t.stamps.map((s, i): MapStamp => ({ id: id(), n: own(String(s[0])), x: Number(s[1]), y: Number(s[2]), z: Number(s[3]), v: (i * 7) % 6, ...(/Keep|Church|Gatehouse/.test(String(s[0])) ? { big: true } : {}) })),
+    stamps: t.stamps.map((s, i): MapStamp => ({ id: id(), n: own(String(s[0])), x: Number(s[1]), y: Number(s[2]), z: Number(s[3]), v: (i * 7) % 6, ...(/Keep|Church|Gatehouse/.test(String(s[0])) ? { big: true } : {}) })).concat(cornerNotations(t.w, t.h, id)),
     rivers: [{ id: id(), k: 'drawn', p: pairs(t.river, 3) }],
     roads: [...t.roads.map((r): MapRoad => ({ id: id(), k: r[0] as RoadKind, p: pairs(r[1] as number[]) })), ...walls],
     notes: [
@@ -97,5 +102,10 @@ function town(): MapDoc {
 
 export function sampleMaps(): Record<string, string> {
   const done = (d: MapDoc) => serializeMap(commitMap(emptyMap(d.w, d.h, d.seed, d.id), d, 1));
-  return { '06 - Maps/Aethelgard.osmap': done(world()), [TOWN]: done(town()) };
+  return {
+    [WORLD]: done(world()),
+    [TOWN]: done(town()),
+    [ABOUT.world]: aboutText(WORLD, 'Two continents and a chain of islands, 960 km from west to east. The [[Northern Reach]] is cold and mountainous; the south is dry.\n\n- **Ruled from:** [[Virelia Spire]]\n- **Drawn by:** [[Archivist Corvus]]\n- **Unmapped:** everything beyond the western ice'),
+    [ABOUT.town]: aboutText(TOWN, 'The walled city around the spire, with its harbor on the river. [[Order of Vellum]] keeps the archive in the middle of the city.\n\nThe smaller lanes outside the walls are drawn from memory.'),
+  };
 }

@@ -2,7 +2,7 @@
 import { deflateSync, inflateSync } from 'fflate';
 import { rng } from './mapMath';
 import {
-  BORDER_COLORS, MAP_LISTS, ROAD_KINDS, type MapBorder, type MapDoc, type MapInk, type MapListName, type MapLists, type MapPin, type MapPlace, type MapRiver, type MapRoad,
+  BORDER_COLORS, MAP_LISTS, MAP_PAPERS, ROAD_KINDS, type MapBorder, type MapDoc, type MapInk, type MapListName, type MapLists, type MapPin, type MapPlace, type MapRiver, type MapRoad,
   type MapSettings, type MapStamp, type MapTile, type RoadKind,
 } from './mapTypes';
 import { CHANNELS, GROUND_W, World } from './world';
@@ -79,6 +79,12 @@ export function parseMap(raw: string): MapDoc | null {
   const settings: MapSettings = {
     sym: num(s.sym, 1, 0.25, 8), km: num(s.km, 0.125, 0.000001, 1000), grow: s.grow !== false, water: s.water !== false, smooth: s.smooth === true,
   };
+  const paper = MAP_PAPERS.find((p) => p.id === s.paper)?.id;
+  if (paper && paper !== 'old') settings.paper = paper;
+  const coast = Math.round(num(s.coast, 0, 0, 100));
+  if (coast) settings.coast = coast;
+  if (typeof s.about === 'string' && s.about && s.about.length < 1000) settings.about = s.about;
+  if (s.gallery === true) settings.gallery = true;
   if (modOf(s.mod) !== undefined) settings.mod = modOf(s.mod);
   const objects = <T extends { id: string }>(name: string, read: (o: Obj, id: string) => T | null): T[] =>
     unique(list(d[name], MAX_ITEMS).map((o) => { const id = isObj(o) ? idOf(o.id) : null; const v = id ? read(o as Obj, id) : null; return v && withMod(v, (o as Obj).mod); }));
@@ -555,9 +561,11 @@ export function renameInMap(raw: string, moved: ReadonlyMap<string, string>): st
   const doc = parseMap(raw);
   if (!doc) return null;
   const to = (f: string | undefined) => (f === undefined ? undefined : moved.get(f.replace(/\\/g, '/').toLowerCase()));
-  if (!doc.notes.some((n) => to(n.file)) && !doc.places.some((p) => to(p.map))) return null;
+  const about = to(doc.settings.about);
+  if (!about && !doc.notes.some((n) => to(n.file)) && !doc.places.some((p) => to(p.map))) return null;
   const next: MapDoc = {
     ...doc,
+    ...(about ? { settings: { ...doc.settings, about } } : {}),
     notes: doc.notes.map((n) => { const file = to(n.file); return file ? { ...n, file } : n; }),
     places: doc.places.map((p) => { const map = to(p.map); return map ? { ...p, map } : p; }),
   };

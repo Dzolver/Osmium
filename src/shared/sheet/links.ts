@@ -1,6 +1,10 @@
-/** Links to sheet files that stand alone on their line: notes show the sheet there. Pure. */
+/** Links to sheets and maps that stand alone on their line: notes show the file there. Pure. */
 import { parseWikiLinkContent } from '../parser/markdownParser';
+import { isMapPath } from '../map/mapTypes';
 import { isSheetPath } from './model';
+
+/** Files that a note shows in place of a link to them. */
+export const isShownPath = (p: string): boolean => isSheetPath(p) || isMapPath(p);
 
 export interface SheetLine {
   /** Of the link itself, without spaces around it. */
@@ -14,7 +18,7 @@ export interface SheetLine {
   embed: boolean;
 }
 
-const MAYBE = /\.(?:xlsx|xlsm|csv|tsv)\b/i;
+const MAYBE = /\.(?:xlsx|xlsm|csv|tsv|osmap)\b/i;
 const LINE = /^( {0,3})(!?)\[\[([^[\]\r\n]+)\]\][ \t]*$/;
 
 export function sheetLines(text: string): SheetLine[] {
@@ -32,7 +36,7 @@ export function sheetLines(text: string): SheetLine[] {
       const m = LINE.exec(line);
       if (m) {
         const link = parseWikiLinkContent(m[3]);
-        if (isSheetPath(link.target)) {
+        if (isShownPath(link.target)) {
           const from = at + m[1].length;
           out.push({ from, to: from + m[2].length + m[3].length + 4, file: link.target, target: link.heading ?? '', alias: link.alias, embed: m[2] === '!' });
         }

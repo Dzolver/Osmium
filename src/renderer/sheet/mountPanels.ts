@@ -1,15 +1,21 @@
 import { getPosixBasename } from '../../shared/constants';
+import { isMapPath } from '../../shared/map/mapTypes';
+import { MapEmbedPanel } from '../map/MapEmbedPanel';
 import { SheetPanel, type SheetPanelOptions } from './SheetPanel';
+
+/** Sheets and maps are shown the same way. */
+type Panel = SheetPanel | MapEmbedPanel;
+const newPanel = (o: SheetPanelOptions): Panel => (isMapPath(o.path) ? new MapEmbedPanel(o) : new SheetPanel(o));
 
 /** Put sheets where a rendered note has their placeholders. Returns what takes them away again. */
 export function mountSheetPanels(root: HTMLElement, notePath: string, onOpen: (path: string) => void, before: (path: string) => number = () => 0): () => void {
   const seen = new Map<string, number>();
-  const panels: SheetPanel[] = [];
+  const panels: Panel[] = [];
   root.querySelectorAll<HTMLElement>('[data-sheet-path]').forEach((slot) => {
     const path = slot.dataset.sheetPath!;
     const n = seen.get(path) ?? before(path);
     seen.set(path, n + 1);
-    const panel = new SheetPanel({ path, name: getPosixBasename(path), target: slot.dataset.sheetTarget ?? '', slot: `${notePath}#${n}`, onOpen });
+    const panel = newPanel({ path, name: getPosixBasename(path), target: slot.dataset.sheetTarget ?? '', slot: `${notePath}#${n}`, onOpen });
     slot.replaceChildren(panel.el);
     panels.push(panel);
   });
@@ -20,8 +26,8 @@ export function mountSheetPanels(root: HTMLElement, notePath: string, onOpen: (p
  * Panels of the editor. CodeMirror makes a line's elements anew when the cursor enters or leaves it, so a panel is
  * kept for a moment and used again.
  */
-const resting = new Map<string, { panel: SheetPanel; timer: ReturnType<typeof setTimeout> }>();
-const owners = new WeakMap<HTMLElement, { key: string; panel: SheetPanel }>();
+const resting = new Map<string, { panel: Panel; timer: ReturnType<typeof setTimeout> }>();
+const owners = new WeakMap<HTMLElement, { key: string; panel: Panel }>();
 const keyOf = (o: SheetPanelOptions) => `${o.path}\n${o.slot}`;
 
 export function takePanel(o: SheetPanelOptions): HTMLElement {
@@ -33,7 +39,7 @@ export function takePanel(o: SheetPanelOptions): HTMLElement {
     old.panel.update(o);
     return old.panel.el;
   }
-  const panel = new SheetPanel(o);
+  const panel = newPanel(o);
   owners.set(panel.el, { key, panel });
   return panel.el;
 }

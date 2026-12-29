@@ -2,6 +2,17 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.31.0 — Maps in Notes (2026-12-29)
+
+- **Find on the map:** New: search notes, places and borders in the map and go straight to them, also on other maps. Ctrl+F opens it. A button shows or hides the borders.
+- **Compass and scales:** New under Stamps: compass rose, wind rose, north arrow and scales across and down. The kilometres always fit the map.
+- **Paper and coast:** New: eight kinds of paper, such as parchment, linen, sea chart and graph paper. Coastline shadow makes the coasts stand out more. Both are under Map settings, at the top right of a map.
+- **New map window:** Larger and clearer, with a picture of the map you will get. Try another until you like the land, and set the paper and the width in km before you start.
+- **Maps in notes:** New: put `[[World.osmap]]` alone on a line to show the map in the note. Drag, zoom, search and travel in it. The pin sets where it starts.
+- **Notes about maps, gallery:** New: every map has its own note for general information. Add maps to the gallery with the Maps button: click a map to read its note, double-click to open it.
+- **Tour:** The tour now covers sheets and maps, fills most of the window at any size, and lets you jump to a part. Osmium opens in a window that fits your screen.
+- **Claude (MCP):** osmium_map can now list and find maps, see them as pictures, measure routes, open a place for you, change paper, borders and stamps, and write the note about a new map.
+
 ## 0.30.0 — Maps (2026-12-29)
 
 - **Maps:** New: draw maps of your world with ink and watercolor on old paper, up to 8K. Choose New map in the file list or the command palette.

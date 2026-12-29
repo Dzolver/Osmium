@@ -127,6 +127,7 @@ beforeAll(async () => {
       saveImage: async (bytes) =>
         (await vault.writeNewBinaryFile(`Attachments/test-${Date.now()}${sniffImageType(bytes)}`, Buffer.from(bytes))).path,
       deleteImage: async (p) => void (await vault.deletePermanently(p)),
+      galleryMaps: async () => [{ path: 'Maps/World.osmap', about: 'Maps/World.md' }],
       setAppearance: async (p) => ({ style: p.style ?? 'flat', editorFont: p.editorFont ?? 'inter' }),
       setCalendar: async (calendar) => {
         await vault.saveVaultConfig({ ...vault.getConfig()!, chronology: { calendar } });
@@ -265,6 +266,43 @@ describe('Osmium MCP bridge (end-to-end)', () => {
       expect((await call({ path: 'World', op: 'edit', ...bad })).isError).toBe(true);
     expect((await client.callTool({ name: 'osmium_write_note', arguments: { path: 'Maps/World.osmap', content: 'text' } })).isError).toBe(true);
     expect((await client.callTool({ name: 'osmium_read_note', arguments: { path: 'Maps/World.osmap' } })).isError).toBe(true);
+    await client.close();
+  }, 60_000);
+
+  it('0.31: finds, measures, shows and decorates maps, and describes them', async () => {
+    const client = await connect();
+    const call = async (args: Record<string, unknown>) => client.callTool({ name: 'osmium_map', arguments: args });
+    const read = async () => JSON.parse(textOf(await call({ path: 'Maps/Isle', op: 'read' })));
+    let r = await call({
+      path: 'Maps/Isle', op: 'create', scale: 'region', start: 'land', seed: 4, kmWide: 100, paper: 'linen', coastShadow: 40, gallery: true, corners: true, description: 'An island of **salt**.',
+      addPlaces: [{ name: 'Saltmere', x: 900, y: 900 }, { name: 'Fen Gate', x: 1700, y: 1000 }], addBorders: [{ name: 'Salt March', points: [[300, 300], [2200, 300], [2200, 1800], [300, 1800]] }], putNotes: [{ note: 'Aria', at: 'Saltmere' }],
+      scatterStamps: [{ stamp: 'Oak', points: [[2600, 500], [3000, 900]], radius: 200 }], addLines: [{ points: [[100, 100], [300, 200], [500, 100]] }], addStamps: [{ stamp: 'Scale across', x: 1000, y: 1500, size: 60 }],
+    });
+    expect(r.isError, textOf(r)).toBeFalsy();
+    let m = await read();
+    expect(m).toMatchObject({ about: 'Maps/Isle.md', inGallery: true, paper: 'linen', coastShadow: 40 });
+    expect(m.compassAndScales).toHaveLength(4);
+    expect(m.compassAndScales.find((c: { at: number[] }) => c.at[0] === 1000).shows).toBe('5 km');
+    expect(m.lines).toHaveLength(1);
+    expect(m.stamps).toBeGreaterThan(12);
+    const about = await vault.readFile('Maps/Isle.md');
+    expect(about).toContain('[[Maps/Isle.osmap]]');
+    expect(about).toContain('An island of **salt**.');
+    expect(JSON.parse(textOf(await call({ op: 'list' }))).maps.find((q: { path: string }) => q.path === 'Maps/Isle.osmap')).toMatchObject({ places: 2, borders: ['Salt March'], inGallery: true });
+    const found = JSON.parse(textOf(await call({ op: 'find', query: 'salt' }))).found;
+    expect(found.map((f: { kind: string; name: string }) => `${f.kind} ${f.name}`)).toEqual(expect.arrayContaining(['place Saltmere', 'border Salt March']));
+    expect(found.find((f: { kind: string }) => f.kind === 'place').location).toBe('Isle > Salt March > Saltmere');
+    const way = JSON.parse(textOf(await call({ path: 'Isle', op: 'route', from: 'Saltmere', to: 'Fen Gate' })));
+    expect(way.km).toBeGreaterThanOrEqual(way.straightKm - 0.2);
+    r = await call({ path: 'Isle', op: 'edit', updateBorders: [{ border: 'salt march', name: 'Salt Coast', color: 'Green' }], removeStamps: [{ x: 2800, y: 700, radius: 900, stamp: 'oak' }], paper: 'old', coastShadow: 0, gallery: false, naturalRivers: false, removeIds: [m.lines[0].id, m.compassAndScales[0].id] });
+    expect(r.isError, textOf(r)).toBeFalsy();
+    m = await read();
+    expect(m).toMatchObject({ inGallery: false, paper: 'old', coastShadow: 0, stamps: 3, lines: [], rivers: [] });
+    expect(m.borders[0]).toMatchObject({ name: 'Salt Coast', color: 'Green' });
+    r = await call({ path: 'Isle', op: 'edit', naturalRivers: true });
+    expect((await read()).rivers.length).toBeGreaterThan(1);
+    expect((await call({ path: 'Isle', op: 'show', at: 'Nowhere' })).isError).toBe(true);
+    expect((await call({ op: 'read' })).isError).toBe(true);
     await client.close();
   }, 60_000);
 

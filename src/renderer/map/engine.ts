@@ -5,14 +5,18 @@
 import { bordersAt, locationTag, mapName, pinNames, spotOf } from '../../shared/map/locations';
 import { newMapId } from '../../shared/map/mapDoc';
 import { chaikin, clamp, polygonArea, polygonMiddle, relax, resample, simplify, step, type Pt } from '../../shared/map/mapMath';
-import { BORDER_COLORS, type MapBorder, type MapInk, type MapLand, type MapPin, type MapPlace, type MapRiver, type MapRoad, type MapStamp, type RoadKind } from '../../shared/map/mapTypes';
+import { BORDER_COLORS, type MapBorder, type MapInk, type MapLand, type MapPin, type MapPlace, type MapRiver, type MapRoad, type MapSettings, type MapStamp, type RoadKind } from '../../shared/map/mapTypes';
+import { isNotation, notationReach } from '../../shared/map/notations';
 import { AFLOAT, packOf, settlement, STARTER_PACK, type Settlement } from '../../shared/map/stamps';
 import type { BrushShape, Terrain, Way, World } from '../../shared/map/world';
 import { motionAllowed } from '../theme/motion';
 import { Ink, INK, pen } from './ink';
 import { marble, rollMarbles, type Marble } from './marbles';
 import { acquireMap, releaseMap, type MapChange, type MapFile, type MapFileHooks } from './mapFile';
-import { Paint, type MapView2D } from './paint';
+import { drawNames, tag, type Hit, type Label } from './labels';
+import { mapPrefs } from './mapPrefs';
+import { Paint, SharedPaint, type MapView2D, type Painter } from './paint';
+import { paperOf } from './papers';
 import { stamps } from './stampStore';
 
 export type Tool = 'look' | 'marbles' | 'land' | 'terrain' | 'water' | 'paint' | 'roads' | 'stamps' | 'quill' | 'borders' | 'places' | 'notes';
@@ -85,7 +89,6 @@ export interface Stop {
   view: MapView2D;
   close: MapView2D;
 }
-type Hit = { kind: 'place'; place: MapPlace } | { kind: 'badge'; place: MapPlace } | { kind: 'border'; border: MapBorder } | { kind: 'pins'; pins: MapPin[] };
 type Box = [number, number, number, number];
 interface Gesture {
   kind: 'pan' | 'pinch' | Tool;
@@ -107,10 +110,14 @@ export interface EngineHooks extends MapFileHooks {
   exists: (path: string) => boolean;
   onPointer: (x: number | null, y: number | null) => void;
   onTravel: (trail: readonly Stop[], path: string) => void;
+  /** A small view inside a note or dialog: it shares the graphics context with the others. */
+  small?: boolean;
+  /** False: the wheel scrolls what is around the map instead. */
+  wheel?: (e: WheelEvent) => boolean;
+  onDoubleClick?: () => void;
 }
 
 const RED = '#a2382b';
-const FELL = '"IM Fell English", Georgia, serif';
 const LINEAR = (t: number) => t;
 const INOUT = (t: number) => t * t * (3 - 2 * t);
 const sleep = () => new Promise<void>((r) => setTimeout(r));
@@ -141,7 +148,9 @@ export class MapEngine {
   private readonly inkCanvas: HTMLCanvasElement;
   private readonly top: HTMLCanvasElement;
   private readonly veil: HTMLDivElement;
-  private readonly paint: Paint;
+  private readonly paint: Painter;
+  /** The way to something that was looked up; taking the map in hand ends it. */
+  private flight: object | null = null;
   private readonly ink = new Ink();
   private W = 0;
   private H = 0;
@@ -155,7 +164,7 @@ export class MapEngine {
   private throwing: { m: Marble[]; t: number; phase: 'roll' | 'spread'; n: number; fresh: boolean } | null = null;
   private last: { at: Pt; v: Pt; step: object | null; file: MapFile } | null = null;
   private nextVariant = 0;
-  private labels: Array<{ b: Box; hit: Hit }> = [];
+  private labels: Label[] = [];
   private pinSpots: Array<{ x: number; y: number; pins: MapPin[] }> = [];
   private touches = new Map<number, { x: number; y: number }>();
   private dirty = { gl: true, ink: true, top: true };
@@ -180,7 +189,7 @@ export class MapEngine {
     this.veil = document.createElement('div');
     this.veil.className = 'map-veil';
     stage.append(this.veil);
-    this.paint = new Paint(this.paper);
+    this.paint = hooks.small ? new SharedPaint(this.paper) : new Paint(this.paper);
     const on = <K extends keyof HTMLElementEventMap>(el: HTMLElement, type: K, fn: (e: HTMLElementEventMap[K]) => void, opts?: AddEventListenerOptions) => {
       el.addEventListener(type, fn, opts);
       this.off.push(() => el.removeEventListener(type, fn, opts));
@@ -198,9 +207,12 @@ export class MapEngine {
       this.redrawTop();
     });
     on(this.top, 'contextmenu', (e) => e.preventDefault());
+    on(this.top, 'dblclick', () => this.hooks.onDoubleClick?.());
     on(this.top, 'wheel', (e) => {
+      if (this.hooks.wheel && !this.hooks.wheel(e)) return;
       e.preventDefault();
       if (this.busy) return;
+      this.flight = null;
       const p = this.pos(e);
       this.zoom(Math.exp(-clamp(e.deltaY * (e.deltaMode ? 30 : 1), -160, 160) * (e.ctrlKey ? 0.009 : 0.0022)), p.x, p.y);
     }, { passive: false });
@@ -236,6 +248,10 @@ export class MapEngine {
     const size = new ResizeObserver(() => this.resize());
     size.observe(stage);
     this.off.push(() => size.disconnect());
+    this.off.push(mapPrefs.subscribe(() => {
+      this.syncBorders();
+      this.emit();
+    }));
     this.off.push(stamps.subscribe(() => {
       if (!this.file) return;
       this.ink.dirty();
@@ -289,7 +305,8 @@ export class MapEngine {
       if (k === 'road' && v === 'wall' && this.o.roadMode === 'find') this.o.roadMode = 'draw';
       if (k === 'roadMode' && v === 'find' && this.o.road === 'wall') this.o.road = 'road';
     }
-    if (k === 'stamp' && (this.o.stampMode === 'remove' || String(v).startsWith('@'))) this.o.stampMode = 'one';
+    if (k === 'stamp' && (this.o.stampMode === 'remove' || String(v).startsWith('@') || isNotation(String(v)))) this.o.stampMode = 'one';
+    if (k === 'stampMode' && v !== 'one' && isNotation(this.o.stamp)) this.o.stamp = 'Cottage';
     this.redrawTop();
     this.emit();
   }
@@ -307,14 +324,14 @@ export class MapEngine {
 
   /** On a wide screen the map makes room for the tool settings. */
   private side(): number {
-    return this.tool !== 'look' && this.W > 760 ? 322 : 0;
+    return (this.tool !== 'look' || this.setup) && this.W > 760 ? 322 : 0;
   }
   fit(m: { w: number; h: number } = this.world): number {
-    return Math.max(0.01, Math.min((this.W - this.side()) / m.w, (this.H - 76) / m.h) * 0.985);
+    return Math.max(0.01, Math.min((this.W - this.side()) / m.w, (this.H - (this.hooks.small ? 0 : 76)) / m.h) * 0.985);
   }
   private centre(m: { w: number; h: number }, z: number, at?: Pt): MapView2D {
     const [x, y] = at ?? [m.w / 2, m.h / 2];
-    return { z, x: x - (this.W - (at ? 0 : this.side())) / 2 / z, y: y - (this.H - (at ? 0 : 66)) / 2 / z };
+    return { z, x: x - (this.W - (at ? 0 : this.side())) / 2 / z, y: y - (this.H - (at || this.hooks.small ? 0 : 66)) / 2 / z };
   }
   toMap = (x: number, y: number): Pt => [this.view.x + x / this.view.z, this.view.y + y / this.view.z];
   toScreen = (x: number, y: number): Pt => [(x - this.view.x) * this.view.z, (y - this.view.y) * this.view.z];
@@ -349,10 +366,90 @@ export class MapEngine {
     this.closeCard();
     this.moved();
   }
-  private isWhole(): boolean {
+  /** The whole map is in view, as `whole()` puts it. */
+  isWhole(): boolean {
     const c = this.centre(this.world, this.fit());
     const v = this.view;
     return Math.abs(v.z / c.z - 1) < 0.01 && Math.abs(v.x - c.x) * v.z < 4 && Math.abs(v.y - c.y) * v.z < 4;
+  }
+  /** Bring a part of the map into view, `room` map pixels wide and high. */
+  private async fly(at: Pt, z: number): Promise<boolean> {
+    const mine = (this.flight = {});
+    const b = this.centre(this.world, clamp(z, this.fit() * 0.7, 3), at);
+    const a = { ...this.view };
+    const far = Math.hypot(b.x + this.W / 2 / b.z - a.x - this.W / 2 / a.z, b.y + this.H / 2 / b.z - a.y - this.H / 2 / a.z) * Math.min(a.z, b.z);
+    if (motionAllowed() && (far > 3 || Math.abs(Math.log(b.z / a.z)) > 0.02))
+      await this.animate(clamp(420 + far * 0.5, 420, 1100), (t) => { if (this.flight === mine) this.glide(a, b, t); }, INOUT);
+    if (this.flight !== mine || this.dead) return false;
+    this.flight = null;
+    Object.assign(this.view, b);
+    this.hold();
+    this.moved();
+    return true;
+  }
+  /** Go to a place, border or note on this map and show what is there. */
+  async reveal(p: NonNullable<Picked>): Promise<void> {
+    const it = this.find(p);
+    if (!it || this.busy) return;
+    if (this.tool !== 'look') this.pick('look');
+    this.setup = false;
+    this.closeCard();
+    this.say('');
+    this.picked = p;
+    let at: Pt;
+    let z = clamp(this.fit() * 4, 0.4, 0.85);
+    if (p.kind === 'border') {
+      const xs = (it as MapBorder).p.map((q) => q[0]);
+      const ys = (it as MapBorder).p.map((q) => q[1]);
+      const [x0, y0, x1, y1] = [xs.reduce((a, b) => Math.min(a, b)), ys.reduce((a, b) => Math.min(a, b)), xs.reduce((a, b) => Math.max(a, b)), ys.reduce((a, b) => Math.max(a, b))];
+      at = [(x0 + x1) / 2, (y0 + y1) / 2];
+      z = Math.min(this.W / (x1 - x0), this.H / (y1 - y0)) * 0.72;
+    } else if (p.kind === 'place') at = [...spotOf(it as MapPlace)];
+    else at = [(it as MapPin).x, (it as MapPin).y];
+    this.redrawTop();
+    if (!(await this.fly(at, z)) || !this.find(p)) return;
+    this.openCard(p.kind === 'border' ? { kind: 'border', id: p.id, at: polygonMiddle((it as MapBorder).p) } : p.kind === 'place' ? { kind: 'place', id: p.id, at } : { kind: 'notes', pins: [p.id], at });
+  }
+  /** Go to something on another map, by way of the place that leads there if there is one. */
+  async goTo(path: string, what: { kind: 'note' | 'place' | 'border'; name: string }): Promise<void> {
+    if (this.busy) return;
+    const low = path.toLowerCase();
+    if (low !== this.file.path.toLowerCase()) {
+      if (this.tool !== 'look') this.pick('look');
+      const door = this.doc.places.find((p) => p.map?.toLowerCase() === low);
+      await this.travel(door ?? { id: '', name: '', x: this.view.x + this.W / 2 / this.view.z, y: this.view.y + this.H / 2 / this.view.z, r: 1, map: path });
+    }
+    if (this.dead || this.file.path.toLowerCase() !== low) return;
+    const name = what.name.toLowerCase();
+    if (name.startsWith('@')) return void this.startAt(name);
+    const at = (kind: 'pin' | 'place' | 'border', id: string | undefined) => (id === undefined ? null : { kind, id });
+    const place = at('place', this.doc.places.find((p) => p.name.toLowerCase() === name)?.id);
+    const border = at('border', this.doc.borders.find((b) => b.name.toLowerCase() === name)?.id);
+    const found = what.kind === 'note' ? at('pin', this.doc.notes.find((n) => n.file.toLowerCase() === name)?.id) : what.kind === 'place' ? place ?? border : border ?? place;
+    if (found) await this.reveal(found);
+  }
+  /** Start at what the link in a note names: a place or border, or `@x,y,width` in map pixels. */
+  startAt(target: string): boolean {
+    const m = /^@(-?[\d.]+),(-?[\d.]+),([\d.]+)$/.exec(target.trim());
+    if (m) {
+      Object.assign(this.view, this.centre(this.world, clamp(this.W / Math.max(1, Number(m[3])), this.fit() * 0.7, 3), [Number(m[1]), Number(m[2])]));
+    } else {
+      const low = target.trim().toLowerCase();
+      const place = this.doc.places.find((p) => p.name.toLowerCase() === low);
+      const border = place ? undefined : this.doc.borders.find((b) => b.name.toLowerCase() === low);
+      if (!low || (!place && !border)) return false;
+      const xs = border?.p.map((q) => q[0]) ?? [];
+      const wide = border ? xs.reduce((a, b) => Math.max(a, b)) - xs.reduce((a, b) => Math.min(a, b)) : 0;
+      Object.assign(this.view, this.centre(this.world, border ? clamp((this.W / wide) * 0.75, this.fit(), 3) : clamp(this.fit() * 3.2, 0.3, 0.85), place ? [...spotOf(place)] : polygonMiddle(border!.p)));
+    }
+    this.hold();
+    this.moved();
+    return true;
+  }
+  /** The part in view, as `startAt` reads it. */
+  get where(): string {
+    const { view: v, W, H } = this;
+    return `@${Math.round(v.x + W / 2 / v.z)},${Math.round(v.y + H / 2 / v.z)},${Math.round(W / v.z)}`;
   }
   showPoint(x: number, y: number): void {
     Object.assign(this.view, this.centre(this.world, clamp(this.fit() * 4, 0.4, 0.85), [x, y]));
@@ -373,6 +470,37 @@ export class MapEngine {
     if (was) Object.assign(this.view, this.centre(this.world, this.fit()));
     this.hold();
     this.moved();
+  }
+
+  /** Borders are drawn unless this person switched them off; the border tool always shows them. */
+  get bordersOn(): boolean {
+    return mapPrefs.borders || this.tool === 'borders';
+  }
+  private syncBorders(): void {
+    if (this.ink.borders === this.bordersOn) return;
+    this.ink.borders = this.bordersOn;
+    if (this.card?.kind === 'border' && !this.bordersOn) this.card = null;
+    if (!this.file) return;
+    this.ink.dirty();
+    this.moved();
+  }
+  /** Show other settings for a moment, while a slider moves. `null` goes back to the map's own. */
+  preview(change: Partial<MapSettings> | null): void {
+    this.world.settings = change ? { ...this.doc.settings, ...change } : this.doc.settings;
+    this.dirty.gl = this.dirty.top = true;
+    this.ask();
+  }
+
+  /** The settings of the map are open beside it. */
+  setup = false;
+  openSetup(on: boolean): void {
+    if (this.busy || on === this.setup) return;
+    if (on && this.tool !== 'look') this.pick('look');
+    const whole = this.isWhole();
+    this.setup = on;
+    if (on) this.say('');
+    if (whole) this.whole();
+    this.emit();
   }
 
   // ---- Frames ----
@@ -456,108 +584,12 @@ export class MapEngine {
     if (this.pointer && !this.busy) this.cursor(c, this.pointer.x, this.pointer.y);
   }
 
-  private free(b: Box): boolean {
-    return !this.labels.some((l) => l.b[0] < b[0] + b[2] && l.b[0] + l.b[2] > b[0] && l.b[1] < b[1] + b[3] && l.b[1] + l.b[3] > b[1]);
-  }
   /** Names of borders and places. `scale` is set when drawing the picture file. */
   private names(c: CanvasRenderingContext2D, scale?: number): void {
-    this.labels = [];
-    const { doc, view, W, H } = this;
-    const big = clamp((view.z / this.fit()) ** 0.22, 0.85, 1.35) * (scale ?? 1);
-    const pick = scale ? null : this.picked;
-    c.textAlign = 'center';
-    c.textBaseline = 'alphabetic';
-    c.lineJoin = 'round';
-    if (this.tool === 'places' && !scale)
-      for (const p of doc.places) {
-        const [x, y] = this.toScreen(...spotOf(p));
-        c.fillStyle = RED;
-        c.strokeStyle = '#f6ead2';
-        c.lineWidth = 2;
-        c.beginPath();
-        c.arc(x, y + (p.at ? 0 : 9), 5, 0, 7);
-        c.fill();
-        c.stroke();
-      }
-    const notes = new Map<string, number>();
-    if (!scale) for (const n of doc.notes) if (n.place) notes.set(n.place, (notes.get(n.place) ?? 0) + 1);
-    const chosen = (id: string) => pick?.id === id;
-    const order = [...doc.places].sort(
-      (a, b) => Number(chosen(b.id)) - Number(chosen(a.id)) || Number(Boolean(b.map)) - Number(Boolean(a.map)) || b.r - a.r || Number(notes.has(b.id)) - Number(notes.has(a.id))
-    );
-    // Large places first, then the names of borders, then everything smaller.
-    let borders = false;
-    for (const p of order) {
-      if (!borders && p.r < 3 && !p.map && !chosen(p.id)) {
-        borders = true;
-        this.borderNames(c, scale);
-      }
-      const [x, y] = this.toScreen(p.x, p.y);
-      const s = [0, 15, 19, 27][p.r] * big;
-      if (!scale && (x < -150 || y < -60 || x > W + 150 || y > H + 60)) continue;
-      const on = chosen(p.id);
-      c.font = `${s}px ${FELL}`;
-      const count = notes.get(p.id) ?? 0;
-      const badge = count ? 20 + (count > 9 ? 6 : 0) : 0;
-      const w = c.measureText(p.name).width + (p.map ? s * 1.15 : 0);
-      const box: Box = [x - w / 2 - 5, y - s, w + 10 + badge, s * 1.35];
-      if (!on && !this.free(box)) continue;
-      if (badge) this.labels.push({ b: [x + w / 2 + 2, y - s * 0.85, badge + 4, Math.max(20, s)], hit: { kind: 'badge', place: p } });
-      this.labels.push({ b: box, hit: { kind: 'place', place: p } });
-      const tx = x + (p.map ? s * 0.57 : 0);
-      c.strokeStyle = 'rgba(232,215,180,.82)';
-      c.lineWidth = Math.max(3, s * 0.24);
-      c.strokeText(p.name, tx, y);
-      c.fillStyle = p.map ? '#7d2a1f' : on ? RED : '#33221a';
-      c.fillText(p.name, tx, y);
-      if (p.map) sign(c, x - w / 2 + s * 0.45, y - s * 0.32, s * 0.86);
-      if (badge) tag(c, x + w / 2 + 14, y - s * 0.32, count);
-    }
-    if (!borders) this.borderNames(c, scale);
+    this.labels = drawNames(c, {
+      doc: this.doc, view: this.view, W: this.W, H: this.H, fit: this.fit(), paper: this.world.settings.paper, picked: scale ? null : this.picked, spots: this.tool === 'places', borders: this.bordersOn, scale,
+    });
   }
-  private borderNames(c: CanvasRenderingContext2D, scale?: number): void {
-    const { doc, view } = this;
-    const chosen = (id: string) => !scale && this.picked?.id === id;
-    for (const b of doc.borders) {
-      const [mx, my] = polygonMiddle(b.p);
-      const [x, y] = this.toScreen(mx, my);
-      const room = Math.sqrt(polygonArea(b.p)) * view.z;
-      const on = chosen(b.id);
-      if (on) {
-        c.strokeStyle = BORDER_COLORS[b.c].ink;
-        c.globalAlpha = 0.85;
-        c.lineWidth = 3;
-        c.beginPath();
-        b.p.forEach((q, i) => (i ? c.lineTo(...this.toScreen(q[0], q[1])) : c.moveTo(...this.toScreen(q[0], q[1]))));
-        c.closePath();
-        c.stroke();
-        c.globalAlpha = 1;
-      }
-      if (room < 70 && !on) continue;
-      const s = clamp(room / 13, 13, 34 * (scale ?? 1));
-      c.font = `italic ${s}px ${FELL}`;
-      c.letterSpacing = `${s * 0.16}px`;
-      const w = c.measureText(b.name).width;
-      let box: Box | null = null;
-      for (const dy of [0, s * 1.7, -s * 1.7, s * 3.2, -s * 3.2]) {
-        const t: Box = [x - w / 2 - 4, y + dy - s, w + 8, s * 1.4];
-        if (on || this.free(t)) {
-          box = t;
-          break;
-        }
-      }
-      if (box) {
-        this.labels.push({ b: box, hit: { kind: 'border', border: b } });
-        c.strokeStyle = 'rgba(232,215,180,.7)';
-        c.lineWidth = Math.max(3, s * 0.2);
-        c.strokeText(b.name, x, box[1] + s);
-        c.fillStyle = BORDER_COLORS[b.c].ink;
-        c.fillText(b.name, x, box[1] + s);
-      }
-      c.letterSpacing = '0px';
-    }
-  }
-
   /** Notes that aren't on a named place; ones close together share a tag. */
   private pins(c: CanvasRenderingContext2D): void {
     this.pinSpots = [];
@@ -627,7 +659,7 @@ export class MapEngine {
     } else if (tool === 'stamps' && !o.stamp.startsWith('@')) {
       if (this.gesture) return;
       c.globalAlpha = 0.75;
-      stamps.draw(c, o.stamp, this.nextVariant, x, y, o.stampSize, this.dpr);
+      stamps.draw(c, o.stamp, this.nextVariant, x, y, o.stampSize, this.dpr, this.doc.settings.km / this.view.z);
       c.globalAlpha = 1;
     } else if (tool === 'marbles' && !this.throwing) {
       const n = Math.min(9, o.count);
@@ -653,6 +685,7 @@ export class MapEngine {
   private show(file: MapFile, view?: MapView2D): void {
     this.stopListening();
     this.file = file;
+    this.syncBorders();
     this.stopListening = file.listen((c) => this.heard(c));
     this.paint.all(file.world);
     this.ink.setMap(file.world);
@@ -691,6 +724,7 @@ export class MapEngine {
     this.dirty.gl = this.dirty.ink = true;
   }
   private cover(v: number): void {
+    this.veil.style.background = document.documentElement.dataset.appearance === 'eink' ? '' : paperOf(this.world.settings.paper).veil;
     this.veil.style.opacity = String(v);
   }
   /** Draw the first picture of a map behind the veil, so it never appears half finished. */
@@ -789,7 +823,9 @@ export class MapEngine {
     if (this.busy || !this.file) return;
     const tool = this.hooks.readOnly && t !== 'look' ? 'look' : t;
     const whole = this.isWhole();
+    if (tool !== 'look') this.setup = false;
     this.tool = tool;
+    this.syncBorders();
     if (whole) Object.assign(this.view, this.centre(this.world, this.fit()));
     this.from = this.routes = null;
     if (tool !== 'places' && this.picked?.kind === 'place') this.picked = null;
@@ -1009,7 +1045,8 @@ export class MapEngine {
     if (z * this.view.z > 60 && packOf(n) && ['Keep', 'Church', 'Small castle', 'Monastery', 'Hill fort', 'Stepped temple', 'Temple', 'Pagoda'].includes(n)) s.big = true;
     this.stroke!.list.push(s);
     this.ink.insert(s);
-    this.ink.dirty(x - z * 1.4, y - z * 1.8, x + z * 1.4, y + z * 0.6);
+    const [side, up, below] = isNotation(n) ? notationReach(n, z, this.doc.settings.km) : [z * 1.4, z * 1.8, z * 0.6];
+    this.ink.dirty(x - side, y - up, x + side, y + below);
     this.dirty.ink = true;
     this.ask();
   }
@@ -1022,10 +1059,13 @@ export class MapEngine {
       const r = o.brush / view.z;
       const left = s.list.filter((q) => Math.hypot(q.x - p[0], q.y - q.z * 0.35 - p[1]) > r);
       if (left.length !== s.list.length) {
+        const kept = new Set(left);
+        const wide = s.list.some((q) => isNotation(q.n) && !kept.has(q));
         s.list = left;
         this.file.set({ stamps: left });
         this.ink.sort();
-        this.ink.dirty(p[0] - r * 2, p[1] - r * 2, p[0] + r * 2, p[1] + r * 2);
+        if (wide) this.ink.dirty();
+        else this.ink.dirty(p[0] - r * 2, p[1] - r * 2, p[0] + r * 2, p[1] + r * 2);
         this.dirty.ink = true;
         this.ask();
       }
@@ -1396,6 +1436,7 @@ export class MapEngine {
   }
   private down(e: PointerEvent): void {
     if (this.busy || !this.file) return;
+    this.flight = null;
     this.focus();
     this.top.setPointerCapture(e.pointerId);
     const p = this.pos(e);
@@ -1547,7 +1588,8 @@ export class MapEngine {
   }
   private look(x: number, y: number): void {
     const h = this.hit(x, y);
-    if (!h) return;
+    if (this.tool === 'look') this.picked = null;
+    if (!h) return this.emit();
     const at = this.toMap(x, y);
     // While putting notes on the map, a click shows what is there; in Look it travels.
     if (h.kind === 'place' && h.place.map && this.tool === 'look') void this.travel(h.place);
@@ -1620,7 +1662,7 @@ export class MapEngine {
     if (this.busy || !this.file) return;
     const k = e.key.toLowerCase();
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && (k === 'z' || k === 'y')) {
+    if (mod && (k === 'z' || k === 'y') && !this.hooks.readOnly) {
       e.preventDefault();
       e.stopPropagation();
       if (k === 'y' || e.shiftKey) this.redo();
@@ -1727,60 +1769,4 @@ export class MapEngine {
 function withoutPlace(n: MapPin): MapPin {
   const { place: _place, ...rest } = n;
   return rest;
-}
-
-/** A small folded map: there is another map behind this place. */
-function sign(c: CanvasRenderingContext2D, x: number, y: number, s: number): void {
-  const u = s / 2;
-  c.save();
-  c.translate(x, y);
-  c.fillStyle = '#f3e6c8';
-  c.strokeStyle = '#7d2a1f';
-  c.lineWidth = Math.max(1.3, s * 0.08);
-  c.lineJoin = 'round';
-  c.beginPath();
-  [[-1, -0.55], [-0.33, -0.85], [0.33, -0.55], [1, -0.85], [1, 0.55], [0.33, 0.85], [-0.33, 0.55], [-1, 0.85]].forEach(([a, b], i) => (i ? c.lineTo(a * u, b * u) : c.moveTo(a * u, b * u)));
-  c.closePath();
-  c.fill();
-  c.stroke();
-  c.beginPath();
-  c.moveTo(-u * 0.33, -u * 0.85);
-  c.lineTo(-u * 0.33, u * 0.55);
-  c.moveTo(u * 0.33, -u * 0.55);
-  c.lineTo(u * 0.33, u * 0.85);
-  c.stroke();
-  c.restore();
-}
-/** A sheet of paper for a note, with a number when there are several. */
-function tag(c: CanvasRenderingContext2D, x: number, y: number, count: number): void {
-  c.save();
-  c.translate(Math.round(x), Math.round(y));
-  c.lineJoin = 'round';
-  c.shadowColor = 'rgba(40,22,8,.35)';
-  c.shadowBlur = 4;
-  c.shadowOffsetY = 1.5;
-  c.fillStyle = '#fbf4e2';
-  c.beginPath();
-  c.moveTo(-7, -9);
-  c.lineTo(3, -9);
-  c.lineTo(7, -5);
-  c.lineTo(7, 9);
-  c.lineTo(-7, 9);
-  c.closePath();
-  c.fill();
-  c.shadowColor = 'transparent';
-  c.strokeStyle = '#4a3020';
-  c.lineWidth = 1.4;
-  c.stroke();
-  c.beginPath();
-  if (count < 2) for (const q of [-3, 0.5, 4]) { c.moveTo(-4, q); c.lineTo(q === 4 ? 1.5 : 4, q); }
-  c.stroke();
-  if (count > 1) {
-    c.fillStyle = '#4a3020';
-    c.font = '600 11px Inter, sans-serif';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText(count > 99 ? '99' : String(count), 0, 1.5);
-  }
-  c.restore();
 }

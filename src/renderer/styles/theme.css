@@ -3818,99 +3818,160 @@ html[data-appearance='eink'] .strata-spin {
 /* Welcome tour (0.13.2) */
 .tour-backdrop {
   z-index: 1400;
+  align-items: center;
+  padding-top: 0;
 }
 .tour {
   position: relative;
-  width: min(880px, 94vw);
-  max-height: 92vh;
   display: grid;
-  grid-template-columns: 1fr;
-  grid-template-rows: auto auto auto;
+  grid-template: 'shot text' minmax(0, 1fr) 'nav nav' auto / minmax(0, 1fr) clamp(260px, 27%, 480px);
+  width: 94vw;
+  height: 90vh;
+  overflow: hidden;
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
-  overflow: hidden;
 }
 .tour-close {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 12px;
+  right: 12px;
   z-index: 2;
-  background: color-mix(in srgb, var(--bg-elevated) 80%, transparent);
 }
 .tour-shot {
-  aspect-ratio: 16 / 9;
-  max-height: 52vh;
-  background: var(--bg-primary);
-  border-bottom: 1px solid var(--border-subtle);
+  grid-area: shot;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
+  min-height: 0;
+  padding: 20px;
+  background: var(--bg-primary);
 }
 .tour-shot img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top left;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
   user-select: none;
 }
 .tour-text {
-  padding: 18px 26px 6px;
+  grid-area: text;
+  align-self: center;
+  min-height: 0;
+  max-height: 100%;
+  padding: 40px 32px;
+  overflow-y: auto;
+  font-size: clamp(15px, 1.15vw, 20px);
+  line-height: 1.6;
   color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1.55;
 }
 .tour-text h2 {
-  margin: 2px 0 8px;
-  font-size: 20px;
+  margin: 4px 0 14px;
+  font-size: 1.6em;
+  line-height: 1.25;
   color: var(--text-primary);
 }
 .tour-text p {
-  margin: 0 0 8px;
+  margin: 0 0 12px;
 }
 .tour-text code {
   padding: 1px 5px;
-  font-size: 13px;
+  font-size: 0.93em;
   color: var(--accent-amber, var(--text-primary));
   background: var(--bg-primary);
   border-radius: var(--radius-sm);
 }
 .tour-step-count {
-  font-size: 12px;
+  font-size: 0.87em;
   color: var(--accent-teal);
 }
 .tour-action {
-  margin-top: 4px;
+  margin-top: 8px;
 }
 .tour-nav {
+  grid-area: nav;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 26px 18px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border-subtle);
+}
+.tour-nav .low-btn {
+  min-height: 36px;
+  font-size: clamp(13px, 0.85vw, 17px);
+}
+.tour-parts {
+  display: flex;
+  gap: 2px;
+}
+.tour-parts > button {
+  min-height: 36px;
+  padding: 0 13px;
+  font-size: clamp(13px, 0.85vw, 17px);
+  color: var(--text-secondary);
+  background: none;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.tour-parts > button:hover {
+  color: var(--text-primary);
+  background: var(--fill-1);
+}
+.tour-parts > button[aria-pressed='true'] {
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--fill-2);
 }
 .tour-dots {
   display: flex;
-  gap: 6px;
-  margin-right: auto;
+  gap: 7px;
+  margin: 0 auto 0 12px;
 }
 .tour-dot {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   padding: 0;
+  background: var(--border-strong);
   border: none;
   border-radius: 50%;
-  background: var(--border-strong);
   cursor: pointer;
 }
 .tour-dot.active {
+  width: 24px;
   background: var(--accent-teal);
-  width: 22px;
   border-radius: var(--radius-sm);
 }
 .tour-skip {
   opacity: 0.8;
+}
+@media (max-width: 980px) {
+  .tour-dots {
+    visibility: hidden;
+  }
+  .tour-shot {
+    padding: 12px;
+  }
+  .tour-text {
+    padding: 32px 20px 12px;
+    font-size: 14px;
+  }
+}
+/* A tall window: the picture above, the words below. */
+@media (max-aspect-ratio: 5 / 4) {
+  .tour {
+    grid-template: 'shot' minmax(0, 1fr) 'text' auto 'nav' auto / minmax(0, 1fr);
+  }
+  .tour-shot {
+    padding: 12px;
+  }
+  .tour-text {
+    align-self: start;
+    max-height: 38vh;
+    padding: 16px 24px 8px;
+  }
 }
 
 /* Settings: interface size and theme cards (0.14) */

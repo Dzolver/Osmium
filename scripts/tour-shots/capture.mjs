@@ -1,7 +1,9 @@
 // Captures the welcome tour's screenshots from the sample vault into src/renderer/tour/shots/*.webp.
 //   npm run build && node scripts/tour-shots/capture.mjs
 // Needs playwright-core (PLAYWRIGHT=<path to playwright-core/index.mjs> or a local install), ffmpeg on
-// PATH, and a display (xvfb-run on Linux). OSM_EXE=<packaged binary> captures a packaged build.
+// PATH, and a display (xvfb-run on Linux). OSM_EXE=<packaged binary> captures a packaged build;
+// OSM_ARGS=<more switches> helps on computers without a graphics card (maps need WebGL 2).
+// `node capture.mjs maps` makes only the pictures of sheets and maps.
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,12 +29,33 @@ await fs.writeFile(
 
 const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config') };
 const electronBin = process.env.ELECTRON ?? path.join(repo, 'node_modules/electron/dist/electron');
-const app = await pw._electron.launch(
-  process.env.OSM_EXE ? { executablePath: process.env.OSM_EXE, args: ['--no-sandbox'], env } : { executablePath: electronBin, args: ['--no-sandbox', repo], env }
-);
-const win = await app.firstWindow();
+// Sharp enough for a large tour window.
+const args = ['--no-sandbox', '--force-device-scale-factor=1.34', ...(process.env.OSM_ARGS ?? '').split(' ').filter(Boolean)];
 const errors = [];
-win.on('pageerror', (e) => errors.push(e.message));
+const launch = async () => {
+  const a = await pw._electron.launch(process.env.OSM_EXE ? { executablePath: process.env.OSM_EXE, args, env } : { executablePath: electronBin, args: [...args, repo], env });
+  const w = await a.firstWindow();
+  w.on('pageerror', (e) => errors.push(e.message));
+  return [a, w];
+};
+const tmp = path.join(home, 'png');
+await fs.mkdir(tmp);
+const picture = async (from, name) => {
+  await from.firstWindow().then((w) => w.waitForTimeout(700));
+  const png = path.join(tmp, `${name}.png`);
+  // Not page.screenshot(): it crops the window when the interface is scaled.
+  const b64 = await from.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
+  await fs.writeFile(png, Buffer.from(b64, 'base64'));
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', png, '-vf', 'scale=1920:-2', '-c:v', 'libwebp', '-quality', '80', path.join(out, `${name}.webp`)]);
+  console.log('shot', name);
+};
+if (process.argv[2] !== 'maps') await rest();
+await sheetsAndMaps();
+if (errors.length) console.log('page errors:', errors);
+await fs.rm(home, { recursive: true, force: true });
+
+async function rest() {
+const [app, win] = await launch();
 await app.evaluate(({ BrowserWindow }) => {
   const w = BrowserWindow.getAllWindows()[0];
   w.setContentSize(1440, 810);
@@ -43,17 +66,7 @@ const cont = await win.$('button:has-text("Continue to Vault")');
 if (cont) await cont.click();
 await win.click('.tree-row');
 
-const tmp = path.join(home, 'png');
-await fs.mkdir(tmp);
-const shot = async (name) => {
-  await win.waitForTimeout(700);
-  const png = path.join(tmp, `${name}.png`);
-  // Not page.screenshot(): it crops the window when the interface is scaled.
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
-  await fs.writeFile(png, Buffer.from(b64, 'base64'));
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', png, '-vf', 'scale=1280:-2', '-c:v', 'libwebp', '-quality', '82', path.join(out, `${name}.webp`)]);
-  console.log('shot', name);
-};
+const shot = (name) => picture(app, name);
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 const openNote = async (name) => {
   await win.keyboard.press(`${mod}+o`);
@@ -179,5 +192,140 @@ if (sss) {
 } else console.log('no live-session button found');
 
 await app.close();
-if (errors.length) console.log('page errors:', errors);
-await fs.rm(home, { recursive: true, force: true });
+}
+
+/** The sample world of the app itself, with a sheet added. */
+async function sheetsAndMaps() {
+  const world = path.join(home, 'Aethelgard');
+  const bundle = path.join(home, 'make.mjs');
+  await fs.writeFile(path.join(home, 'make.ts'), `
+    import fs from 'node:fs';
+    import { createSampleWorldbuildingVault } from '${repo}/src/main/services/sampleVault';
+    import { cellKey, emptyBook } from '${repo}/src/shared/sheet/model';
+    import { createXlsx } from '${repo}/src/shared/sheet/xlsxWrite';
+    const dir = process.argv[2];
+    await createSampleWorldbuildingVault(dir);
+    const book = emptyBook('Harvest');
+    const tab = book.tabs[0];
+    book.looks.push({ bold: true, fill: '#2F5A78', color: '#FFFFFF' }, { bold: true, fill: '#E9DCC0', color: '#30201A' }, { format: '#,##0' }, { bold: true, format: '#,##0' }, { fill: '#DCE8D2', color: '#26361C', format: '#,##0' });
+    const [head, name, num, sum, best] = [1, 2, 3, 4, 5].map((i) => book.looks.length - 6 + i);
+    ['Town', 'Grain', 'Fish', 'Wool', 'Salt', 'Total'].forEach((v, c) => tab.cells.set(cellKey(0, c), { v, s: head }));
+    const rows = [['Fenmoor', 420, 35, 180, 12], ['Ulhaven', 310, 220, 40, 95], ['Perstead', 505, 60, 210, 0], ['Varden', 95, 340, 25, 160], ['Calbury', 260, 145, 130, 44], ['Elford', 480, 20, 265, 0], ['Lingard', 150, 280, 60, 210], ['Holria', 205, 90, 175, 18]];
+    rows.forEach((r, i) => {
+      r.forEach((v, c) => tab.cells.set(cellKey(i + 1, c), { v, s: c ? (Number(v) >= 300 ? best : num) : name }));
+      tab.cells.set(cellKey(i + 1, 5), { v: r.slice(1).reduce((a, b) => a + Number(b), 0), f: \`SUM(B\${i + 2}:E\${i + 2})\`, s: sum });
+    });
+    tab.cells.set(cellKey(9, 0), { v: 'All towns', s: head });
+    for (let c = 1; c < 6; c++) { const L = 'ABCDEF'[c]; tab.cells.set(cellKey(9, c), { v: rows.reduce((a, r) => a + (c < 5 ? Number(r[c]) : r.slice(1).reduce((x, y) => x + Number(y), 0)), 0), f: \`SUM(\${L}2:\${L}9)\`, s: sum }); }
+    fs.writeFileSync(dir + '/Harvest.xlsx', createXlsx(book));
+    fs.writeFileSync(dir + '/Harvest report.md', '# Harvest report\\n\\nWhat the towns of [[Northern Reach]] and the south brought in this year, in carts.\\n\\n[[Harvest.xlsx]]\\n\\nVarden lives from the sea, Perstead from its fields. The [[Iron Lantern Guild]] buys the salt.\\n');
+  `);
+  execFileSync('npx', ['esbuild', path.join(home, 'make.ts'), '--bundle', '--platform=node', '--format=esm', "--banner:js=import{createRequire as cR}from'module';const require=cR(import.meta.url);", `--outfile=${bundle}`, '--log-level=error'], { cwd: repo });
+  await fs.mkdir(world);
+  execFileSync('node', [bundle, world]);
+  await fs.writeFile(path.join(ud, 'osmium-app.json'), JSON.stringify({ recentVaults: [{ path: world, name: 'Aethelgard', lastOpenedAt: Date.now() }], lastVaultPath: world, lastSeenVersion: version, tourSeen: true }));
+  const [app, win] = await launch();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 810));
+  await win.waitForSelector('.tree-row', { timeout: 120000 });
+  const wait = (t) => win.waitForTimeout(t);
+  const shot = (name) => picture(app, name);
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+  const open = async (name) => {
+    await win.keyboard.press(`${mod}+o`);
+    await win.waitForSelector('.modal-card input', { timeout: 10000 });
+    await win.keyboard.type(name);
+    await wait(900);
+    await win.keyboard.press('Enter');
+    await wait(1500);
+  };
+  const command = async (name) => {
+    await win.keyboard.press(`${mod}+p`);
+    await win.waitForSelector('.command-palette', { timeout: 5000 });
+    await win.keyboard.type(name);
+    await wait(400);
+    await win.keyboard.press('Enter');
+    await wait(600);
+  };
+  await wait(1500);
+  await command('Show or hide the right');
+  await open('Harvest.xlsx');
+  await wait(4000);
+  await shot('sheet');
+  await open('Harvest report');
+  await win.waitForSelector('.sheet-panel canvas', { timeout: 20000 });
+  await wait(1200);
+  await win.click('h1, .cm-line', { position: { x: 5, y: 5 } }).catch(() => undefined);
+  await win.hover('.sheet-panel canvas');
+  await shot('sheet-note');
+
+  await command('New map');
+  await win.waitForSelector('.map-new-picture[data-ready="true"]', { timeout: 60000 });
+  await wait(11000);
+  await shot('map-new');
+  await win.keyboard.press('Escape');
+  await win.click('.map-new button:has-text("Cancel")').catch(() => undefined);
+
+  const map = async () => {
+    await win.waitForSelector('.map-dock', { timeout: 60000 });
+    await wait(3500);
+  };
+  const tool = async (name) => {
+    await win.click(`.map-dock button:text-is("${name}")`);
+    await wait(700);
+  };
+  await command('Show or hide the left');
+  await open('Aethelgard.osmap');
+  await map();
+  const stage = await win.locator('.map-stage').boundingBox();
+  const at = (x, y) => [stage.x + stage.width * x, stage.y + stage.height * y];
+  const near = async (x, y, n) => {
+    await win.mouse.move(...at(x, y));
+    for (let i = 0; i < n; i++) { await win.mouse.wheel(0, -160); await wait(150); }
+    await wait(2500);
+  };
+  await near(0.5, 0.62, 3);
+  await tool('Terrain');
+  await win.click('.map-panel button:has-text("Mountains")');
+  for (let i = 0; i < 3; i++) {
+    await win.mouse.move(...at(0.42, 0.5));
+    await win.mouse.down();
+    await win.mouse.move(...at(0.55, 0.62), { steps: 8 });
+    await win.mouse.up();
+    await wait(1200);
+  }
+  await wait(5800);
+  await shot('map-terrain');
+  await win.keyboard.press(`${mod}+z`);
+  await win.keyboard.press('v');
+  await win.keyboard.press('0');
+  await wait(2500);
+  await near(0.62, 0.3, 3);
+  await tool('Notes');
+  await win.fill('.map-panel input[type="search"]', 'quartz');
+  await wait(500);
+  await win.click('.map-note');
+  await win.mouse.click(...at(0.4, 0.52));
+  await wait(6500);
+  await win.fill('.map-card input', 'Quartz mine').catch(() => undefined);
+  await shot('map-notes');
+  await win.keyboard.press('Escape');
+  await win.keyboard.press('v');
+  await win.click('.map-search input');
+  await win.keyboard.type('harbor');
+  await wait(600);
+  await win.keyboard.press('Enter');
+  await win.waitForSelector('.map-card', { timeout: 30000 });
+  await wait(4000);
+  await win.click('.map-search input');
+  await win.fill('.map-search input', 'spire');
+  await wait(1500);
+  await shot('map-travel');
+  await win.keyboard.press('Escape');
+  await command('Show or hide the left');
+  await open('Aethelgard.md');
+  await win.waitForSelector('.map-embed .map-buttons', { timeout: 60000 });
+  await wait(3500);
+  await win.hover('.map-embed');
+  await shot('map-note');
+  await app.close();
+}

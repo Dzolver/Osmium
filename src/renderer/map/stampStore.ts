@@ -1,6 +1,8 @@
 /** The stamp pictures that are here: the starter set and the packs someone downloaded (0.30). */
 import { packOf, STAMP_PACKS, STAMP_SIZE, STARTER_PACK, standIn, type StampPack } from '../../shared/map/stamps';
 import type { MapPackState } from '../../shared/types';
+import { isNotation } from '../../shared/map/notations';
+import { drawNotation } from './drawNotation';
 import starterUrl from './assets/starter.webp';
 
 type Picture = CanvasImageSource & { width: number; height: number };
@@ -67,8 +69,9 @@ class StampStore {
     return p !== undefined && this.packs.has(p.id);
   }
 
-  /** Draws a stamp with its foot at x, y. `scale`: device pixels per unit of the context. */
-  draw(ctx: CanvasRenderingContext2D, name: string, v: number, x: number, y: number, z: number, scale: number): void {
+  /** Draws a stamp with its foot at x, y. `scale`: device pixels per unit of the context; `km`: kilometres per unit. */
+  draw(ctx: CanvasRenderingContext2D, name: string, v: number, x: number, y: number, z: number, scale: number, km = 0): void {
+    if (isNotation(name)) return drawNotation(ctx, name, x, y, z, km);
     const own = this.has(name);
     const use = own ? name : standIn(name);
     const pack = packOf(use);
@@ -92,6 +95,14 @@ class StampStore {
     const mips = pack && this.packs.get(pack.id);
     const ctx = canvas.getContext('2d')!;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (isNotation(name)) {
+      const { width: w, height: h } = canvas;
+      // The scales are shown short, so that their numbers can be read.
+      if (name === 'Scale across') drawNotation(ctx, name, w * 0.47, h * 0.68, w * 0.4, 1 / (w * 0.4));
+      else if (name === 'Scale down') drawNotation(ctx, name, w * 0.3, h * 0.88, w * 0.4, 1 / (w * 0.4));
+      else drawNotation(ctx, name, w / 2, h * (name === 'North arrow' ? 0.94 : 0.86), w * (name === 'North arrow' ? 0.8 : 0.66), 1);
+      return;
+    }
     if (!pack || !mips) return;
     const [x, y, w, h] = pack.stamps[name][0];
     const k = Math.min((canvas.width * 0.88) / w, (canvas.height * 0.88) / h);
