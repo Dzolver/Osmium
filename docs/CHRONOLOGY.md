@@ -112,6 +112,11 @@ The filter box takes the timeline query language:
 | `allied:[[Iron Pact]] @ 1200..1300` | Allied with the Iron Pact during those years |
 | `@ Second Age` / `@ 1350` | Anything alive at that time |
 
+### Show one year
+
+**Year** opens the time scale below the table. The column of that era is marked, and notes that don't exist
+in that year are dimmed. Maps and Strata show the same year. See [MAPS.md](MAPS.md#maps-over-time).
+
 ## 5. With Claude
 
 Claude reads the timeline compactly (`osmium_chronology_summary`), finds gaps (`osmium_find_gaps`),

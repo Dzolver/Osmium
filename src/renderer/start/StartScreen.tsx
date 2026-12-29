@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { AppConfig, UpdaterStatus, VaultEntry, VaultSnapshot } from '../../shared/types';
 import type { CityTower } from '../../shared/vaultCity';
+import { NewVaultDialog, type VaultKind } from './NewVaultDialog';
 import { VaultCloud } from './VaultCloud';
 
 interface Props {
@@ -18,7 +19,7 @@ interface Props {
   onClose: () => void;
   onOpenNote: (path: string) => void;
   onOpenExisting: () => void;
-  onCreateVault: (withSample: boolean) => void;
+  onCreateVault: (kind: VaultKind, examples: boolean) => void;
   onJoinSync: () => void;
   onOpenRecent: (path: string) => void;
   onShowOnStart: (on: boolean) => void;
@@ -57,6 +58,7 @@ const Mark: React.FC = () => (
 export const StartScreen: React.FC<Props> = (p) => {
   const [lit, setLit] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
+  const [making, setMaking] = useState(false);
   const entries = p.snapshot?.entries;
   const recent = useMemo(() => latestNotes(entries ?? [], 4), [entries]);
   const known = p.appConfig.recentVaults.find((v) => v.path === p.appConfig.lastVaultPath);
@@ -140,11 +142,8 @@ export const StartScreen: React.FC<Props> = (p) => {
               <button className={p.snapshot ? 'low-btn' : 'start-go'} onClick={p.onOpenExisting}>
                 Open a folder
               </button>
-              <button className="low-btn" onClick={() => p.onCreateVault(false)}>
-                New empty vault
-              </button>
-              <button className="low-btn" title="A small world-building vault to look around in" onClick={() => p.onCreateVault(true)}>
-                New vault with examples
+              <button className="low-btn" onClick={() => setMaking(true)}>
+                New vault
               </button>
               <button className="low-btn" onClick={p.onJoinSync}>
                 Join a live session
@@ -153,6 +152,15 @@ export const StartScreen: React.FC<Props> = (p) => {
           </>
         )}
       </div>
+      {making && (
+        <NewVaultDialog
+          onClose={() => setMaking(false)}
+          onCreate={(kind, examples) => {
+            setMaking(false);
+            p.onCreateVault(kind, examples);
+          }}
+        />
+      )}
       <div className="start-foot">
         {!p.booting && p.snapshot && (
           <>

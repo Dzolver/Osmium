@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ChevronRight, ExternalLink, Map as MapIcon, Maximize, Pin, SquareDashed } from 'lucide-react';
+import { ChevronRight, Clock, ExternalLink, Map as MapIcon, Maximize, Pin, SquareDashed } from 'lucide-react';
 import { mapName } from '../../shared/map/locations';
 import type { MapIndexEntry } from '../../shared/types';
 import type { SheetPanelOptions } from '../sheet/SheetPanel';
@@ -10,6 +10,8 @@ import { mapArtReady } from './mapPicture';
 import { mapPrefs } from './mapPrefs';
 import { MapSearch } from './MapSearch';
 import type { MapView2D } from './paint';
+import { TimeBar } from './TimeBar';
+import { worldTime } from './worldTime';
 import './map.css';
 
 interface Saved {
@@ -172,10 +174,12 @@ const MapEmbed: React.FC<{ o: SheetPanelOptions }> = ({ o }) => {
             <div className="map-buttons">
               {o.onSetDefault && !engine.trail.length && <button type="button" className="icon-btn" title="Everyone who opens this note starts at this view" aria-label="Start the note at this view" onClick={() => { const t = engine.where; save(key, { view: { ...engine.view } }, t); before.current = t; o.onSetDefault!(t); }}><Pin size={15} /></button>}
               <button type="button" className={`icon-btn${mapPrefs.borders ? ' active' : ''}`} title={mapPrefs.borders ? 'Hide borders' : 'Show borders'} aria-label="Borders" aria-pressed={mapPrefs.borders} onClick={() => mapPrefs.setBorders(!mapPrefs.borders)}><SquareDashed size={15} /></button>
+              {(engine.years.length > 0 || worldTime.shown) && <button type="button" className={`icon-btn${worldTime.shown ? ' active' : ''}`} title="Time scale" aria-label="Time scale" aria-pressed={worldTime.shown} onClick={() => worldTime.show(!worldTime.shown)}><Clock size={15} /></button>}
               <button type="button" className="icon-btn" title="Whole map" aria-label="Whole map" onClick={() => engine.whole()}><Maximize size={15} /></button>
               <button type="button" className="icon-btn" title="Open the map (or double-click it)" aria-label="Open the map" onClick={() => o.onOpen(path)}><ExternalLink size={15} /></button>
             </div>
           </div>
+          {worldTime.shown && <TimeBar className="in-map" marks={engine.years} />}
           {engine.card && !engine.busy && <MapCard key={cardKey(engine.card)} engine={engine} readOnly notes={notes} onOpenNote={o.onOpen} card={engine.card} />}
         </>
       )}

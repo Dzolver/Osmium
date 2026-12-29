@@ -414,6 +414,7 @@ export class StrataScene {
   private maskSize = new THREE.Vector2(1, 1);
   private eraGroup = new THREE.Group();
   private bandMeshes: THREE.Mesh[] = [];
+  private yearMesh: THREE.Group | null = null;
   private ground: THREE.Mesh;
   private gridLines: THREE.LineSegments | null = null;
   private nearIndices: Uint32Array = new Uint32Array(0);
@@ -719,11 +720,14 @@ export class StrataScene {
     const cz = (b.minZ + b.maxZ) / 2;
     const span = Math.max(b.maxX - b.minX, b.maxZ - b.minZ, 120);
     const H = this.model.height;
-    this.controls.target.set(cx, H * 0.35, cz);
+    // A small city is taller than it is wide: then its middle goes to the middle, and all of its height fits.
+    const tall = H > span;
+    const y = H * (tall ? 0.48 : 0.35);
+    this.controls.target.set(cx, y, cz);
     // Fit the city's diagonal (it's seen at an angle) to the field of view.
     const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const d = (Math.max(span * 1.3, H * 1.2) * 0.55) / half / Math.min(1, this.camera.aspect);
-    this.camera.position.set(cx + d * 0.5, H * 0.35 + d * 0.55, cz + d * 0.7);
+    const d = (tall ? Math.hypot(span, span, H) * 0.52 : Math.max(span * 1.3, H * 1.2) * 0.55) / half / Math.min(1, this.camera.aspect);
+    this.camera.position.set(cx + d * 0.5, y + d * 0.55, cz + d * 0.7);
     this.controls.update();
     this.changed();
   }
@@ -784,6 +788,40 @@ export class StrataScene {
         this.scene.add(mesh);
       }
     }
+    this.needsRender = true;
+  }
+
+  /** A sheet through the city at the year of the time scale (0.34); null takes it away. */
+  setYear(y: number | null, color: string): void {
+    if (y === null || !this.model) {
+      if (this.yearMesh) {
+        this.scene.remove(this.yearMesh);
+        for (const m of this.yearMesh.children as THREE.Mesh[]) (m.geometry.dispose(), (m.material as THREE.Material).dispose());
+        this.yearMesh = null;
+        this.needsRender = true;
+      }
+      return;
+    }
+    const b = this.model.bounds;
+    const w = b.maxX - b.minX + 40;
+    const d = b.maxZ - b.minZ + 40;
+    if (this.yearMesh && (this.yearMesh.userData.w !== w || this.yearMesh.userData.d !== d || this.yearMesh.userData.color !== color)) this.setYear(null, color);
+    if (!this.yearMesh) {
+      const group = new THREE.Group();
+      Object.assign(group.userData, { w, d, color });
+      const sheet = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }));
+      sheet.rotation.x = -Math.PI / 2;
+      const edge = new THREE.LineLoop(
+        new THREE.BufferGeometry().setFromPoints([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z]) => new THREE.Vector3((x * w) / 2, 0, (z * d) / 2))),
+        new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 })
+      );
+      sheet.renderOrder = edge.renderOrder = 4;
+      group.add(sheet, edge);
+      group.position.set((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2);
+      this.yearMesh = group;
+      this.scene.add(group);
+    }
+    this.yearMesh.position.y = y;
     this.needsRender = true;
   }
 

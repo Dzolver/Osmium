@@ -5,7 +5,8 @@ import { areaKm, describeMap, SKETCH_KEY, sketchMap } from '../../shared/map/des
 import { bordersAt, locationTag, mapPaths, pinNames, spotOf, type MapFacts } from '../../shared/map/locations';
 import { cleanName, commitMap, copyGround, newMapId, parseMap, readText, serializeMap, takeLists, worldOf } from '../../shared/map/mapDoc';
 import { chaikin, polygonMiddle, resample, rng, simplify, type Pt } from '../../shared/map/mapMath';
-import { BORDER_COLORS, isMapPath, MAP_LANDS, MAP_PAPERS, ROAD_KINDS, type MapDoc, type MapLand, type MapPaper, type MapPlace, type MapStamp, type RoadKind } from '../../shared/map/mapTypes';
+import { BORDER_COLORS, isMapPath, MAP_LISTS, MAP_LANDS, MAP_PAPERS, ROAD_KINDS, type MapDoc, type MapLand, type MapPaper, type MapPlace, type MapStamp, type RoadKind } from '../../shared/map/mapTypes';
+import { changeYears, factsOf, recordMap, setTimes, viewAt, type Alive, type Year } from '../../shared/map/mapTime';
 import { newMap, withGround, type MapScale, type MapStart } from '../../shared/map/newMap';
 import { aboutPath, aboutText } from '../../shared/map/about';
 import { cornerNotations, isNotation, kmText, NOTATIONS, scaleOf } from '../../shared/map/notations';
@@ -21,6 +22,8 @@ export interface MapToolHelpers {
   readFile: (path: string) => Promise<string>;
   snap: () => VaultSnapshot;
   resolve: (path: string) => string;
+  /** Which notes exist in a year, from their dates. */
+  alive: () => Alive;
   client: () => string;
   text: (value: unknown) => Result;
   fail: (message: string) => Result;
@@ -34,6 +37,8 @@ interface Args {
   path?: string;
   op: 'list' | 'find' | 'read' | 'route' | 'picture' | 'show' | 'create' | 'edit';
   query?: string;
+  year?: number;
+  setYears?: Array<{ id: string; from?: number | null; until?: number | null }>;
   at?: string | Pt;
   from?: string | Pt;
   to?: string | Pt;
@@ -111,31 +116,34 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
     for (const e of snap().entries) {
       if (e.kind !== 'map') continue;
       const doc = instead?.path === e.path ? instead.doc : parseMap(await h.readFile(e.path).catch(() => ''));
-      if (doc) out.push({ path: e.path, places: doc.places, borders: doc.borders, notes: doc.notes });
+      if (doc) out.push(factsOf(e.path, doc));
     }
     return out;
   };
-  const everyMap = async () => {
+  const everyMap = async (year: Year = null) => {
     const out: Array<{ path: string; doc: MapDoc }> = [];
     for (const e of snap().entries) {
       if (e.kind !== 'map') continue;
       const doc = parseMap(await h.readFile(e.path).catch(() => ''));
-      if (doc) out.push({ path: e.path, doc });
+      if (doc) out.push({ path: e.path, doc: viewAt(doc, year, h.alive()) });
     }
     return out;
   };
-  const report = async (path: string, doc: MapDoc, world: World) => {
-    const names = mapPaths(await facts({ path, doc })).get(path.toLowerCase()) ?? [];
+  const report = async (path: string, all: MapDoc, year: Year) => {
+    const doc = viewAt(all, year, h.alive());
+    const world: World = worldOf(doc);
+    const when = (i: { s?: number; e?: number }) => ({ ...(i.s === undefined ? {} : { from: i.s }), ...(i.e === undefined ? {} : { until: i.e }) });
+    const names = mapPaths(await facts({ path, doc: all })).get(path.toLowerCase()) ?? [];
     const { rows, step } = sketchMap(world);
     const r = (v: number) => Math.round(v);
     return {
-      path, about: doc.settings.about ?? null, inGallery: doc.settings.gallery === true, paper: doc.settings.paper ?? 'old', coastShadow: doc.settings.coast ?? 0, size: [doc.w, doc.h], kmWide: Math.round(doc.settings.km * doc.w * 100) / 100, location: names.join(' > '),
+      path, year: year ?? 'always', changesInYears: changeYears(all), about: doc.settings.about ?? null, inGallery: doc.settings.gallery === true, paper: doc.settings.paper ?? 'old', coastShadow: doc.settings.coast ?? 0, size: [doc.w, doc.h], kmWide: Math.round(doc.settings.km * doc.w * 100) / 100, location: names.join(' > '),
       land: { key: SKETCH_KEY, columnWidth: r(step), rowHeight: r(step * 2), rows },
-      places: doc.places.map((p) => ({ id: p.id, name: p.name, at: spotOf(p).map(r), ...(p.map ? { leadsTo: p.map } : {}), inside: bordersAt(doc.borders, ...spotOf(p)).map((b) => b.name) })),
-      borders: doc.borders.map((b) => ({ id: b.id, name: b.name, color: BORDER_COLORS[b.c].name, middle: polygonMiddle(b.p).map(r), km2: r(areaKm(doc, b.p)) })),
-      texts: doc.texts.map((t) => ({ id: t.id, text: t.t, at: [r(t.x), r(t.y)], height: r(t.z), ...(t.a ? { turn: t.a } : {}), ...(t.b ? { arch: t.b } : {}), font: t.f, color: t.c, ...(t.o ? { opacity: t.o } : {}) })),
-      notes: doc.notes.map((n) => ({ id: n.id, note: n.file, at: [r(n.x), r(n.y)], locationTag: locationTag([...names, ...pinNames(doc, n)]) })),
-      roads: doc.roads.length > 60 ? `${doc.roads.length} roads` : doc.roads.map((q) => ({ id: q.id, kind: q.k, from: q.p[0].slice(0, 2).map(r), to: q.p[q.p.length - 1].slice(0, 2).map(r) })),
+      places: doc.places.map((p) => ({ id: p.id, name: p.name, at: spotOf(p).map(r), ...(p.map ? { leadsTo: p.map } : {}), inside: bordersAt(doc.borders, ...spotOf(p)).map((b) => b.name), ...when(p) })),
+      borders: doc.borders.map((b) => ({ id: b.id, name: b.name, color: BORDER_COLORS[b.c].name, middle: polygonMiddle(b.p).map(r), km2: r(areaKm(doc, b.p)), ...when(b) })),
+      texts: doc.texts.map((t) => ({ id: t.id, text: t.t, at: [r(t.x), r(t.y)], height: r(t.z), ...(t.a ? { turn: t.a } : {}), ...(t.b ? { arch: t.b } : {}), font: t.f, color: t.c, ...(t.o ? { opacity: t.o } : {}), ...when(t) })),
+      notes: doc.notes.map((n) => ({ id: n.id, note: n.file, at: [r(n.x), r(n.y)], locationTag: locationTag([...names, ...pinNames(doc, n)]), ...when(n) })),
+      roads: doc.roads.length > 60 ? `${doc.roads.length} roads` : doc.roads.map((q) => ({ id: q.id, kind: q.k, from: q.p[0].slice(0, 2).map(r), to: q.p[q.p.length - 1].slice(0, 2).map(r), ...when(q) })),
       rivers: doc.rivers.slice().sort((p, q) => q.p.length - p.p.length).slice(0, 30).map((q) => ({ id: q.id, from: q.p[0].slice(0, 2).map(r), to: q.p[q.p.length - 1].slice(0, 2).map(r) })),
       stamps: doc.stamps.length,
       compassAndScales: doc.stamps.filter((s) => isNotation(s.n)).map((s) => ({ id: s.id, stamp: s.n, at: [r(s.x), r(s.y)], ...(s.n.startsWith('Scale') ? { shows: kmText(scaleOf(s.z, doc.settings.km).km) } : {}) })),
@@ -154,10 +162,13 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
         'Positions are map pixels from the top left (a world is 7680 × 4320, a town 3840 × 2160). read returns a sketch of the land in letters, all places, ' +
         'borders, notes and their location tags: read before you edit. Notes on a map get location/World/Border/Place tags by themselves, so never write those ' +
         'tags by hand; borders name everything on open land inside them. A place with `map` leads to a smaller map. ' +
+        'Maps change over time: with `year`, read, picture, find and show give the map of that year, and an edit counts from that year on: what you add begins then, what you remove ends then, what you change is different from then on. Without a year you see the map as it is in the end and edits count for all years. ' +
         'Rivers form by themselves on new land and run from high to low ground. Edits happen in this order: land, terrain, paint, rivers, borders, places, settlements, roads, stamps, notes, so a road can use a place added in the same call.',
       inputSchema: {
         path: z.string().optional().describe('Vault path or name of the map, e.g. "Maps/Aethelgard". Not needed for list and find.'),
         op: z.enum(['list', 'find', 'read', 'route', 'picture', 'show', 'create', 'edit']),
+        year: z.number().int().min(0).max(9_999_999).optional().describe('The year of the world to look at or to change'),
+        setYears: z.array(z.object({ id: z.string().describe('Name of a place, border or text, or the id of anything from read'), from: z.number().int().min(0).nullable().optional().describe('null: always there'), until: z.number().int().min(0).nullable().optional().describe('First year without it; null: open') })).max(300).optional().describe('edit: from when until when something is there. What you leave out stays'),
         query: z.string().max(200).optional().describe('find: words of a note title, place or border'),
         at: where.optional().describe('show: a place, border, note path or title, or [x, y]'),
         from: where.optional().describe('route'),
@@ -218,7 +229,7 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
           runtime.ensureAllowed('read');
           const words = (a.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
           if (!words.length) return fail('find needs a query.');
-          const all = await everyMap();
+          const all = await everyMap(a.year);
           const names = mapPaths(all.map(({ path, doc }) => ({ path, places: doc.places, borders: doc.borders, notes: doc.notes })));
           const fits = (s: string) => words.every((w) => s.toLowerCase().includes(w));
           const out = all.flatMap(({ path, doc }) => {
@@ -245,19 +256,20 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
             area = [Math.max(0, Math.min(doc.w - w, area[0])), Math.max(0, Math.min(doc.h - hi, area[1])), w, hi];
             if (hi / w > 3) return fail('That area is too narrow. Make it wider.');
           }
-          const pic = (await runtime.ui({ kind: 'mapPicture', path, width: a.width ?? 1100, ...(area ? { area } : {}) })) as { base64: string; width: number; height: number };
+          const pic = (await runtime.ui({ kind: 'mapPicture', path, width: a.width ?? 1100, ...(area ? { area } : {}), ...(a.year === undefined ? {} : { year: a.year }) })) as { base64: string; width: number; height: number };
           const [x, y, w, hi] = area ?? [0, 0, doc.w, doc.h];
           return {
             content: [
               { type: 'image', data: pic.base64, mimeType: 'image/jpeg' },
-              { type: 'text', text: `${path}: map pixels ${Math.round(x)} to ${Math.round(x + w)} across and ${Math.round(y)} to ${Math.round(y + hi)} down, ${pic.width} × ${pic.height} image pixels. One image pixel is ${Math.round((w / pic.width) * 100) / 100} map pixels.` },
+              { type: 'text', text: `${path}${a.year === undefined ? '' : ` in ${a.year}`}: map pixels ${Math.round(x)} to ${Math.round(x + w)} across and ${Math.round(y)} to ${Math.round(y + hi)} down, ${pic.width} × ${pic.height} image pixels. One image pixel is ${Math.round((w / pic.width) * 100) / 100} map pixels.` },
             ],
           };
         }
         if (a.op === 'show') {
           const path = mapFile(a.path);
-          const doc = parseMap(await h.readFile(path));
-          if (!doc) return fail(`${path} can't be read as a map.`);
+          const file = parseMap(await h.readFile(path));
+          if (!file) return fail(`${path} can't be read as a map.`);
+          const doc = viewAt(file, a.year ?? null, h.alive());
           let what: { kind: 'note' | 'place' | 'border'; name: string } | undefined;
           if (typeof a.at === 'string') {
             const low = a.at.trim().toLowerCase();
@@ -271,7 +283,7 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
               what = { kind: 'note', name: n.file };
             }
           } else if (a.at) what = { kind: 'place', name: `@${Math.round(a.at[0])},${Math.round(a.at[1])},${Math.round(doc.w / 4)}` };
-          await runtime.ui({ kind: 'showMap', path, ...(what ? { what } : {}) });
+          await runtime.ui({ kind: 'showMap', path, ...(what ? { what } : {}), ...(a.year === undefined ? {} : { year: a.year }) });
           runtime.note('osmium_map', 'ui', `Showed the map ${path}`, path);
           return text(`${path} is open${typeof a.at === 'string' ? ` at ${a.at}` : ''}.`);
         }
@@ -280,6 +292,7 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
           const path = mapFile(a.path);
           const doc = parseMap(await h.readFile(path));
           if (!doc) return fail(`${path} can't be read as a map.`);
+          Object.assign(doc, viewAt(doc, a.year ?? null));
           if (a.from === undefined || a.to === undefined) return fail('route needs from and to.');
           const spot = (w: string | Pt): Pt => {
             if (typeof w !== 'string') return [w[0], w[1]];
@@ -297,7 +310,7 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
           runtime.ensureAllowed('read');
           const path = mapFile(a.path);
           const doc = parseMap(await h.readFile(path));
-          return doc ? text(await report(path, doc, worldOf(doc))) : fail(`${path} can't be read as a map.`);
+          return doc ? text(await report(path, doc, a.year ?? null)) : fail(`${path} can't be read as a map.`);
         }
         runtime.ensureAllowed('write');
         let path: string;
@@ -316,6 +329,8 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
           if (!current) return fail(`${path} can't be read as a map, so it was left alone.`);
           doc = current;
         }
+        const year: Year = a.year ?? null;
+        const seen = (doc = viewAt(doc, year, h.alive()));
         const world = worldOf(doc);
         const old = copyGround(world);
         world.begin();
@@ -488,6 +503,23 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
           put({ notes: old ? doc.notes.map((q) => (q === old ? pin : q)) : [...doc.notes, pin] });
         }
 
+        // What was done to the map of that year, written into the whole map.
+        doc = recordMap(current ?? seen, seen, doc, current ? year : null);
+        for (const t of a.setYears ?? []) {
+          // An id, or else the one place, border or text with that name, whatever the year.
+          const byId = MAP_LISTS.flatMap((k) => (doc[k] as Array<{ id: string; s?: number; e?: number }>).filter((i) => i.id === t.id).map((i) => [k, i] as const));
+          const named = (v: string) => v.toLowerCase() === t.id.toLowerCase();
+          const found = byId.length ? byId : [
+            ...doc.places.filter((i) => named(i.name)).map((i) => ['places', i] as const),
+            ...doc.borders.filter((i) => named(i.name)).map((i) => ['borders', i] as const),
+            ...doc.texts.filter((i) => named(i.t)).map((i) => ['texts', i] as const),
+          ];
+          if (!found.length) throw new McpPolicyError(`Nothing on this map has the id or name "${t.id}".`);
+          if (found.length > 1) throw new McpPolicyError(`More than one thing is called "${t.id}". Use the id: ${found.map((f) => f[1].id).join(', ')}.`);
+          const [list, was] = found[0];
+          const pick = (v: number | null | undefined, old: number | undefined) => (v === undefined ? old : v ?? undefined);
+          doc = setTimes(doc, list, was.id, { s: pick(t.from, was.s), e: pick(t.until, was.e) });
+        }
         const before = current ?? { ...doc, stamps: [], roads: [], rivers: [], places: [], borders: [], ink: [], notes: [], ground: {} };
         const next = parseMap(serializeMap(commitMap(before, doc)))!;
         const res = await runtime.changeFile({
@@ -500,7 +532,7 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
           const about = await runtime.changeFile({ clientId: h.client(), tool: 'osmium_map', summary: `Note about the map ${res.path}`, path: next.settings.about, next: aboutText(res.path, a.description) });
           notes.push(about.applied ? `Its description is in ${about.path}.` : 'Its description note was not made.');
         } else if (a.description) notes.push('description is only for create. Change the note named under about with osmium_edit_note.');
-        return text({ message: [res.message, ...notes].join(' '), map: await report(res.path, next, worldOf(next)) });
+        return text({ message: [res.message, ...notes].join(' '), map: await report(res.path, next, year) });
       } catch (err) {
         return fail(err instanceof Error ? err.message : String(err));
       }

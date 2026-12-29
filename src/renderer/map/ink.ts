@@ -183,10 +183,12 @@ export class Ink {
       if (t.x * s < x1 + m && (t.x + 1) * s > x0 - m && t.y * s < y1 + m && (t.y + 1) * s > y0 - m * 1.6) t.old = true;
     }
   }
-  changed(): void {
+  /** Something else to draw: everywhere, or only in some parts of the map. */
+  changed(areas?: ReadonlyArray<readonly [number, number, number, number]>): void {
     this.lines.clear();
     this.sort();
-    this.dirty();
+    if (areas) for (const a of areas) this.dirty(...a);
+    else this.dirty();
   }
   static lod(z: number): number {
     return Math.max(1, (0.72 / z) ** 0.84);
@@ -615,12 +617,13 @@ export class Ink {
   }
 
   private make(key: string, lv: number, s: number, x: number, y: number, cs: number, old?: Tile): Tile {
-    const c = old?.c ?? document.createElement('canvas');
+    // A new canvas each time: one that was used before can go on showing its old picture in Chromium
+    // when nothing is drawn after it was cleared (no matter how), as on land that sank into the sea.
+    if (old) old.c.width = 0;
+    const c = document.createElement('canvas');
     const size = TILE / s;
-    if (!old) c.width = c.height = TILE;
+    c.width = c.height = TILE;
     const ctx = c.getContext('2d')!;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, TILE, TILE);
     ctx.setTransform(s, 0, 0, s, -x * TILE, -y * TILE);
     this.draw(ctx, x * size, y * size, (x + 1) * size, (y + 1) * size, s, cs);
     const t: Tile = { c, lv, s, x, y, m: Ink.lod(cs), used: this.clock, old: false };

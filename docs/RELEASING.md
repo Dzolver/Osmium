@@ -20,7 +20,7 @@ Paste the printed public key into `LIVE_PATCH_PUBLIC_KEY_PEM` in `src/main/liveP
 
 ## Cutting a release
 
-1. Bump `version` in `package.json` and add an entry at the top of `src/shared/changelog.ts` (shown in-app as "What's New"); mirror it in `CHANGELOG.md`. Write it for users: say directly what is new, changed or fixed and where to find it, without a story. At most 8 entries of about 250 characters.
+1. Bump `version` in `package.json` and add an entry at the top of `src/shared/changelog.ts` (shown in-app as "What's New"); mirror it in `CHANGELOG.md`. Write it for users: say directly what is new, changed or fixed and where to find it, without a story. At most 8 entries of about 250 characters. Every entry needs at least one picture (`shots`): the window shows one slide per entry, and the release notes on GitHub show them too. Several pictures of one entry fade into each other. Files are in `src/renderer/whatsnew/shots/<version>-<name>.webp`, or one of the tour's.
 2. `npm run typecheck && npm test && npm run secrets:scan`
 3. Commit, then tag and push:
    ```bash
@@ -84,7 +84,7 @@ npm run build
 PLAYWRIGHT=<path to playwright-core/index.mjs> xvfb-run -a node scripts/tour-shots/capture.mjs   # drop xvfb-run on Windows/macOS
 ```
 
-This writes `src/renderer/tour/shots/*.webp` (needs `ffmpeg`). Check them by eye, then commit them with the release. The sample world is in `scripts/tour-shots/sample-vault.mjs`; keep it free of real names and personal data.
+This writes `src/renderer/tour/shots/*.webp` (needs `ffmpeg`). The pictures for the update window go to `src/renderer/whatsnew/shots/`: write a function for them in the same script (`years` for 0.34), run `node scripts/tour-shots/capture.mjs news`, build again, then `… capture.mjs window` for the window itself. Check them by eye, then commit them with the release. The sample world is in `scripts/tour-shots/sample-vault.mjs`; keep it free of real names and personal data.
 
 ## Speech engine and models
 

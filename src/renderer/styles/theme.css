@@ -3841,14 +3841,152 @@ html[data-appearance='eink'] .strata-spin {
 }
 .tour-shot {
   grid-area: shot;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  overflow: hidden;
   min-height: 0;
   padding: 20px;
   background: var(--bg-primary);
 }
+/* From one slide to the next (0.34) */
+@keyframes slide-come {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--way) * 9%));
+  }
+}
+@keyframes slide-go {
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--way) * -9%));
+  }
+}
+@keyframes slide-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes slide-text {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.tour-shot img.gone,
+html:not([data-motion='on']) .tour-shot img.left {
+  opacity: 0;
+}
+html[data-motion='on'] .tour-shot img.here {
+  animation: slide-come 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+html[data-motion='on'] .tour-shot img.here[data-way='0'] {
+  animation: slide-fade 0.8s ease;
+}
+html[data-motion='on'] .tour-shot img.gone {
+  animation: slide-go 0.4s ease;
+}
+html[data-motion='on'] .tour-text > * {
+  animation: slide-text 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+html[data-motion='on'] .tour-text > :nth-child(2) {
+  animation-delay: 0.06s;
+}
+html[data-motion='on'] .tour-text > :nth-child(n + 3) {
+  animation-delay: 0.12s;
+}
+html[data-motion='on'] .tour-dot {
+  transition: width 0.25s ease, background 0.25s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-motion='on'] :is(.tour-shot img, .tour-text > *) {
+    animation: none;
+  }
+}
+.tour-count {
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.whatsnew .tour-dots {
+  margin-left: 0;
+}
+.whatsnew.plain {
+  grid-template: 'text' auto 'nav' auto / minmax(0, 1fr);
+  width: min(620px, 94vw);
+  height: auto;
+}
+.modal-card.new-vault {
+  display: grid;
+  gap: 16px;
+  width: min(620px, 94vw);
+  padding: 24px;
+}
+.modal-card.new-vault h2 {
+  margin: 0;
+  font-size: 22px;
+}
+.modal-card.new-vault p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.new-vault-kinds {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.new-vault-kinds > button {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 18px;
+  font: inherit;
+  text-align: left;
+  color: var(--text-primary);
+  cursor: pointer;
+  background: var(--fill-1);
+  border: 2px solid transparent;
+  border-radius: 14px;
+}
+.new-vault-kinds > button:hover {
+  background: var(--fill-2);
+}
+.new-vault-kinds > button[aria-checked='true'] {
+  background: var(--fill-2);
+  border-color: var(--text-primary);
+}
+.new-vault-kinds b {
+  font-size: 16px;
+}
+.new-vault-kinds span {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.new-vault-more {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+}
+.new-vault-more[data-off='true'] {
+  opacity: 0.45;
+}
+.new-vault-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+@media (max-width: 620px) {
+  .new-vault-kinds {
+    grid-template-columns: 1fr;
+  }
+}
 .tour-shot img {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;

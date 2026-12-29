@@ -3,7 +3,8 @@
 // Needs playwright-core (PLAYWRIGHT=<path to playwright-core/index.mjs> or a local install), ffmpeg on
 // PATH, and a display (xvfb-run on Linux). OSM_EXE=<packaged binary> captures a packaged build;
 // OSM_ARGS=<more switches> helps on computers without a graphics card (maps need WebGL 2).
-// `node capture.mjs maps` makes only the pictures of sheets and maps, `export` only the one of the export window.
+// `node capture.mjs maps` makes only the pictures of sheets and maps, `export` only the one of the export window,
+// `years` those of maps over time, and `news` those of the update window (into src/renderer/whatsnew/shots).
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,7 +15,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
 const pw = process.env.PLAYWRIGHT ? await import(pathToFileURL(process.env.PLAYWRIGHT).href) : await import('playwright-core');
 const out = path.join(repo, 'src/renderer/tour/shots');
+const news = path.join(repo, 'src/renderer/whatsnew/shots');
 await fs.mkdir(out, { recursive: true });
+await fs.mkdir(news, { recursive: true });
 
 const home = await fs.mkdtemp(path.join(os.tmpdir(), 'osm-tour-'));
 const vault = path.join(home, 'Lantern Coast');
@@ -40,13 +43,13 @@ const launch = async () => {
 };
 const tmp = path.join(home, 'png');
 await fs.mkdir(tmp);
-const picture = async (from, name) => {
+const picture = async (from, name, dir = out) => {
   await from.firstWindow().then((w) => w.waitForTimeout(700));
   const png = path.join(tmp, `${name}.png`);
   // Not page.screenshot(): it crops the window when the interface is scaled.
   const b64 = await from.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
   await fs.writeFile(png, Buffer.from(b64, 'base64'));
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', png, '-vf', 'scale=1920:-2', '-c:v', 'libwebp', '-quality', '80', path.join(out, `${name}.webp`)]);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', png, '-vf', 'scale=1920:-2', '-c:v', 'libwebp', '-quality', '80', path.join(dir, `${name}.webp`)]);
   console.log('shot', name);
 };
 async function books() {
@@ -109,6 +112,8 @@ async function exportWindow() {
 const part = process.argv[2];
 if (part === 'export') await exportWindow();
 else if (part === 'books') await books();
+else if (part === 'window') await updateWindow();
+else if (part === 'years' || part === 'news') await years(part === 'years');
 else {
   if (part !== 'maps') {
     await rest();
@@ -116,6 +121,7 @@ else {
     await books();
   }
   await sheetsAndMaps();
+  if (part !== 'maps') await years(true);
 }
 if (errors.length) console.log('page errors:', errors);
 await fs.rm(home, { recursive: true, force: true });
@@ -261,7 +267,8 @@ await app.close();
 }
 
 /** The sample world of the app itself, with a sheet added. */
-async function sheetsAndMaps() {
+/** The world vault, opened, and what one does in it. */
+async function openWorld() {
   const world = path.join(home, 'Aethelgard');
   const bundle = path.join(home, 'make.mjs');
   await fs.writeFile(path.join(home, 'make.ts'), `
@@ -287,6 +294,7 @@ async function sheetsAndMaps() {
     fs.writeFileSync(dir + '/Harvest report.md', '# Harvest report\\n\\nWhat the towns of [[Northern Reach]] and the south brought in this year, in carts.\\n\\n[[Harvest.xlsx]]\\n\\nVarden lives from the sea, Perstead from its fields. The [[Iron Lantern Guild]] buys the salt.\\n');
   `);
   execFileSync('npx', ['esbuild', path.join(home, 'make.ts'), '--bundle', '--platform=node', '--format=esm', "--banner:js=import{createRequire as cR}from'module';const require=cR(import.meta.url);", `--outfile=${bundle}`, '--log-level=error'], { cwd: repo });
+  await fs.rm(world, { recursive: true, force: true });
   await fs.mkdir(world);
   execFileSync('node', [bundle, world]);
   await fs.writeFile(path.join(ud, 'osmium-app.json'), JSON.stringify({ recentVaults: [{ path: world, name: 'Aethelgard', lastOpenedAt: Date.now() }], lastVaultPath: world, lastSeenVersion: version, tourSeen: true }));
@@ -313,6 +321,10 @@ async function sheetsAndMaps() {
     await wait(600);
   };
   await wait(1500);
+  return { app, win, wait, shot, mod, open, command, world };
+}
+async function sheetsAndMaps() {
+  const { app, win, wait, shot, mod, open, command } = await openWorld();
   await command('Show or hide the right');
   await open('Harvest.xlsx');
   await wait(4000);
@@ -415,5 +427,133 @@ async function sheetsAndMaps() {
   await wait(3500);
   await win.hover('.map-embed');
   await shot('map-note');
+  await app.close();
+}
+
+/** Maps over time, the tour of a new world, and (with `tour` false: only) the update window. */
+async function years(tour) {
+  const { app, win, wait, shot, open, command, world } = await openWorld();
+  const news1 = (name) => picture(app, name, news);
+  const at = async () => {
+    const b = await win.locator('.map-stage').boundingBox();
+    return (x, y) => [b.x + b.width * x, b.y + b.height * y];
+  };
+  const year = async (y) => {
+    const field = win.locator('.time-year input').first();
+    await field.fill(String(y));
+    await field.press('Enter');
+    await field.evaluate((e) => e.blur());
+    await wait(3000);
+  };
+  await command('Show or hide the right');
+  await command('Show or hide the left');
+  await open('Aethelgard.osmap');
+  await win.waitForSelector('.map-dock', { timeout: 60000 });
+  await wait(4000);
+  await win.click('[aria-label="Time scale"]');
+  await wait(1200);
+  for (const [i, y] of [[1, 350], [2, 700], [3, 1200]]) {
+    await year(y);
+    if (tour) await shot(`map-time-${i}`);
+  }
+  if (tour) {
+    await win.click('.map-dock button:text-is("Stamps")');
+    await wait(600);
+    await win.click('.map-panel button:has-text("more stamps")');
+    await wait(1500);
+    await shot('map-packs');
+    await win.keyboard.press('Escape');
+    await win.click('.map-dock button:text-is("Look")');
+    await wait(600);
+  }
+  // Closer, while the years pass.
+  const p = await at();
+  await win.mouse.move(...p(0.68, 0.66));
+  for (let i = 0; i < 4; i++) { await win.mouse.wheel(0, -160); await wait(150); }
+  await wait(2500);
+  for (const [i, y] of [[1, 390], [2, 640], [3, 780], [4, 910]]) {
+    await year(y);
+    await wait(6000);
+    await news1(`0.34.0-play-${i}`);
+  }
+  await win.keyboard.press('0');
+  // A place with its years.
+  await year(871);
+  await win.click('.map-search input');
+  await win.keyboard.type('ulhaven');
+  await wait(700);
+  await win.keyboard.press('Enter');
+  await wait(3000);
+  await win.click('.map-card button:has-text("Edit place")');
+  await wait(1200);
+  await news1('0.34.0-years');
+  await win.keyboard.press('Escape');
+  await win.click('.map-dock button:text-is("Look")');
+  // A note leaves the map in 1100.
+  await year(1100);
+  await win.click('.map-search input');
+  await win.fill('.map-search input', 'ashen bastion');
+  await wait(700);
+  await win.keyboard.press('Enter');
+  await wait(3500);
+  await win.fill('.map-search input', '');
+  await win.evaluate(() => document.activeElement?.blur());
+  await wait(500);
+  await win.hover('[aria-label="Take Iron Lantern Guild off the map"]');
+  await news1('0.34.0-notes-1');
+  await win.click('[aria-label="Take Iron Lantern Guild off the map"]');
+  await wait(1200);
+  await news1('0.34.0-notes-2');
+  await command('Open Chronology');
+  await wait(3500);
+  await news1('0.34.0-shared-1');
+  await win.click('.chronology-mode button:has-text("Strata")');
+  await wait(6000);
+  if (await win.$('.strata-controls')) await win.click('[title="Strata controls"]').catch(() => undefined);
+  await win.click('[title="Show the whole city"]');
+  await wait(5000);
+  await news1('0.34.0-shared-2');
+  await app.close();
+  await started();
+}
+
+/** The dialog for a new vault, then the tour of a new world. */
+async function started() {
+  const file = path.join(ud, 'osmium-app.json');
+  const config = JSON.parse(await fs.readFile(file, 'utf-8'));
+  await fs.writeFile(file, JSON.stringify({ ...config, lastVaultPath: undefined }));
+  const [app, win] = await launch();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 810));
+  await win.click('button:has-text("New vault")', { timeout: 60000 });
+  await win.waitForTimeout(1200);
+  await picture(app, '0.34.0-vault-1', news);
+  await app.close();
+  await fs.writeFile(file, JSON.stringify(config));
+  const [app2, win2] = await launch();
+  await app2.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 810));
+  await win2.waitForSelector('.tree-row', { timeout: 120000 });
+  await win2.waitForTimeout(2000);
+  await win2.keyboard.press('Control+p');
+  await win2.keyboard.type('world-building tour');
+  await win2.waitForTimeout(500);
+  await win2.keyboard.press('Enter');
+  await win2.waitForTimeout(1500);
+  await win2.keyboard.press('ArrowRight');
+  await win2.waitForTimeout(6000);
+  await picture(app2, '0.34.0-vault-2', news);
+  await app2.close();
+  await updateWindow();
+}
+
+/** The window that shows what is new. Build after its other pictures are made. */
+async function updateWindow() {
+  const file = path.join(ud, 'osmium-app.json');
+  const config = JSON.parse(await fs.readFile(file, 'utf-8'));
+  await fs.writeFile(file, JSON.stringify({ ...config, lastSeenVersion: '0.0.1' }));
+  const [app, win] = await launch();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 810));
+  await win.waitForSelector('.whatsnew', { timeout: 120000 });
+  await win.waitForTimeout(6000);
+  await picture(app, `${version}-news`, news);
   await app.close();
 }

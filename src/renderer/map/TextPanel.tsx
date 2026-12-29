@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { TimeFields } from './TimeBar';
 import { Bold, Copy, Italic, Trash2 } from 'lucide-react';
 import { resolveFont } from '../../shared/fonts';
 import { canArch, MAX_TEXT, TEXT_STYLES } from '../../shared/map/mapText';
@@ -79,6 +80,7 @@ export const TextPanel: React.FC<{ engine: MapEngine }> = ({ engine }) => {
       <Slide name="Letter spacing" min={-10} max={150} value={look.g ?? 0} say={`${look.g ?? 0}`} onChange={(v) => change({ g: v || undefined })} onReset={() => change({ g: undefined })} />
       <Slide name="Arch" min={-340} max={340} value={look.b ?? 0} disabled={t && !canArch(t)} say={t && !canArch(t) ? 'Not for this script' : `${look.b ?? 0}°`} step={5} onChange={(v) => change({ b: v || undefined })} onReset={() => change({ b: undefined })} />
       <Slide name="Turn" min={-180} max={180} value={look.a ?? 0} say={`${Math.round(look.a ?? 0)}°`} onChange={(v) => change({ a: Math.abs(v) < 2 ? undefined : v })} onReset={() => change({ a: undefined })} />
+      {t && <TimeFields key={`${t.id}t`} item={t} onChange={(v) => engine.setTimes('texts', t.id, v)} />}
       {t && (
         <div className="map-row">
           <button type="button" className="low-btn" onClick={() => engine.copyText(t.id)}><Copy size={14} /> Copy</button>

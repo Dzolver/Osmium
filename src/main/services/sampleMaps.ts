@@ -1,7 +1,7 @@
 /** The maps of the sample vault (0.30), built from a short recipe instead of a large file. */
 import { blur, chaikin, insidePolygon, step, type Pt } from '../../shared/map/mapMath';
-import { commitMap, emptyMap, serializeMap, takeLists } from '../../shared/map/mapDoc';
-import type { MapDoc, MapPlace, MapRoad, MapStamp, RoadKind } from '../../shared/map/mapTypes';
+import { commitMap, emptyMap, sameContent, serializeMap, takeLists, TILE_CELLS } from '../../shared/map/mapDoc';
+import type { MapDoc, MapPlace, MapRoad, MapStamp, MapTile, RoadKind } from '../../shared/map/mapTypes';
 import { aboutText } from '../../shared/map/about';
 import { cornerNotations } from '../../shared/map/notations';
 import { withGround } from '../../shared/map/newMap';
@@ -38,7 +38,7 @@ function world(): MapDoc {
   const find = (name: string) => list.find((p) => p.name === name)!;
   const pin = (file: string, name: string) => ({ id: id(), file, x: find(name).at![0], y: find(name).at![1], place: find(name).id });
   const reach = chaikin([[2650, 260], [5300, 240], [5760, 700], [5700, 1500], [5480, 1960], [4600, 2060], [3900, 1900], [3300, 1500], [2560, 900], [2650, 260]], 2).slice(0, -1);
-  return withGround({
+  return withHistory(withGround({
     ...blank,
     rivers,
     settings: { ...blank.settings, about: ABOUT.world, gallery: true },
@@ -50,7 +50,65 @@ function world(): MapDoc {
       pin('03 - Locations/Ashen Bastion.md', 'Ashen Bastion'), pin('02 - Factions/Iron Lantern Guild.md', 'Ashen Bastion'), pin('03 - Locations/Virelia Spire.md', 'Virelia Spire'),
       pin('03 - Locations/Rift of Cinders.md', 'Rift of Cinders'), { id: id(), file: '03 - Locations/Northern Reach.md', x: 4250, y: 1350 },
     ],
-  }, w);
+  }, w), marbles);
+}
+
+/** Years in which the towns were founded (0.34); the others follow a pattern. */
+const FOUNDED: Record<string, number> = { Perstead: 60, Elford: 120, Ulhaven: 190, Fenmoor: 190, Varden: 250, Calford: 290, 'Virelia Spire': 310, Calbury: 330, 'Ashen Bastion': 640, 'Rift of Cinders': 871 };
+const ring = (...p: Pt[]) => chaikin([...p, p[0]], 2).slice(0, -1);
+/**
+ * How the world came to be what it is: towns and roads appear, realms grow and fall, and in 871 the
+ * Glass Eclipse opens a rift and drowns an island. In the end the map is as it is without years.
+ */
+function withHistory(doc: MapDoc, marbles: number[][]): MapDoc {
+  const year = new Map(doc.places.map((p, i) => [p.id, FOUNDED[p.name] ?? 150 + ((i * 7) % 17) * 40]));
+  const near = (x: number, y: number, reach: number) => {
+    let best: MapPlace | undefined;
+    let least = reach;
+    for (const p of doc.places) {
+      const d = Math.hypot(p.at![0] - x, p.at![1] - y);
+      if (d < least) (least = d), (best = p);
+    }
+    return best && year.get(best.id)!;
+  };
+  const from = (y: number | undefined) => (y === undefined ? {} : { s: y });
+  const [reach] = doc.borders;
+  // Before the eclipse: one island more.
+  const isle: Pt = [4170, 3560];
+  const old = new World(doc.w, doc.h, doc.seed);
+  old.pour([...marbles, [isle[0], isle[1], 88], [isle[0] + 120, isle[1] + 70, 62], [isle[0] - 105, isle[1] + 85, 58], [isle[0] + 40, isle[1] - 110, 50]]);
+  old.shape();
+  old.settle();
+  old.markAll();
+  old.grown();
+  const then = withGround({ ...doc, ground: {} }, old).ground;
+  const ground: Record<string, MapTile> = { ...doc.ground };
+  const size = doc.w / 960;
+  for (const [k, t] of Object.entries(then)) {
+    const [x, y] = k.split(',').map((v) => (Number(v) + 0.5) * TILE_CELLS * size);
+    if (Math.hypot(x - isle[0], y - isle[1]) < 900 && !sameContent(t, doc.ground[k])) ground[k] = { ...t, t: [{ y: 871, ...doc.ground[k] }] };
+  }
+  return {
+    ...doc,
+    ground,
+    places: [...doc.places.map((p) => ({ ...p, ...from(year.get(p.id)) })), { id: 'citadel', name: 'Sunken Citadel', x: isle[0], y: isle[1] + 330, at: isle, r: 2, s: 240, e: 871 }],
+    stamps: [
+      ...doc.stamps.map((s) => ({ ...s, ...(s.id && packOf(s.n) ? from(near(s.x, s.y, 250)) : {}) })),
+      ...([['Keep', 0, 0, 62], ['Cottage', -95, 40, 34], ['Cottage', 90, 50, 34], ['Church', 60, -60, 40]] as const).map(([n, x, y, z], i): MapStamp => ({ id: `isle${i}`, n: own(n), x: isle[0] + x, y: isle[1] + y, z, v: i, s: 240, e: 871, ...(i ? {} : { big: true }) })),
+    ],
+    roads: doc.roads.map((r) => {
+      const ends = [r.p[0], r.p[r.p.length - 1]].map((q) => near(q[0], q[1], 200) ?? 0);
+      return { ...r, s: Math.max(...ends) + 20 };
+    }),
+    borders: [
+      {
+        ...reach, s: 330, p: ring([4300, 900], [5400, 700], [5650, 1500], [5300, 1950], [4500, 1900]),
+        ch: [{ y: 640, p: ring([3100, 330], [5400, 260], [5850, 900], [5750, 1700], [5400, 2350], [4300, 2600], [3500, 2300], [3000, 1300]) }, { y: 871, p: ring([3700, 420], [5100, 330], [5150, 1100], [5350, 1800], [4600, 1980], [3900, 1500]) }, { y: 980, p: reach.p }],
+      },
+      { id: 'saldor', name: 'Saldor', c: 0, s: 380, e: 905, p: ring([5900, 2500], [7000, 2450], [7050, 3300], [6500, 3950], [5900, 3500]), ch: [{ y: 560, p: ring([4900, 2050], [7450, 1500], [7550, 2700], [6900, 3700], [6200, 4050], [4700, 3700], [4450, 2650]) }, { y: 760, p: ring([5500, 2150], [7300, 1650], [7400, 2800], [6700, 3900], [5700, 3500]) }] },
+      { id: 'league', name: 'Elford League', c: 2, s: 300, e: 871, p: ring([950, 1900], [1900, 1700], [2050, 2450], [1300, 2750]), ch: [{ y: 520, p: ring([450, 1500], [1400, 900], [2500, 1150], [2500, 2700], [1900, 3500], [1000, 3200], [420, 2500]) }] },
+    ],
+  };
 }
 
 function town(): MapDoc {

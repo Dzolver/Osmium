@@ -24,6 +24,10 @@ Strata is the 3D view of [Chronology](CHRONOLOGY.md). Open **Chronology** (ribbo
 | Esc, or click empty ground | Clear the selection |
 | Double-click | Open the note at the milestone you pointed at |
 
+### One year
+
+**Year** opens the time scale: a sheet lies across the city at that year, and it moves as you go through time. Right-click a building and choose **Show the world in …** for the year you pointed at. Maps and Chronology show the same year.
+
 ### Find
 
 The search box moves the view to what you ask for:

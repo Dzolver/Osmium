@@ -5,11 +5,12 @@
 import { bordersAt, locationTag, mapName, pinNames, spotOf } from '../../shared/map/locations';
 import { newMapId } from '../../shared/map/mapDoc';
 import { chaikin, clamp, polygonArea, polygonMiddle, relax, resample, simplify, step, type Pt } from '../../shared/map/mapMath';
-import { BORDER_COLORS, type MapBorder, type MapInk, type MapLand, type MapPin, type MapPlace, type MapRiver, type MapRoad, type MapSettings, type MapStamp, type MapText, type RoadKind } from '../../shared/map/mapTypes';
+import { BORDER_COLORS, type MapBorder, type MapInk, type MapLand, type MapPin, type MapPlace, type MapRiver, type MapRoad, type MapSettings, type MapDoc, type MapListName, type MapStamp, type MapText, type RoadKind } from '../../shared/map/mapTypes';
 import { isNotation, notationReach } from '../../shared/map/notations';
 import { AFLOAT, packOf, settlement, STARTER_PACK, type Settlement } from '../../shared/map/stamps';
 import type { BrushShape, Terrain, Way, World } from '../../shared/map/world';
 import { motionAllowed } from '../theme/motion';
+import { changeYears } from '../../shared/map/mapTime';
 import { evenAngle, TEXT_DEFAULT, toText, canArch } from '../../shared/map/mapText';
 import { drawHandles, handlesOf, textAt, type Handle } from './drawText';
 import { Ink, INK, pen } from './ink';
@@ -20,6 +21,8 @@ import { mapPrefs } from './mapPrefs';
 import { Paint, SharedPaint, type MapView2D, type Painter } from './paint';
 import { paperOf } from './papers';
 import { stamps } from './stampStore';
+import { shiftOf, type Shift } from './yearShift';
+import { worldTime } from './worldTime';
 
 export type Tool = 'look' | 'marbles' | 'land' | 'terrain' | 'water' | 'paint' | 'roads' | 'stamps' | 'quill' | 'borders' | 'places' | 'text' | 'notes';
 export const TOOLS: ReadonlyArray<{ id: Tool; name: string; key: string }> = [
@@ -155,6 +158,8 @@ export class MapEngine {
 
   private readonly paper: HTMLCanvasElement;
   private readonly inkCanvas: HTMLCanvasElement;
+  /** The year before, while it fades. */
+  private readonly ghost: HTMLCanvasElement;
   private readonly top: HTMLCanvasElement;
   private readonly veil: HTMLDivElement;
   private readonly paint: Painter;
@@ -177,6 +182,9 @@ export class MapEngine {
   private pinSpots: Array<{ x: number; y: number; pins: MapPin[] }> = [];
   private touches = new Map<number, { x: number; y: number }>();
   private dirty = { gl: true, ink: true, top: true };
+  /** On the way to another year. */
+  private shift: (Shift & { t: number; view: MapView2D; was: MapDoc }) | null = null;
+  private leaving: MapDoc | null = null;
   private asked = 0;
   private runs = new Set<(now: number) => boolean>();
   private listeners = new Set<() => void>();
@@ -191,6 +199,7 @@ export class MapEngine {
   constructor(private readonly stage: HTMLDivElement, public hooks: EngineHooks) {
     this.paper = canvas(stage, 'paper');
     this.inkCanvas = canvas(stage, 'ink');
+    this.ghost = canvas(stage, 'ghost');
     this.top = canvas(stage, 'pointer');
     this.top.tabIndex = 0;
     this.top.setAttribute('role', 'application');
@@ -259,6 +268,15 @@ export class MapEngine {
     this.off.push(() => size.disconnect());
     this.off.push(mapPrefs.subscribe(() => {
       this.syncBorders();
+      this.emit();
+    }));
+    this.off.push(worldTime.subscribe(() => {
+      const bar = worldTime.shown ? 52 : 0;
+      if (bar !== this.bar) {
+        const whole = this.file && this.isWhole();
+        this.bar = bar;
+        if (whole) this.whole();
+      }
       this.emit();
     }));
     this.off.push(stamps.subscribe(() => {
@@ -332,16 +350,18 @@ export class MapEngine {
 
   // ---- View ----
 
+  /** Height of the time scale, when it is there. */
+  private bar = worldTime.shown ? 52 : 0;
   /** On a wide screen the map makes room for the tool settings. */
   private side(): number {
     return (this.tool !== 'look' || this.setup) && this.W > 760 ? 322 : 0;
   }
   fit(m: { w: number; h: number } = this.world): number {
-    return Math.max(0.01, Math.min((this.W - this.side()) / m.w, (this.H - (this.hooks.small ? 0 : 76)) / m.h) * 0.985);
+    return Math.max(0.01, Math.min((this.W - this.side()) / m.w, (this.H - (this.hooks.small ? 0 : 76 + this.bar)) / m.h) * 0.985);
   }
   private centre(m: { w: number; h: number }, z: number, at?: Pt): MapView2D {
     const [x, y] = at ?? [m.w / 2, m.h / 2];
-    return { z, x: x - (this.W - (at ? 0 : this.side())) / 2 / z, y: y - (this.H - (at || this.hooks.small ? 0 : 66)) / 2 / z };
+    return { z, x: x - (this.W - (at ? 0 : this.side())) / 2 / z, y: y - (this.H - (at || this.hooks.small ? 0 : 66 + this.bar)) / 2 / z };
   }
   toMap = (x: number, y: number): Pt => [this.view.x + x / this.view.z, this.view.y + y / this.view.z];
   toScreen = (x: number, y: number): Pt => [(x - this.view.x) * this.view.z, (y - this.view.y) * this.view.z];
@@ -559,8 +579,11 @@ export class MapEngine {
     const c = this.top.getContext('2d')!;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.clearRect(0, 0, this.W, this.H);
-    this.names(c);
-    this.pins(c);
+    if (this.shift) this.between(c, this.shift);
+    else {
+      this.names(c);
+      this.pins(c);
+    }
     if (this.tool === 'text') {
       const t = this.chosenText;
       if (t) drawHandles(c, t, this.view);
@@ -598,19 +621,110 @@ export class MapEngine {
     if (this.pointer && !this.busy) this.cursor(c, this.pointer.x, this.pointer.y);
   }
 
+  // ---- From one year to the next ----
+
+  /** Keep what is on the screen now, so that it can fade while the other year is drawn below. */
+  private shiftedAt = 0;
+  private keepPicture(): void {
+    this.leaving = null;
+    // While someone drags the time scale, the years follow at once; only single steps fade.
+    const now0 = performance.now();
+    const quick = now0 - this.shiftedAt < 260;
+    this.shiftedAt = now0;
+    if (quick && !worldTime.playing) return;
+    if (!motionAllowed() || !this.ready || this.busy || !this.W || !this.stage.isConnected || document.hidden) return;
+    const g = this.ghost;
+    const now = this.shift ? document.createElement('canvas') : g;
+    now.width = this.inkCanvas.width;
+    now.height = this.inkCanvas.height;
+    const c = now.getContext('2d')!;
+    const q = Math.min(this.dpr, 1.5);
+    this.paint.draw(this.world, this.view, Math.round(this.W * q), Math.round(this.H * q), q, Ink.lod(this.view.z));
+    c.drawImage(this.paper, 0, 0, now.width, now.height);
+    c.drawImage(this.inkCanvas, 0, 0);
+    if (this.shift) {
+      c.globalAlpha = Number(g.style.opacity) || 0;
+      c.drawImage(g, 0, 0);
+      c.globalAlpha = 1;
+    }
+    c.drawImage(this.top, 0, 0);
+    if (now !== g) {
+      g.width = now.width;
+      g.height = now.height;
+      g.getContext('2d')!.drawImage(now, 0, 0);
+    }
+    g.style.opacity = '1';
+    this.leaving = this.doc;
+  }
+  private startShift(): void {
+    const was = this.leaving;
+    this.leaving = null;
+    if (!was) return this.endShift();
+    const mine = (this.shift = { ...shiftOf(was, this.doc), t: 0, view: { ...this.view }, was });
+    void this.animate(mine.borders.length || mine.moving ? 900 : 600, (t) => {
+      if (this.shift !== mine) return;
+      const { x, y, z } = mine.view;
+      if (t >= 1 || x !== this.view.x || y !== this.view.y || z !== this.view.z) return this.endShift();
+      mine.t = t;
+      this.ghost.style.opacity = String(1 - step(t, 0, 0.75));
+    }, INOUT);
+  }
+  private endShift(): void {
+    this.shift = null;
+    this.ghost.style.opacity = '0';
+    this.dirty.top = true;
+  }
+  private between(c: CanvasRenderingContext2D, s: NonNullable<MapEngine['shift']>): void {
+    this.names(c, undefined, s.still);
+    this.pins(c, s.still);
+    if (s.fresh) {
+      const w = document.createElement('canvas');
+      w.width = this.top.width;
+      w.height = this.top.height;
+      const x = w.getContext('2d')!;
+      x.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.names(x, undefined, s.fresh);
+      this.pins(x, s.fresh);
+      c.globalAlpha = step(s.t, 0.2, 1);
+      c.drawImage(w, 0, 0, this.W, this.H);
+      c.globalAlpha = 1;
+    }
+    if (s.moving) {
+      const d = s.moving(s.t);
+      this.names(c, undefined, d);
+      this.pins(c, d);
+    }
+    if (this.bordersOn)
+      for (const b of s.borders) {
+        c.beginPath();
+        b.at(s.t).forEach((q, i) => (i ? c.lineTo(...this.toScreen(...q)) : c.moveTo(...this.toScreen(...q))));
+        c.closePath();
+        c.lineJoin = 'round';
+        c.strokeStyle = c.fillStyle = BORDER_COLORS[b.c].ink;
+        const strong = 1 - step(s.t, 0.7, 1);
+        c.globalAlpha = 0.14 * strong;
+        c.fill();
+        c.globalAlpha = 0.9 * strong;
+        c.lineWidth = 3;
+        c.stroke();
+        c.globalAlpha = 1;
+      }
+  }
+
   /** Names of borders and places. `scale` is set when drawing the picture file. */
-  private names(c: CanvasRenderingContext2D, scale?: number): void {
+  private names(c: CanvasRenderingContext2D, scale?: number, doc: MapDoc = this.doc): void {
     this.labels = drawNames(c, {
-      doc: this.doc, view: this.view, W: this.W, H: this.H, fit: this.fit(), paper: this.world.settings.paper, picked: scale ? null : this.picked, spots: this.tool === 'places', borders: this.bordersOn, scale,
+      doc, view: this.view, W: this.W, H: this.H, fit: this.fit(), paper: this.world.settings.paper, picked: scale ? null : this.picked, spots: this.tool === 'places', borders: this.bordersOn, scale,
     });
   }
   /** Notes that aren't on a named place; ones close together share a tag. */
-  private pins(c: CanvasRenderingContext2D): void {
+  private pins(c: CanvasRenderingContext2D, doc: MapDoc = this.doc): void {
     this.pinSpots = [];
     const known = new Set(this.doc.places.map((p) => p.id));
+    if (this.shift) for (const p of this.shift.was.places) known.add(p.id);
     const cells = new Map<string, { x: number; y: number; pins: MapPin[] }>();
     const size = this.view.z > 0.9 ? 18 : 34;
-    for (const n of this.doc.notes) {
+    for (const n of doc.notes) {
       if (n.place && known.has(n.place)) continue;
       const [x, y] = this.toScreen(n.x, n.y);
       if (x < -30 || y < -30 || x > this.W + 30 || y > this.H + 30) continue;
@@ -711,12 +825,22 @@ export class MapEngine {
   }
   /** The map changed: here, in another view, or on someone else's computer. */
   private heard(c: MapChange): void {
+    if (c.time === 'leaving') return this.keepPicture();
+    if (this.textTimer && c.time) this.textTimer = (clearTimeout(this.textTimer), 0);
     if (c.by !== this) {
       if (c.ground) this.paint.all(this.world);
-      if (c.ink) this.ink.changed();
+      if (c.ink) this.ink.changed(c.areas);
     }
     if (this.picked && !this.find(this.picked)) this.picked = null;
-    this.moved();
+    if (c.time) {
+      this.card = null;
+      this.startShift();
+    } else if (this.shift) this.endShift();
+    if (c.time && !c.ground) {
+      // The ground is the same: only what lies on it is drawn again.
+      this.dirty.ink ||= c.ink;
+      this.redrawTop();
+    } else this.moved();
     this.emit();
   }
   find(p: Picked): MapPlace | MapBorder | MapPin | MapText | undefined {
@@ -1511,10 +1635,25 @@ export class MapEngine {
     if (mx < 0 || my < 0 || mx > this.world.w || my > this.world.h) return this.say('That is outside the map.');
     this.pin(path, mx, my, place?.id);
     this.o.note = null;
+    const pin = this.doc.notes.find((n) => n.file === path);
+    if (!pin) return this.awayNow(path);
     if (!place && !bordersAt(this.doc.borders, mx, my).length) {
-      const pin = this.doc.notes.find((n) => n.file === path)!;
       this.openCard({ kind: 'name', pin: pin.id, at: [mx, my] });
     }
+  }
+  /** Put down in a year its own dates leave out. */
+  private awayNow(path: string): void {
+    this.picked = null;
+    const life = worldTime.life(path);
+    const y = worldTime.year;
+    const name = mapName(path).replace(/\.md$/i, '');
+    this.say(life && y !== null && y < life[0] ? `“${name}” begins in ${life[0]}. It shows from then on.` : life && Number.isFinite(life[1]) ? `“${name}” ended in ${life[1]}, so it isn’t shown in ${y}.` : `“${name}” isn’t shown in ${y}.`, 7000);
+  }
+  /** From when until when something is on the map. */
+  setTimes(list: MapListName, id: string, times: { s?: number; e?: number }): void {
+    if (this.hooks.readOnly) return;
+    this.endText();
+    this.file.setTimes(list, id, times);
   }
   /** A note has one spot on a map: putting it down again moves it. */
   private pin(path: string, x: number, y: number, place?: string): void {
@@ -1528,7 +1667,9 @@ export class MapEngine {
     this.pin(path, ...spotOf(place), place.id);
   }
   removePin(id: string): void {
+    const pin = this.doc.notes.find((n) => n.id === id);
     this.edit(() => this.file.set({ notes: this.doc.notes.filter((n) => n.id !== id) }), false);
+    if (pin && worldTime.year !== null) this.say(`“${mapName(pin.file).replace(/\.md$/i, '')}” ends in ${worldTime.year}. Undo brings it back.`, 7000);
   }
   /** Name the spot a note was just put on. */
   nameSpot(pinId: string, name: string): void {
@@ -1899,6 +2040,19 @@ export class MapEngine {
     const blob = await new Promise<Blob | null>((r) => out.toBlob(r, 'image/jpeg', 0.93));
     if (!blob) throw new Error('The picture could not be made.');
     return new Uint8Array(await blob.arrayBuffer());
+  }
+
+  private marked: { all: MapDoc; version: number; years: number[] } | null = null;
+  /** The years in which something on this map changes, with the dates of the notes on it. */
+  get years(): number[] {
+    const { all } = this.file;
+    const version = worldTime.lives;
+    if (this.marked?.all !== all || this.marked.version !== version) {
+      const years = new Set(changeYears(all));
+      for (const n of all.notes) for (const [i, y] of (worldTime.life(n.file) ?? []).entries()) if (Number.isFinite(y)) years.add(i ? y + 1 : y);
+      this.marked = { all, version, years: [...years].sort((a, b) => a - b) };
+    }
+    return this.marked.years;
   }
 
   get starterOnly(): boolean {

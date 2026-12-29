@@ -5,12 +5,13 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { locationTags, mapPaths, retag, type MapFacts } from '../../shared/map/locations';
+import { endYears, locationTags, mapPaths, reend, retag, type MapFacts } from '../../shared/map/locations';
 import { parseMap } from '../../shared/map/mapDoc';
+import { factsOf } from '../../shared/map/mapTime';
 import type { MapIndexEntry, VaultEntry } from '../../shared/types';
 
 interface Owned {
-  /** The tag, and the id of the map it came from. */
+  /** The tag (or `end/1200` for the end of a note), and the id of the map it came from. */
   t: string;
   m: string;
 }
@@ -33,6 +34,7 @@ export interface MapLocationDeps {
   allowed: () => boolean;
 }
 
+const END = /^end\/\d+$/;
 const WAIT = 1200;
 const RECHECK = 4000;
 const same = (a: readonly string[], b: readonly string[]) => {
@@ -85,7 +87,7 @@ export class MapLocations {
       }
       const doc = parseMap(await this.deps.readFile(e.path).catch(() => ''));
       if (doc) {
-        const facts: Facts = { id: doc.id || e.path, path: e.path, places: doc.places, borders: doc.borders, notes: doc.notes, about: doc.settings.about, gallery: doc.settings.gallery === true, size: [doc.w, doc.h], stamp };
+        const facts: Facts = { id: doc.id || e.path, ...factsOf(e.path, doc), about: doc.settings.about, gallery: doc.settings.gallery === true, size: [doc.w, doc.h], stamp };
         this.cache.set(e.path, { stamp, facts });
         maps.push(facts);
       } else {
@@ -153,17 +155,20 @@ export class MapLocations {
     const ids = new Set(maps.map((m) => m.id));
     const idOf = new Map(maps.map((m) => [m.path, m.id]));
     const want = locationTags(maps);
+    const ends = endYears(maps);
     const notes = new Map(this.deps.entries().filter((e) => e.kind === 'markdown').map((e) => [e.path.toLowerCase(), e.path]));
     const next: Index = {};
     const changes: Array<{ path: string; content: string }> = [];
     let touched = false;
-    for (const key of new Set([...Object.keys(index), ...want.keys()])) {
-      const before = index[key] ?? [];
+    for (const key of new Set([...Object.keys(index), ...want.keys(), ...ends.keys()])) {
+      const all = index[key] ?? [];
+      const before = all.filter((o) => !END.test(o.t));
+      const hadEnd = all.find((o) => END.test(o.t));
       const tags = want.get(key)?.tags ?? [];
       const note = notes.get(key);
       // The note isn't in the vault (yet, or any more). Its tags are looked at again when it is.
       if (!note) {
-        if (before.length) touched = true;
+        if (all.length) touched = true;
         continue;
       }
       // Tags from a map that is gone stay in the note, in case the map comes back.
@@ -174,10 +179,15 @@ export class MapLocations {
       // Tags that are already set aren't set again, so a tag someone took out stays out.
       const stay = complete ? [] : own.filter((t) => !tags.some((q) => q.toLowerCase() === t.toLowerCase()));
       const now = [...tags, ...stay];
-      if (!same(own, now) || again) {
+      // Taken off its map in a year: that is when the note ends (0.34).
+      const wasEnd = hadEnd && ids.has(hadEnd.m) ? Number(hadEnd.t.slice(4)) : undefined;
+      const end = ends.get(key);
+      const nowEnd = end?.year ?? (complete ? undefined : wasEnd);
+      if (!same(own, now) || again || wasEnd !== nowEnd) {
         const content = await this.deps.readFile(note).catch(() => null);
         if (content === null) continue;
-        const text = retag(content, own, now);
+        const tagged = retag(content, own, now);
+        const text = reend(tagged ?? content, again && nowEnd !== undefined ? undefined : wasEnd, nowEnd) ?? tagged;
         if (text !== null) {
           changes.push({ path: note, content: text });
           const tries = again ? recent.tries + 1 : 1;
@@ -185,8 +195,10 @@ export class MapLocations {
           else this.recent.delete(key);
         } else if (again) this.recent.delete(key);
       }
-      if (lost || !same(own, now)) touched = true;
-      if (now.length) next[key] = now.map((t) => ({ t, m: idOf.get(want.get(key)?.from[tags.indexOf(t)] ?? '') ?? before.find((o) => o.t === t)?.m ?? '' }));
+      if (lost || !same(own, now) || wasEnd !== nowEnd || (hadEnd && !ids.has(hadEnd.m))) touched = true;
+      const kept: Owned[] = now.map((t) => ({ t, m: idOf.get(want.get(key)?.from[tags.indexOf(t)] ?? '') ?? before.find((o) => o.t === t)?.m ?? '' }));
+      if (nowEnd !== undefined) kept.push({ t: `end/${nowEnd}`, m: (end && idOf.get(end.from)) ?? hadEnd?.m ?? '' });
+      if (kept.length) next[key] = kept;
     }
     for (let i = 0; i < changes.length; i += 200) await this.deps.writeNotes(changes.slice(i, i + 200));
     if (touched && this.deps.vaultPath() === root) await writeIndex(file, next);
@@ -201,7 +213,7 @@ async function readIndex(file: string): Promise<Index> {
     const out: Index = {};
     for (const [k, v] of Object.entries(d.notes ?? {})) {
       if (!Array.isArray(v) || k === '__proto__') continue;
-      out[k] = v.filter((o): o is Owned => Boolean(o) && typeof (o as Owned).t === 'string' && /^location\/./i.test((o as Owned).t) && typeof (o as Owned).m === 'string');
+      out[k] = v.filter((o): o is Owned => Boolean(o) && typeof (o as Owned).t === 'string' && (/^location\/./i.test((o as Owned).t) || END.test((o as Owned).t)) && typeof (o as Owned).m === 'string');
     }
     return out;
   } catch {

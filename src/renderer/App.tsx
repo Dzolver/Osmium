@@ -26,7 +26,6 @@ import { NewNoteModal } from './components/Modals/NewNoteModal';
 import { NOTE_TEMPLATES, templateContent, type TemplateId } from '../shared/noteTemplates';
 import { WelcomeTour } from './tour/WelcomeTour';
 import { closeTabsInColumn, moveTab, type CloseMode } from './tabOps';
-import { getReleaseNoteForVersion } from '../shared/changelog';
 import {
   DEFAULT_SYNC_PREFERENCES,
   getPosixBasename,
@@ -68,6 +67,7 @@ import { flushBoards, MoodboardCanvas } from './components/Canvas/MoodboardCanva
 import { flushMaps } from './map/mapFile';
 import { safeNoteName } from '../shared/strata/noteEdits';
 import { mapEnv } from './map/mapEnv';
+import { worldTime } from './map/worldTime';
 import type { MapSpot } from './map/MapSearch';
 import { isMapPath } from '../shared/map/mapTypes';
 import { AttachmentViewer } from './components/Editor/AttachmentViewer';
@@ -83,7 +83,8 @@ import { StartScreen } from './start/StartScreen';
 import { VaultCloud } from './start/VaultCloud';
 import { buildCity, DEFAULT_CITY, packCity, unpackCity, type CityTower } from '../shared/vaultCity';
 import { motionAllowed } from './theme/motion';
-import { WhatsNewModal } from './components/Modals/WhatsNewModal';
+import { WhatsNew } from './whatsnew/WhatsNew';
+import type { VaultKind } from './start/NewVaultDialog';
 import { JoinSyncModal } from './components/Sync/JoinSyncModal';
 import { NoteHistoryModal } from './components/Sync/NoteHistoryModal';
 import { SyncSessionModal } from './components/Sync/SyncSessionModal';
@@ -180,13 +181,16 @@ export const App: React.FC = () => {
   const [snapshot, setSnapshot] = useState<VaultSnapshot | null>(null);
   // Chronology (0.12): lifespans, eras and milestones, rebuilt from notes as they change.
   const chronologyIndex = useChronology(snapshot?.notes, snapshot?.config.chronology);
+  // The maps know the eras and which note lives when (0.34). Another vault starts without a year.
+  useEffect(() => worldTime.forget(), [snapshot?.vaultPath]);
+  useEffect(() => worldTime.learn(chronologyIndex), [chronologyIndex]);
   const snapshotRef = useRef<VaultSnapshot | null>(null);
   snapshotRef.current = snapshot;
   useEffect(() => mapEnv.set(snapshot?.notes ?? {}, snapshot?.entries ?? []), [snapshot]);
   const [showVaultPicker, setShowVaultPicker] = useState(false);
   const [showQuickSwitcher, setShowQuickSwitcher] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
-  const [showTour, setShowTour] = useState(false);
+  const [showTour, setShowTour] = useState<false | 'osmium' | 'world'>(false);
   /** The folder for a new map while its dialog is open. */
   const [newMapIn, setNewMapIn] = useState<string | null>(null);
   const [exporting, setExporting] = useState<ExportPreset | null>(null);
@@ -704,7 +708,7 @@ export const App: React.FC = () => {
         setUpdaterStatus(status);
         // First run ever: the welcome tour instead of "What's new".
         const firstRun = !cfg.lastSeenVersion && !cfg.tourSeen;
-        if (firstRun) setShowTour(true);
+        if (firstRun) setShowTour('osmium');
         const shouldShowUpdateWindow = !firstRun && cfg.lastSeenVersion !== status.currentVersion;
         // The update check runs in the background and never delays opening the vault.
         void window.osmium.checkForUpdates().catch(() => {});
@@ -983,12 +987,13 @@ export const App: React.FC = () => {
     await applyVaultOpened(snap);
   };
 
-  const handleCreateVault = async (withSample: boolean) => {
+  const handleCreateVault = async (kind: VaultKind, withSample: boolean) => {
     const folder = await window.osmium.pickVaultFolder();
     if (!folder) return;
     await flushSheets();
     const snap = await window.osmium.createVault(folder, withSample);
     await applyVaultOpened(snap);
+    if (kind === 'world') setShowTour('world');
   };
 
   const handleOpenRecentVault = async (vaultPath: string) => {
@@ -1685,12 +1690,13 @@ export const App: React.FC = () => {
             return reply({ ok: true });
           case 'showMap':
             await ctx.openFileTab(cmd.path);
+            if (cmd.year !== undefined) worldTime.set(cmd.year);
             if (cmd.what) setMapFocus({ map: cmd.path, what: cmd.what, at: Date.now() });
             return reply({ ok: true });
           case 'mapPicture': {
             await flushMaps();
             const { mapSnapshot } = await import('./map/mapPicture');
-            return reply({ ok: true, result: await mapSnapshot(cmd.path, cmd.width, cmd.area) });
+            return reply({ ok: true, result: await mapSnapshot(cmd.path, cmd.width, cmd.area, cmd.year ?? null) });
           }
           case 'editSheet': {
             let path = cmd.path;
@@ -1835,7 +1841,8 @@ export const App: React.FC = () => {
     add({ id: 'settings.notes', section: 'App', title: 'Note margins, text styles and dictation', keywords: 'padding font size heading speech voice', run: () => { setSettingsTab('notes'); setShowSettings(true); } });
     if (vault) add({ id: 'start', section: 'App', title: 'Start screen', keywords: 'home welcome city points recent notes vaults', run: () => setShowVaultPicker(true) });
     add({ id: 'vault.switch', section: 'App', title: 'Open another vault…', keywords: 'switch folder', run: () => setShowVaultPicker(true) });
-    add({ id: 'help.tour', section: 'Help', title: 'Take the tour', keywords: 'tutorial guide help onboarding learn', run: () => setShowTour(true) });
+    add({ id: 'help.tour', section: 'Help', title: 'Take the tour', keywords: 'tutorial guide help onboarding learn', run: () => setShowTour('osmium') });
+    add({ id: 'help.worldtour', section: 'Help', title: 'Take the world-building tour', keywords: 'tutorial guide help maps strata chronology stamps', run: () => setShowTour('world') });
     add({ id: 'help.whatsnew', section: 'Help', title: "What's new", keywords: 'changelog release notes', run: () => setShowWhatsNew(true) });
     add({ id: 'help.updates', section: 'Help', title: 'Check for updates', run: () => void window.osmium.checkForUpdates() });
     add({ id: 'palette', section: 'Help', title: 'Command palette', shortcut: 'Mod+P', keywords: 'commands', run: () => setShowPalette(true) });
@@ -1907,7 +1914,7 @@ export const App: React.FC = () => {
             void openFileTab(path);
           }}
           onOpenExisting={() => void handleOpenExistingVault()}
-          onCreateVault={(withSample) => void handleCreateVault(withSample)}
+          onCreateVault={(kind, examples) => void handleCreateVault(kind, examples)}
           onJoinSync={() => {
             if (snapshot) closeStart();
             setPendingSyncLinkUrl(null);
@@ -2013,7 +2020,7 @@ export const App: React.FC = () => {
         <AboutMenu
           version={updaterStatus.currentVersion}
           onShowWhatsNew={() => setShowWhatsNew(true)}
-          onShowTour={() => setShowTour(true)}
+          onShowTour={() => setShowTour('osmium')}
           onShowPalette={() => setShowPalette(true)}
         />
 
@@ -2807,6 +2814,8 @@ export const App: React.FC = () => {
       {showPalette && <CommandPalette commands={buildCommands()} onClose={() => setShowPalette(false)} />}
       {showTour && (
         <WelcomeTour
+          key={showTour}
+          tour={showTour}
           onClose={() => {
             setShowTour(false);
             void window.osmium
@@ -2931,8 +2940,9 @@ export const App: React.FC = () => {
       )}
 
       {showWhatsNew && (
-        <WhatsNewModal
-          release={getReleaseNoteForVersion(updaterStatus.currentVersion)}
+        <WhatsNew
+          current={updaterStatus.currentVersion}
+          seen={appConfig.lastSeenVersion}
           onClose={() => void handleCloseWhatsNew()}
         />
       )}

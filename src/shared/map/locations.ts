@@ -3,7 +3,7 @@
  * properties. Pure; the main process reads the maps and writes the notes.
  */
 import { extractFrontmatter } from '../parser/markdownParser';
-import { readNoteDetails, setFieldTags } from '../noteDetails';
+import { readNoteDetails, setFieldTags, setLifespan } from '../noteDetails';
 import { insidePolygon, polygonArea, type Pt } from './mapMath';
 import type { MapBorder, MapPin, MapPlace } from './mapTypes';
 
@@ -13,6 +13,8 @@ export interface MapFacts {
   places: MapPlace[];
   borders: MapBorder[];
   notes: MapPin[];
+  /** Notes that were taken off in a year (0.34), with the map as it was then. */
+  past?: Array<{ pin: MapPin; year: number; places: MapPlace[]; borders: MapBorder[] }>;
 }
 
 export const mapName = (path: string): string => (path.split('/').pop() ?? path).replace(/\.osmap$/i, '');
@@ -74,8 +76,8 @@ export function locationTags(maps: readonly MapFacts[]): Map<string, { file: str
   const paths = mapPaths(maps);
   const out = new Map<string, { file: string; tags: string[]; from: string[] }>();
   for (const m of [...maps].sort((a, b) => (a.path < b.path ? -1 : 1)))
-    for (const pin of m.notes) {
-      const tag = locationTag([...(paths.get(m.path.toLowerCase()) ?? []), ...pinNames(m, pin)]);
+    for (const { pin, on } of [...m.notes.map((n) => ({ pin: n, on: m as Pick<MapFacts, 'places' | 'borders'> })), ...(m.past ?? []).map((q) => ({ pin: q.pin, on: q }))]) {
+      const tag = locationTag([...(paths.get(m.path.toLowerCase()) ?? []), ...pinNames(on, pin)]);
       if (!tag) continue;
       const key = pin.file.toLowerCase();
       const has = out.get(key);
@@ -86,6 +88,28 @@ export function locationTags(maps: readonly MapFacts[]): Map<string, { file: str
       }
     }
   return out;
+}
+
+/** The year in which each note was taken off its last map, and that map. A note that is still on one has none. */
+export function endYears(maps: readonly MapFacts[]): Map<string, { year: number; from: string }> {
+  const on = new Set(maps.flatMap((m) => m.notes.map((n) => n.file.toLowerCase())));
+  const out = new Map<string, { year: number; from: string }>();
+  for (const m of [...maps].sort((a, b) => (a.path < b.path ? -1 : 1)))
+    for (const { pin, year } of m.past ?? []) {
+      const key = pin.file.toLowerCase();
+      if (!on.has(key) && (out.get(key)?.year ?? -1) < year) out.set(key, { year, from: m.path });
+    }
+  return out;
+}
+
+/** Give a note the end its map says, or take back the one it had from there. Dates people wrote stay. Null: nothing to do. */
+export function reend(content: string, before: number | undefined, now: number | undefined): string | null {
+  if (before === now || extractFrontmatter(content).error) return null;
+  const d = readNoteDetails(content);
+  const ours = before !== undefined && d.end.trim() === String(before);
+  if (now === undefined) return ours ? setLifespan(content, 'end', '') : null;
+  if (!ours && (d.end.trim() || d.textEnd)) return null;
+  return setLifespan(content, 'end', String(now));
 }
 
 /** Swap the tags Osmium set before for the ones it should have now; all other tags stay. Null: nothing to do. */

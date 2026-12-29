@@ -6,7 +6,9 @@
 export type TourAction = 'palette' | 'chronology' | 'strata' | 'graph' | 'sheet' | 'map' | 'gallery' | 'books';
 /** The parts of the tour, which can be opened one by one. */
 export const TOUR_PARTS = ['Notes', 'Books', 'Sheets', 'Maps', 'Time', 'Together'] as const;
-export type TourPart = (typeof TOUR_PARTS)[number];
+/** The tour of a new world-building vault (0.34). */
+export const WORLD_PARTS = ['Your world', 'Its time'] as const;
+export type TourPart = (typeof TOUR_PARTS)[number] | (typeof WORLD_PARTS)[number];
 
 export interface TourStep {
   id: string;
@@ -14,6 +16,8 @@ export interface TourStep {
   title: string;
   body: string[];
   shot: string;
+  /** More pictures of the same step, which fade into each other. */
+  more?: string[];
   action?: { label: string; run: TourAction };
 }
 
@@ -175,6 +179,17 @@ export const TOUR_STEPS: TourStep[] = [
     shot: shot('map-text'),
   },
   {
+    id: 'map-time',
+    part: 'Maps',
+    title: 'Let the years pass',
+    body: [
+      'The clock at the top opens the time scale. Pick a year and change the map: borders, places, roads and land count from that year on.',
+      'Press play to watch your world change. With Always, a change counts for all years.',
+    ],
+    shot: shot('map-time-1'),
+    more: [shot('map-time-2'), shot('map-time-3')],
+  },
+  {
     id: 'map-notes',
     part: 'Maps',
     title: 'Put your notes on the map',
@@ -288,5 +303,81 @@ export const TOUR_STEPS: TourStep[] = [
       'Replay this tour from About ▸ Take the tour, or from the command palette.',
     ],
     shot: shot('welcome'),
+  },
+];
+
+export const WORLD_STEPS: TourStep[] = [
+  {
+    id: 'world',
+    part: 'Your world',
+    title: 'Welcome to your world',
+    body: [
+      'This short tour shows how to draw maps, get more stamps, and give your world a history.',
+      'Every note is a plain text file in the folder you chose. Come back to this tour any time: press `Ctrl+P` and type “tour”.',
+    ],
+    shot: shot('map-text'),
+  },
+  {
+    id: 'world-map',
+    part: 'Your world',
+    title: 'Throw marbles, get land',
+    body: [
+      'Start a map and throw a handful of marbles: where they roll, islands and continents rise, with mountains and rivers.',
+      'Then shape it with the tools at the bottom: Land, Terrain, Water, Paint, Roads and Borders.',
+    ],
+    shot: shot('map-new'),
+    more: [shot('map-terrain')],
+    action: { label: 'Make a map', run: 'map' },
+  },
+  {
+    id: 'world-packs',
+    part: 'Your world',
+    title: 'More stamps, for free',
+    body: [
+      'Pick Stamps under the map, then Get more stamps. Each pack is one small download and works in every vault.',
+      'There are castles, ships, ruins, deserts, dungeons and more. Village, Town and City put down a whole settlement at once.',
+    ],
+    shot: shot('map-packs'),
+  },
+  {
+    id: 'world-notes',
+    part: 'Your world',
+    title: 'Notes live on the map',
+    body: [
+      'Drag a note onto the map. It gets its location by itself, down to the kingdom and the town.',
+      'A place can lead to another map: from the world into a city, and from there into a tavern.',
+    ],
+    shot: shot('map-notes'),
+    more: [shot('map-travel')],
+  },
+  {
+    id: 'world-eras',
+    part: 'Its time',
+    title: 'Give it a history',
+    body: [
+      'Chronology holds your calendar and your eras. Notes get a start and an end, and milestones such as `@@ 1350 | The Great Fire`.',
+      'It shows which eras have stories, and where nothing is written yet.',
+    ],
+    shot: shot('chronology'),
+    action: { label: 'Set up the timeline', run: 'chronology' },
+  },
+  {
+    id: 'world-strata',
+    part: 'Its time',
+    title: 'See history as a city',
+    body: ['Strata turns your notes into buildings. Height is time: the older a note, the deeper its foundation.', 'Point at a building to see what happened there, and add milestones where you click.'],
+    shot: shot('strata'),
+    action: { label: 'Open Strata', run: 'strata' },
+  },
+  {
+    id: 'world-time',
+    part: 'Its time',
+    title: 'Let the years pass',
+    body: [
+      'The clock on a map opens the time scale. Pick a year, and what you change counts from then on. People appear when they are born and leave when they die.',
+      'The year is the same on all maps, in Strata and in Chronology.',
+    ],
+    shot: shot('map-time-1'),
+    more: [shot('map-time-2'), shot('map-time-3')],
   },
 ];

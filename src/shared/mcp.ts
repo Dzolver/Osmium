@@ -130,9 +130,9 @@ export type McpUiCommand =
   /** Compress image bytes in the window (WebP, balanced); returns { base64, ext }. */
   | { kind: 'prepareImage'; base64: string }
   /** Open a map for the user, at a place, border, note or `@x,y,width`. */
-  | { kind: 'showMap'; path: string; what?: { kind: 'note' | 'place' | 'border'; name: string } }
+  | { kind: 'showMap'; path: string; what?: { kind: 'note' | 'place' | 'border'; name: string }; year?: number }
   /** Draw a map or a part of it (left, top, width, height); returns { base64, width, height } of a JPEG. */
-  | { kind: 'mapPicture'; path: string; width: number; area?: [number, number, number, number] };
+  | { kind: 'mapPicture'; path: string; width: number; area?: [number, number, number, number]; year?: number };
 
 export interface McpUiRequest {
   id: string;

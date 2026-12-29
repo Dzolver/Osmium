@@ -55,6 +55,27 @@ describe('location tags from maps', () => {
     expect(await v.read('Inn.md')).toContain('Hello');
   });
 
+  it('0.34: a note taken off its map in a year ends then, and undo takes that back', async () => {
+    const pin = { id: 'n', file: 'Aria.md', x: 10, y: 10 };
+    const v = await setup({ 'World.osmap': world({ borders: [border], notes: [pin, { ...pin, id: 'm', file: 'Old.md', e: 900 }] }), 'Aria.md': '# Aria', 'Old.md': '---\nend: 850\n---\nOld' });
+    await v.keeper.run();
+    expect(await v.read('Old.md')).toContain('end: 850');
+    await v.vault.writeFile('World.osmap', world({ borders: [border], notes: [{ ...pin, e: 1200 }] }));
+    await v.keeper.run();
+    expect(await v.read('Aria.md')).toContain('end: 1200');
+    expect(v.tags('Aria.md')).toEqual(['location/World/Ash']);
+    // On another map from then on: it lives.
+    await v.vault.writeFile('Town.osmap', world({ id: 'town', notes: [{ ...pin, s: 1200 }] }));
+    await v.keeper.run();
+    expect(await v.read('Aria.md')).not.toContain('end:');
+    await v.vault.writeFile('Town.osmap', world({ id: 'town' }));
+    await v.keeper.run();
+    expect(await v.read('Aria.md')).toContain('end: 1200');
+    await v.vault.writeFile('World.osmap', world({ borders: [border], notes: [pin] }));
+    await v.keeper.run();
+    expect(await v.read('Aria.md')).not.toContain('end:');
+  });
+
   it('follows renamed maps, renamed notes and newly linked maps', async () => {
     const v = await setup({
       'Maps/World.osmap': world({ places: [spot('p', 'Silverhold')] }),

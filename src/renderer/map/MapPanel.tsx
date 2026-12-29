@@ -12,6 +12,7 @@ import { NotePicker } from './NotePicker';
 import { PackList, useStamps } from './PackList';
 import { stamps } from './stampStore';
 import { TextPanel } from './TextPanel';
+import { TimeFields } from './TimeBar';
 
 export const Seg = <T extends string | number>({ label, value, items, onPick }: { label: string; value: T; items: ReadonlyArray<readonly [T, string]>; onPick: (v: T) => void }) => (
   <div className="map-seg" role="radiogroup" aria-label={label}>
@@ -395,6 +396,7 @@ const Borders: React.FC<PanelProps> = ({ engine }) => {
         <h2>Border</h2>
         <NameField key={b.id} label="Name" value={b.name} onSave={(name) => engine.updateBorder(b.id, { name })} />
         <BorderColors value={b.c} onPick={(c) => { engine.setOption('border', c); engine.updateBorder(b.id, { c }); }} />
+        <TimeFields key={`${b.id}t`} item={b} onChange={(t) => engine.setTimes('borders', b.id, t)} />
         <button className="low-btn danger" onClick={() => engine.removeBorder(b.id)}><Trash2 size={14} /> Remove border</button>
         <p>Notes and places inside get “{b.name}” in their location.</p>
       </>
@@ -447,6 +449,7 @@ const Places: React.FC<PanelProps> = ({ engine, maps, onNewMap }) => {
         </select>
       </label>
       {known && <button className="low-btn primary" onClick={() => void engine.travel(p)}>Travel there</button>}
+      <TimeFields key={`${p.id}t`} item={p} onChange={(t) => engine.setTimes('places', p.id, t)} />
       <button className="low-btn danger" onClick={() => engine.removePlace(p.id)}><Trash2 size={14} /> Remove place</button>
     </>
   );
@@ -463,6 +466,7 @@ const Notes: React.FC<PanelProps> = ({ engine, notes, onOpenNote, onCreateNote }
         <div className="map-picked">
           <b>{notes[pin.file]?.title ?? pin.file}</b>
           <small>{engine.whereIs(pin).join(' › ')}</small>
+          <TimeFields key={`${pin.id}t`} item={pin} onChange={(t) => engine.setTimes('notes', pin.id, t)} />
           <div className="map-row">
             <button className="low-btn" disabled={!notes[pin.file]} onClick={() => onOpenNote(pin.file)}>Open</button>
             <button className="low-btn" onClick={() => { engine.choose(null); engine.removePin(pin.id); }}>Take off the map</button>

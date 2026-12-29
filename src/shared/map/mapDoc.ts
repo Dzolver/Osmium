@@ -3,7 +3,7 @@ import { deflateSync, inflateSync } from 'fflate';
 import { rng } from './mapMath';
 import {
   BORDER_COLORS, MAP_LISTS, MAP_PAPERS, ROAD_KINDS, type MapBorder, type MapDoc, type MapInk, type MapListName, type MapLists, type MapPin, type MapPlace, type MapRiver, type MapRoad,
-  type MapSettings, type MapStamp, type MapText, type MapTile, type RoadKind,
+  type MapSettings, type MapStamp, type MapText, type MapTile, type RoadKind, type Timed, type TileVersion,
 } from './mapTypes';
 import { resolveFont } from '../fonts';
 import { cleanText, evenAngle, TEXT_DEFAULT } from './mapText';
@@ -16,6 +16,9 @@ const MAX_ITEMS = 5_000;
 const MAX_POINTS = 6_000;
 const MAX_GONE = 2_000;
 const MAX_TILE_TEXT = 80_000;
+/** Years are whole numbers from 0, as in the chronology. */
+export const LAST_YEAR = 9_999_999;
+const MAX_CHANGES = 400;
 /** Land is kept in thousandths, height a little coarser. */
 const FINE = 1000;
 const FINE_HEIGHT = 400;
@@ -88,6 +91,34 @@ const withMod = <T extends { id: string }>(item: T, mod: unknown): T => {
   return m === undefined ? item : { ...item, mod: m };
 };
 
+const yearOf = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= LAST_YEAR ? v : undefined);
+/** From when until when an item is there. */
+function withSpan<T extends { id: string }>(item: T, s: unknown, e: unknown): T & Timed {
+  const from = yearOf(s);
+  const to = yearOf(e);
+  const out: T & Timed = { ...item };
+  if (from !== undefined) out.s = from;
+  if (to !== undefined && (from === undefined || to > from)) out.e = to;
+  return out;
+}
+/** What changed over the years. Each change is read as if it were the item, so it can hold nothing an item can't. */
+function withChanges<T extends { id: string }>(item: T & Timed, o: Obj, read: (o: Obj, id: string) => T | null): T & Timed {
+  const ch: NonNullable<Timed['ch']> = [];
+  const years = new Set<number>();
+  for (const c of list(o.ch, MAX_CHANGES)) {
+    const y = isObj(c) ? yearOf(c.y) : undefined;
+    if (y === undefined || years.has(y)) continue;
+    const full: Obj = { ...o };
+    for (const [k, v] of Object.entries(c as Obj)) v === null ? delete full[k] : (full[k] = v);
+    const got = read(full, item.id) as Obj | null;
+    if (!got) continue;
+    const out: { y: number; [field: string]: unknown } = { y };
+    for (const k of Object.keys(c as Obj)) if (!['y', 'id', 'mod', 's', 'e', 'ch', '__proto__'].includes(k)) out[k] = got[k] ?? null;
+    if (Object.keys(out).length > 1) (years.add(y), ch.push(out));
+  }
+  return ch.length ? { ...item, ch: ch.sort((a, b) => a.y - b.y) } : item;
+}
+
 /** Read a map. Returns null when the text isn't a map at all, so a damaged file isn't replaced. */
 export function parseMap(raw: string): MapDoc | null {
   let d: unknown;
@@ -112,7 +143,7 @@ export function parseMap(raw: string): MapDoc | null {
   if (s.gallery === true) settings.gallery = true;
   if (modOf(s.mod) !== undefined) settings.mod = modOf(s.mod);
   const objects = <T extends { id: string }>(name: string, read: (o: Obj, id: string) => T | null): T[] =>
-    unique(list(d[name], MAX_ITEMS).map((o) => { const id = isObj(o) ? idOf(o.id) : null; const v = id ? read(o as Obj, id) : null; return v && withMod(v, (o as Obj).mod); }));
+    unique(list(d[name], MAX_ITEMS).map((o) => { const id = isObj(o) ? idOf(o.id) : null; const v = id ? read(o as Obj, id) : null; return v && withChanges(withSpan(withMod(v, (o as Obj).mod), (o as Obj).s, (o as Obj).e), o as Obj, read); }));
 
   const doc: MapDoc = {
     id: idOf(d.id) ?? '', w, h, seed: Math.round(num(d.seed, 1, 0, 2 ** 31)), settings, ground: {}, gone: {},
@@ -124,7 +155,7 @@ export function parseMap(raw: string): MapDoc | null {
         if (!id || !n) return null;
         const o: MapStamp = { id, n, x: num(v[2], 0, -w, 2 * w), y: num(v[3], 0, -h, 2 * h), z: num(v[4], 38, 2, 2000), v: Math.round(num(v[5], 0, 0, 99)) };
         if (v[6] === 1) o.big = true;
-        return withMod(o, v[7]);
+        return withSpan(withMod(o, v[7]), v[8], v[9]);
       })
     ),
     roads: objects('roads', (o, id): MapRoad | null => {
@@ -167,18 +198,38 @@ export function parseMap(raw: string): MapDoc | null {
       if (typeof v.e === 'string' && v.e.length < MAX_TILE_TEXT) t.e = v.e;
       const m = modOf(v.mod);
       if (m !== undefined) t.mod = m;
+      const later: TileVersion[] = [];
+      for (const q of list(v.t, MAX_CHANGES)) {
+        const y = isObj(q) ? yearOf(q.y) : undefined;
+        if (y === undefined || later.some((s) => s.y === y)) continue;
+        const s: TileVersion = { y };
+        for (const f of ['l', 'p', 'e'] as const) {
+          const text = (q as Obj)[f];
+          if (typeof text === 'string' && text.length < MAX_TILE_TEXT) s[f] = text;
+        }
+        later.push(s);
+      }
+      if (later.length) t.t = later.sort((a, b) => a.y - b.y);
       doc.ground[k] = t;
     }
   if (isObj(d.gone)) for (const [id, t] of Object.entries(d.gone)) if (idOf(id) && typeof t === 'number' && Number.isFinite(t)) doc.gone[id] = t;
   return doc;
 }
 
+/** A stamp is a short list; its years only when it has some. */
+const stampRow = (s: MapStamp): unknown[] => {
+  const row: unknown[] = [s.id, s.n, r1(s.x), r1(s.y), r1(s.z), s.v, s.big ? 1 : 0];
+  if (s.s !== undefined || s.e !== undefined) row.push(s.mod ?? null, s.s ?? null, ...(s.e === undefined ? [] : [s.e]));
+  else if (s.mod !== undefined) row.push(s.mod);
+  return row;
+};
 const flat = (p: number[][]) => p.flatMap((q) => q.map(r1));
 
 /** One item per line, so that small edits stay small changes in the file. */
 export function serializeMap(doc: MapDoc): string {
   const rows = (name: string, items: unknown[]) => `"${name}":[${items.length ? `\n${items.map((i) => JSON.stringify(i)).join(',\n')}\n` : ''}]`;
-  const points = (o: { p: number[][] }) => ({ ...o, p: flat(o.p) });
+  const later = <T extends Timed>(o: T): T => (o.ch ? { ...o, ch: o.ch.map((c) => (Array.isArray(c.p) ? { ...c, p: flat(c.p as number[][]) } : c)) } : o);
+  const points = (o: { p: number[][] } & Timed) => ({ ...later(o), p: flat(o.p) });
   const gone = Object.entries(doc.gone).sort((a, b) => b[1] - a[1]).slice(0, MAX_GONE);
   const tiles = Object.entries(doc.ground).sort(([a], [b]) => (a < b ? -1 : 1));
   return `{\n${[
@@ -191,7 +242,7 @@ export function serializeMap(doc: MapDoc): string {
     rows('rivers', doc.rivers.map(points)),
     rows('roads', doc.roads.map(points)),
     rows('ink', doc.ink.map(points)),
-    rows('stamps', doc.stamps.map((s) => [s.id, s.n, r1(s.x), r1(s.y), r1(s.z), s.v, s.big ? 1 : 0, ...(s.mod === undefined ? [] : [s.mod])])),
+    rows('stamps', doc.stamps.map(stampRow)),
     `"ground":{${tiles.length ? `\n${tiles.map(([k, t]) => `${JSON.stringify(k)}:${JSON.stringify(t)}`).join(',\n')}\n` : ''}}`,
     `"gone":${JSON.stringify(Object.fromEntries(gone))}`,
   ].join(',\n')}\n}\n`;
@@ -370,8 +421,11 @@ export function unpackTile(tile: MapTile, cells: number, width: number): RawTile
   if (p) for (let c = 0; c < CHANNELS; c++) for (let i = 0; i < cells; i++) t.paint[i * CHANNELS + c] = p[c * cells + i];
   return t;
 }
-const sameTile = (a: MapTile | undefined, b: MapTile | undefined) => a?.l === b?.l && a?.p === b?.p && a?.e === b?.e;
-export { sameTile };
+/** The same ground, whatever else is known about it. */
+export const sameContent = (a: MapTile | undefined, b: MapTile | undefined): boolean => a?.l === b?.l && a?.p === b?.p && a?.e === b?.e;
+/** The same ground in every year. */
+export const sameTile = (a: MapTile | undefined, b: MapTile | undefined): boolean =>
+  sameContent(a, b) && (a?.t === b?.t || ((a?.t?.length ?? 0) === (b?.t?.length ?? 0) && (a?.t ?? []).every((v, i) => v.y === b!.t![i].y && sameContent(v, b!.t![i]))));
 
 /** Put tiles of a file into the world. */
 export function loadGround(world: World, ground: Record<string, MapTile>, keys = Object.keys(ground)): void {
@@ -590,12 +644,14 @@ export function renameInMap(raw: string, moved: ReadonlyMap<string, string>): st
   if (!doc) return null;
   const to = (f: string | undefined) => (f === undefined ? undefined : moved.get(f.replace(/\\/g, '/').toLowerCase()));
   const about = to(doc.settings.about);
-  if (!about && !doc.notes.some((n) => to(n.file)) && !doc.places.some((p) => to(p.map))) return null;
+  /** Also in what changed later. */
+  const later = <T extends Timed>(i: T, k: 'file' | 'map'): T => (i.ch?.some((c) => typeof c[k] === 'string' && to(c[k] as string)) ? { ...i, ch: i.ch.map((c) => (typeof c[k] === 'string' ? { ...c, [k]: to(c[k] as string) ?? c[k] } : c)) } : i);
+  if (!about && !doc.notes.some((n) => to(n.file)) && !doc.places.some((p) => to(p.map) || later(p, 'map') !== p)) return null;
   const next: MapDoc = {
     ...doc,
     ...(about ? { settings: { ...doc.settings, about } } : {}),
-    notes: doc.notes.map((n) => { const file = to(n.file); return file ? { ...n, file } : n; }),
-    places: doc.places.map((p) => { const map = to(p.map); return map ? { ...p, map } : p; }),
+    notes: doc.notes.map((n) => { const file = to(n.file); return file ? { ...later(n, 'file'), file } : later(n, 'file'); }),
+    places: doc.places.map((p) => { const map = to(p.map); return map ? { ...later(p, 'map'), map } : later(p, 'map'); }),
   };
   return serializeMap(commitMap(doc, next));
 }

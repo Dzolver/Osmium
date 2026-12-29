@@ -18,7 +18,7 @@ interface Args {
   order?: string[];
 }
 
-export function registerBookTool(server: McpServer, h: Omit<MapToolHelpers, 'resolve'>): void {
+export function registerBookTool(server: McpServer, h: Omit<MapToolHelpers, 'resolve' | 'alive'>): void {
   const { runtime, text, fail, snap } = h;
   const all = () => findBooks(snap().notes, snap().resolvedLinksBySource);
   const show = (b: Book) => ({

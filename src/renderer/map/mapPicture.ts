@@ -1,5 +1,6 @@
 /** Small pictures of whole maps (0.31), for the gallery and the dialog for new maps. */
 import { parseMap, worldOf } from '../../shared/map/mapDoc';
+import { viewAt, type Year } from '../../shared/map/mapTime';
 import type { MapDoc, MapSettings } from '../../shared/map/mapTypes';
 import type { World } from '../../shared/map/world';
 import { mapFontsReady } from './drawText';
@@ -7,6 +8,7 @@ import { Ink } from './ink';
 import { drawNames } from './labels';
 import { SharedPaint } from './paint';
 import { stamps } from './stampStore';
+import { worldTime } from './worldTime';
 
 /** Stamps and letters, before anything is drawn. */
 export const mapArtReady = (): Promise<unknown> =>
@@ -56,7 +58,8 @@ export function mapPicture(path: string, stamp: string, width: number): Promise<
     // Give the window time for a frame between two maps.
     await new Promise((r) => setTimeout(r, 30));
     await mapArtReady();
-    const doc = parseMap(await window.osmium.readFile(path));
+    const all = parseMap(await window.osmium.readFile(path));
+    const doc = all && viewAt(all, null);
     if (!doc) throw new Error('This file can’t be read as a map.');
     await mapFontsReady(doc);
     const canvas = document.createElement('canvas');
@@ -77,9 +80,10 @@ export function mapPicture(path: string, stamp: string, width: number): Promise<
 }
 
 /** A picture for Claude: a map or a part of it as JPEG, in base64. */
-export async function mapSnapshot(path: string, width: number, area?: readonly number[]): Promise<{ base64: string; width: number; height: number }> {
+export async function mapSnapshot(path: string, width: number, area?: readonly number[], year: Year = null): Promise<{ base64: string; width: number; height: number }> {
   await mapArtReady();
-  const doc = parseMap(await window.osmium.readFile(path));
+  const all = parseMap(await window.osmium.readFile(path));
+  const doc = all && viewAt(all, year, worldTime.alive);
   if (!doc) throw new Error('This file can’t be read as a map.');
   await mapFontsReady(doc);
   const canvas = document.createElement('canvas');

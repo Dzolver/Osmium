@@ -40,6 +40,22 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.34.0
+
+- **New: a time scale on maps.** The clock at the top of a map opens it. Pick a year and change the map: places, roads, borders, stamps, text and land count from that year on. Press Always to change it for all years.
+- **New: play the years.** Press play on the time scale to watch the map change. Borders move, names slide and land fades from one year to the next. The arrows jump to the next change.
+- **New: from year, until year.** Every place, border, text and note on a map has these two fields. Set them to choose when it appears and when it is gone.
+- **New: notes follow their dates.** A note shows on the map only between its start and end. Take a note off its last map in a chosen year and it gets that year as its end. Undo removes it again.
+- **New: one year everywhere.** The Year button in Chronology and Strata opens the same time scale. Maps, Chronology and Strata always show the same year. In Strata, right-click a building to show the world in that year.
+- **New: two kinds of vault.** New vault now asks: World building or Classic. World building starts with a tour of maps, stamps, the timeline and Strata. Both kinds have every feature. The tour is also in the command palette.
+- **New: updates in pictures.** This window now shows each change with a picture. Move with the arrow keys or the dots.
+- **Fixed: maps and Strata.** Map drawings no longer stay behind where land was removed. “Show the whole city” in Strata now fits small, tall cities.
+- **New: Claude (MCP).** osmium_map can read, show and change a map in a year, and set from which year until which year something is there.
+
+![A map in the year 700, with the time scale](src/renderer/tour/shots/map-time-2.webp)
+
+Guide: [docs/MAPS.md](docs/MAPS.md#maps-over-time). In a shared vault, everyone should update first: Osmium 0.33 and older drop the years when they save a map.
+
 ## What's new in 0.33.1
 
 - **Export preview.** New: see the pages before you save. Go back and forth one page at a time, or type a page number. The preview follows every setting, and one button makes it larger.

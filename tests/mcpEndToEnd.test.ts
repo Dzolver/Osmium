@@ -595,6 +595,14 @@ describe('Osmium MCP bridge (end-to-end)', () => {
     expect(map.error, map.t).toBe(false);
     const edited = await run('osmium_map', { op: 'edit', path: 'Maps/Named', updateTexts: [{ id: 'the reach', turn: 20, outline: '#ffffff' }] });
     expect(edited.json().map.texts).toMatchObject([{ text: 'THE REACH', arch: 60, turn: 20, opacity: 0.6, font: 'cinzel' }]);
+    // Years (0.34): what is added in 1200 is not there before, and can be given an end.
+    const added = await run('osmium_map', { op: 'edit', path: 'Maps/Named', year: 1200, addPlaces: [{ name: 'Lampwick', x: 1200, y: 900 }] });
+    expect(added.error, added.t).toBe(false);
+    const there = async (year?: number) => (await run('osmium_map', { op: 'read', path: 'Maps/Named', ...(year === undefined ? {} : { year }) })).json().places.some((p: { name: string }) => p.name === 'Lampwick');
+    expect([await there(1100), await there(1200), await there()]).toEqual([false, true, true]);
+    const ends = await run('osmium_map', { op: 'edit', path: 'Maps/Named', setYears: [{ id: 'Lampwick', from: 1150, until: 1300 }] });
+    expect(ends.error, ends.t).toBe(false);
+    expect([await there(1100), await there(1150), await there(1299), await there(1300), await there()]).toEqual([false, true, true, false, false]);
     await client.close();
   });
 

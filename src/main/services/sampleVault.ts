@@ -52,9 +52,11 @@ This chronicle tracks the fragile truce following the [[Glass Eclipse]] across t
 > [!note] Explorer Tip
 > Open the **Graph View** or **Northern Reach Moodboard** to inspect relationships across characters, locations, and factions.
 > Open the map **Aethelgard** and click **Virelia Spire** to travel into the town.
+> Press the clock on the map, then play, to watch 1,200 years pass.
 `,
 
   '01 - Characters/Lyra Vance.md': `---
+start: 1152
 type: character
 faction: Iron Lantern Guild
 region: Ashen Bastion
@@ -81,6 +83,7 @@ During the [[Glass Eclipse]], Lyra recovered an intact shard of [[Aether Quartz]
 `,
 
   '01 - Characters/Archivist Corvus.md': `---
+start: 1118
 type: character
 faction: Order of Vellum
 region: Virelia Spire
@@ -105,6 +108,7 @@ Corvus suspects the [[Glass Eclipse]] was not a natural alignment, and quietly s
 `,
 
   '02 - Factions/Iron Lantern Guild.md': `---
+start: 655
 type: faction
 region: Ashen Bastion
 status: active
@@ -125,6 +129,7 @@ Frequently clashes with the [[Order of Vellum]] over excavation rights near the 
 `,
 
   '02 - Factions/Order of Vellum.md': `---
+start: 420
 type: faction
 region: Virelia Spire
 status: active
@@ -154,6 +159,7 @@ Cold highland marches stretching between [[Ashen Bastion]] and [[Virelia Spire]]
 `,
 
   '03 - Locations/Ashen Bastion.md': `---
+start: 640
 type: location
 region: Northern Reach
 status: fortified
@@ -169,6 +175,7 @@ Notice how Lyra Vance or Order of Vellum might also appear as plain text in fiel
 `,
 
   '03 - Locations/Virelia Spire.md': `---
+start: 310
 type: location
 region: Northern Reach
 status: active
@@ -182,6 +189,7 @@ An obsidian library-tower overlooking the eastern cliffs of the [[Northern Reach
 `,
 
   '03 - Locations/Rift of Cinders.md': `---
+start: 871
 type: location
 region: Northern Reach
 status: hazardous
@@ -195,9 +203,12 @@ A fractured canyon formed during the [[Glass Eclipse]] where raw [[Aether Quartz
 `,
 
   '04 - Lore & Magic/Glass Eclipse.md': `---
+start: 871
+end: 871
 type: event
 era: Third Cycle
 tags:
+  - event
   - lore
   - lore/eclipse
 ---
@@ -206,6 +217,39 @@ tags:
 The cataclysmic twilight that shattered the northern observatory and split open the [[Rift of Cinders]].
 
 Both [[Lyra Vance]] and [[Archivist Corvus]] believe the eclipse left echoes inside [[Aether Quartz]] deposits.
+`,
+
+  '07 - Eras/First Cycle.md': `---
+start: 0
+end: 399
+tags:
+  - era
+---
+# First Cycle
+
+The first towns light their lamps. [[Virelia Spire]] is raised over the eastern cliffs.
+`,
+
+  '07 - Eras/Second Cycle.md': `---
+start: 400
+end: 799
+tags:
+  - era
+---
+# Second Cycle
+
+Three realms share the world. The [[Northern Reach]] fortifies its passes with the [[Ashen Bastion]].
+`,
+
+  '07 - Eras/Third Cycle.md': `---
+start: 800
+end: 1200
+tags:
+  - era
+---
+# Third Cycle
+
+The [[Glass Eclipse]] of 871 splits open the [[Rift of Cinders]] and drowns the [[Sunken Citadel]]. The old realms fall apart.
 `,
 
   '04 - Lore & Magic/Aether Quartz.md': `---
@@ -337,6 +381,10 @@ export async function createSampleWorldbuildingVault(targetDir: string): Promise
     'Northern Reach Moodboard.canvas'
   );
   await fs.writeFile(canvasAbs, JSON.stringify(SAMPLE_CANVAS, null, 2), 'utf-8');
+
+  // The world's calendar, so that Chronology opens with its table. An existing vault keeps its own.
+  await fs.mkdir(path.join(targetDir, '.osmium'), { recursive: true });
+  await fs.writeFile(path.join(targetDir, '.osmium', 'config.json'), JSON.stringify({ chronology: { calendar: { monthsPerYear: 12, daysPerMonth: 30 } } }), { encoding: 'utf-8', flag: 'wx' }).catch(() => undefined);
 
   await fs.mkdir(path.join(targetDir, '06 - Maps'), { recursive: true });
   for (const [relPath, content] of Object.entries(sampleMaps())) await fs.writeFile(path.join(targetDir, ...relPath.split('/')), content, 'utf-8');

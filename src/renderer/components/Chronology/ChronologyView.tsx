@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CalendarClock, Search, Settings2 } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Clock, Search, Settings2 } from 'lucide-react';
 import {
+  daysPerYear,
   eraState,
   erasAtDepth,
   isDated,
@@ -11,6 +12,8 @@ import {
   type EraState,
 } from '../../../shared/chronology/chronology';
 import type { ParsedNote, VaultChronologySettings, VaultSnapshot } from '../../../shared/types';
+import { TimeBar, useWorldTime } from '../../map/TimeBar';
+import { worldTime } from '../../map/worldTime';
 import { TimelineSetupPanel } from './TimelineSetupPanel';
 
 interface ChronologyViewProps {
@@ -35,6 +38,13 @@ const ModeSwitch: React.FC<{ mode: 'list' | 'strata'; onChange: (m: 'list' | 'st
       </button>
     ))}
   </div>
+);
+
+/** Shows or hides the time scale, which is the same one the maps have (0.34). */
+const YearSwitch: React.FC = () => (
+  <button className={`low-btn${worldTime.shown ? ' active' : ''}`} aria-pressed={worldTime.shown} title="Pick a year. Maps show the same one" onClick={() => worldTime.show(!worldTime.shown)}>
+    <Clock size={13} /> Year
+  </button>
 );
 
 const MARK: Record<EraState, { label: string; text: string }> = {
@@ -81,6 +91,18 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
       /* storage unavailable */
     }
   };
+  useWorldTime();
+  const now = worldTime.year;
+  const marks = useMemo(() => {
+    const days = daysPerYear(index.calendar);
+    const out = new Set<number>();
+    for (const e of index.eras) if (Number.isFinite(e.startYear)) out.add(e.startYear);
+    for (const n of index.notes.values()) {
+      if (n.from !== null) out.add(Math.floor(n.from / days));
+      for (const m of n.milestones) if (m.at !== null && m.precision !== 'era') out.add(Math.floor(m.at / days));
+    }
+    return [...out].sort((a, b) => a - b);
+  }, [index]);
   const maxDepth = index.eras.reduce((m, e) => Math.max(m, e.depth), 0);
   const [depth, setDepth] = useState(0);
   const [query, setQuery] = useState('');
@@ -137,8 +159,10 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
           <CalendarClock size={15} />
           <span className="gallery-title">Chronology</span>
           <ModeSwitch mode={mode} onChange={setMode} />
+          <YearSwitch />
         </div>
         {renderStrata()}
+        {worldTime.shown && <div className="time-foot"><TimeBar className="below" marks={marks} /></div>}
       </div>
     );
   }
@@ -149,6 +173,7 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
         <CalendarClock size={15} />
         <span className="gallery-title">Chronology</span>
         {renderStrata && <ModeSwitch mode={mode} onChange={setMode} />}
+        <YearSwitch />
         <span className="gallery-count">
           {rows.length} dated note{rows.length === 1 ? '' : 's'} · {index.eras.length} era
           {index.eras.length === 1 ? '' : 's'} · {index.calendar.monthsPerYear} ×{' '}
@@ -265,7 +290,7 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
                     <th
                       key={e.path}
                       scope="col"
-                      className="era-col"
+                      className={`era-col${now !== null && now >= e.startYear && now <= e.endYear ? ' now' : ''}`}
                       title={`${e.name}: ${e.startYear}–${e.endYear}`}
                     >
                       <span>{e.name}</span>
@@ -284,7 +309,7 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
                   const problems =
                     n.warnings.length + n.milestones.filter((m) => m.error || m.outOfOrder).length;
                   return (
-                    <tr key={n.path}>
+                    <tr key={n.path} className={now !== null && !worldTime.alive(n.path, now) ? 'away' : undefined}>
                       <th scope="row">
                         <button className="link-btn" onClick={() => onOpenNote(n.path)}>
                           {n.name}
@@ -342,6 +367,7 @@ export const ChronologyView: React.FC<ChronologyViewProps> = ({
           </div>
         )}
       </div>
+      {worldTime.shown && <div className="time-foot"><TimeBar className="below" marks={marks} /></div>}
     </div>
   );
 };

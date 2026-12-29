@@ -3,9 +3,12 @@
  * view of the same file in this window shares one of these.
  */
 import {
-  applyLists, changedTiles, commitMap, copyGround, loadGround, mergeMaps, parseMap, patchIsEmpty, patchLists, readTile, sameMap, sameTile, savedTile, serializeMap, takeLists, writeTile, type Ground, type MapPatch,
+  applyLists, changedTiles, commitMap, copyGround, loadGround, mergeMaps, parseMap, patchIsEmpty, patchLists, readTile, sameContent, sameMap, savedTile, serializeMap, takeLists, writeTile, type Ground, type MapPatch,
 } from '../../shared/map/mapDoc';
-import { isMapPath, type MapDoc, type MapSettings, type MapTile } from '../../shared/map/mapTypes';
+import { isNotation } from '../../shared/map/notations';
+import { recordMap, setTimes, viewAt, type Year } from '../../shared/map/mapTime';
+import { isMapPath, type MapDoc, type MapListName, type MapSettings, type MapTile } from '../../shared/map/mapTypes';
+import { worldTime } from './worldTime';
 import { World } from '../../shared/map/world';
 import type { VaultSnapshot } from '../../shared/types';
 
@@ -15,6 +18,29 @@ export interface MapChange {
   ink: boolean;
   /** The view that made the change and has drawn it already. */
   by?: unknown;
+  /** Another year. `leaving` comes just before, while the old one can still be drawn. */
+  time?: 'leaving' | 'here';
+  /** Boxes around all that changed, when the rest stayed as it was. */
+  areas?: Array<[number, number, number, number]>;
+}
+const INKED = ['stamps', 'roads', 'rivers', 'borders', 'ink'] as const;
+/** Where two views of the same ground differ in what the pen draws. Undefined: too much to list. */
+function areasOf(was: MapDoc, next: MapDoc): MapChange['areas'] {
+  const out: Array<[number, number, number, number]> = [];
+  for (const k of INKED) {
+    if (was[k] === next[k]) continue;
+    const a = new Set<object>(was[k]);
+    const b = new Set<object>(next[k]);
+    for (const i of [...was[k].filter((v) => !b.has(v)), ...next[k].filter((v) => !a.has(v))] as Array<{ x?: number; y?: number; z?: number; n?: string; p?: number[][] }>) {
+      if (out.length > 400 || (i.n && isNotation(i.n))) return undefined;
+      if (i.p) {
+        const xs = i.p.map((q) => q[0]);
+        const ys = i.p.map((q) => q[1]);
+        out.push([Math.min(...xs) - 60, Math.min(...ys) - 60, Math.max(...xs) + 60, Math.max(...ys) + 60]);
+      } else out.push([i.x! - i.z! * 1.3, i.y! - i.z! * 1.8, i.x! + i.z! * 1.3, i.y! + i.z! * 0.5]);
+    }
+  }
+  return out;
 }
 export interface MapFileHooks {
   live: boolean;
@@ -64,7 +90,7 @@ export function releaseMap(path: string): void {
   const e = open.get(key);
   if (!e || --e.users > 0) return;
   open.delete(key);
-  void e.file.flush();
+  void e.file.flush().finally(() => e.file.dispose());
 }
 /** Write every open map now, e.g. before a live session starts. */
 export const flushMaps = (): Promise<void> => Promise.all([...open.values()].map((e) => e.file.flush())).then(() => undefined);
@@ -89,10 +115,17 @@ async function mapChanged(path: string, text?: string): Promise<void> {
   if (file && raw !== null) file.receive(raw);
 }
 
+/** One step to undo, and the year it was done in. */
+type Step = MapPatch & { year: Year };
+const LISTS: readonly MapListName[] = ['stamps', 'roads', 'rivers', 'places', 'borders', 'ink', 'notes', 'texts'];
 const inked = (p: MapPatch) => p.tiles.size > 0 || p.settings !== undefined || (['stamps', 'roads', 'rivers', 'borders', 'ink'] as const).some((k) => p.lists[k]);
 
 export class MapFile {
+  /** Everything in the file, with all its years (0.34). */
+  all!: MapDoc;
+  /** The map of the year on the time scale: this is what is drawn and edited. */
   doc!: MapDoc;
+  year: Year = null;
   world!: World;
   private known: MapDoc | null = null;
   private written: string[] = [];
@@ -101,8 +134,8 @@ export class MapFile {
   private listeners = new Set<(c: MapChange) => void>();
   /** Ground that changed since it was last packed. */
   private loose = new Set<string>();
-  private past: MapPatch[] = [];
-  private future: MapPatch[] = [];
+  private past: Step[] = [];
+  private future: Step[] = [];
   private before: { doc: MapDoc; ground?: Ground } | null = null;
   private waiting: string | null = null;
   private failed = false;
@@ -114,12 +147,47 @@ export class MapFile {
     const doc = parseMap(raw);
     if (!doc) throw new Error('This file can’t be read as a map.');
     this.known = doc;
-    this.doc = doc;
+    this.all = doc;
+    this.year = worldTime.year;
+    this.doc = this.view();
     this.world = new World(doc.w, doc.h, doc.seed);
-    takeLists(this.world, doc);
-    loadGround(this.world, doc.ground);
+    takeLists(this.world, this.doc);
+    loadGround(this.world, this.doc.ground);
     this.world.shape();
     this.world.settle();
+    this.stopTime = worldTime.subscribe(() => this.retime());
+  }
+  private stopTime: () => void = () => undefined;
+  dispose(): void {
+    this.stopTime();
+  }
+  private view(was?: MapDoc): MapDoc {
+    return viewAt(this.all, this.year, worldTime.alive, was);
+  }
+  /** Another year was chosen, or notes got other dates. Nothing happens on a map that is the same then. */
+  private retime(): void {
+    if (this.before) this.end();
+    if (this.year !== worldTime.year) this.pack();
+    this.year = worldTime.year;
+    this.show();
+  }
+  /** Bring the view and the world in line with everything in the file. */
+  private show(): void {
+    const was = this.doc;
+    const next = this.view(was);
+    const keys = next.ground === was.ground ? [] : [...new Set([...Object.keys(next.ground), ...Object.keys(was.ground)])].filter((k) => !sameContent(next.ground[k], was.ground[k]));
+    const ground = keys.length > 0 || next.settings !== was.settings;
+    const changed = ground || LISTS.some((k) => next[k] !== was[k]);
+    if (!changed) {
+      this.doc = next;
+      takeLists(this.world, next);
+      return;
+    }
+    this.tell({ ground: false, ink: false, time: 'leaving' });
+    this.doc = next;
+    takeLists(this.world, next);
+    loadGround(this.world, Object.fromEntries(keys.map((k) => [k, next.ground[k] ?? {}])), keys);
+    this.refresh(ground, ground || INKED.some((k) => next[k] !== was[k]), 'here', ground ? undefined : areasOf(was, next));
   }
 
   listen(fn: (c: MapChange) => void): () => void {
@@ -180,9 +248,12 @@ export class MapFile {
         this.loose.add(k);
       }
     if (!patchIsEmpty(patch)) {
-      this.past = [...this.past.slice(1 - UNDO_STEPS), patch];
+      const all = recordMap(this.all, b.doc, this.doc, this.year);
+      const lists = patchLists(this.all, all).lists;
+      this.past = [...this.past.slice(1 - UNDO_STEPS), { ...patch, lists, year: this.year }];
       this.future = [];
-      this.doc = commitMap(b.doc, this.doc);
+      this.all = commitMap(this.all, all);
+      this.doc = this.view();
       takeLists(this.world, this.doc);
       this.schedule();
       this.tell({ ground: patch.tiles.size > 0, ink: inked(patch), by });
@@ -214,30 +285,46 @@ export class MapFile {
   dropRedo(): void {
     this.future = [];
   }
-  private step(from: MapPatch[], to: MapPatch[]): boolean {
+  /** Change from when until when something is there. */
+  setTimes(list: MapListName, id: string, times: { s?: number; e?: number }): void {
+    if (this.before) this.end();
+    const all = setTimes(this.all, list, id, times);
+    const patch = patchLists(this.all, all);
+    if (patchIsEmpty(patch)) return;
+    this.past = [...this.past.slice(1 - UNDO_STEPS), { ...patch, year: this.year }];
+    this.future = [];
+    this.all = commitMap(this.all, all);
+    this.show();
+    this.tell({ ground: false, ink: false });
+    this.schedule();
+  }
+  private step(from: Step[], to: Step[]): boolean {
     if (this.before) return false;
     const patch = from.pop();
     if (!patch) return false;
-    const next = applyLists(this.doc, patch);
-    const back = patchLists(this.doc, next);
+    // Work is taken back in the year it was done in.
+    if (patch.year !== this.year) worldTime.set(patch.year);
+    const next = applyLists(this.all, patch);
+    const back: Step = { ...patchLists(this.all, next), year: patch.year };
     for (const [k, t] of patch.tiles) {
       back.tiles.set(k, readTile(this.world, k));
       writeTile(this.world, k, t);
       this.loose.add(k);
     }
     to.push(back);
-    this.doc = commitMap(this.doc, next);
+    this.all = commitMap(this.all, next);
+    this.doc = this.view();
     takeLists(this.world, this.doc);
     this.refresh(patch.tiles.size > 0, inked(patch));
     this.schedule();
     return true;
   }
-  private refresh(ground: boolean, ink: boolean): void {
+  private refresh(ground: boolean, ink: boolean, time?: MapChange['time'], areas?: MapChange['areas']): void {
     if (ground) {
       this.world.shape();
       this.world.settle();
     } else if (ink) this.world.blocks();
-    this.tell({ ground, ink });
+    this.tell({ ground, ink, time, areas });
   }
 
   // ---- Saving, and joining changes made elsewhere ----
@@ -249,10 +336,11 @@ export class MapFile {
     for (const k of this.loose) {
       const t = savedTile(this.world, k);
       const was = this.doc.ground[k];
-      if (was ? !sameTile(was, t) : t.l || t.p || t.e) ground[k] = t;
+      if (was ? !sameContent(was, t) : t.l || t.p || t.e) ground[k] = t;
     }
     this.loose.clear();
-    this.doc = commitMap(this.doc, { ...this.doc, ground });
+    this.all = commitMap(this.all, recordMap(this.all, this.doc, { ...this.doc, ground }, this.year));
+    this.doc = this.view(this.doc);
   }
 
   private schedule(): void {
@@ -279,7 +367,7 @@ export class MapFile {
         }
         // Not in the middle of a stroke: that is saved when it ends.
         if (!this.editing) this.pack();
-        const saved = this.before?.doc ?? this.doc;
+        const saved = this.all;
         const text = serializeMap(saved);
         if (text === raw) return;
         this.written = [text, ...this.written].slice(0, 6);
@@ -309,19 +397,22 @@ export class MapFile {
   /** Take over what is new in another copy. True when this copy has something the other hasn't. */
   private join(theirs: MapDoc): boolean {
     this.pack();
-    const mine = this.doc;
+    const mine = this.all;
     if (theirs.w !== mine.w || theirs.h !== mine.h) return true;
     const joined = mergeMaps(mine, theirs, this.hooks.live ? null : this.known);
     this.known = theirs;
-    if (!sameMap(joined, mine)) {
-      const keys = Object.keys(joined.ground).filter((k) => !sameTile(joined.ground[k], mine.ground[k]));
-      const ground = keys.length > 0 || joined.settings !== mine.settings;
-      const ink = ground || (['stamps', 'roads', 'rivers', 'borders', 'ink'] as const).some((k) => joined[k] !== mine[k]);
-      this.doc = joined;
-      takeLists(this.world, joined);
-      loadGround(this.world, joined.ground, keys);
+    const changed = !sameMap(joined, mine);
+    this.all = joined;
+    if (changed) {
+      const was = this.doc;
+      this.doc = this.view(was);
+      const keys = Object.keys(this.doc.ground).filter((k) => !sameContent(this.doc.ground[k], was.ground[k]));
+      const ground = keys.length > 0 || this.doc.settings !== was.settings;
+      const ink = ground || (['stamps', 'roads', 'rivers', 'borders', 'ink'] as const).some((k) => this.doc[k] !== was[k]);
+      takeLists(this.world, this.doc);
+      loadGround(this.world, this.doc.ground, keys);
       this.refresh(ground, ink);
-    } else this.doc = joined;
+    } else this.doc = this.view(this.doc);
     return !sameMap(joined, theirs);
   }
 }

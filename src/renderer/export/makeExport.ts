@@ -10,6 +10,7 @@ import { parseMap, worldOf } from '../../shared/map/mapDoc';
 import { lookOf, shownText } from '../../shared/sheet/grid';
 import { cellKey, type SheetBook } from '../../shared/sheet/model';
 import { parseSheetTarget, type CellRange } from '../../shared/sheet/refs';
+import { viewAt } from '../../shared/map/mapTime';
 import { drawWholeMap, mapArtReady } from '../map/mapPicture';
 import { mapFontsReady } from '../map/drawText';
 import { watchSheet } from '../sheet/sheetStore';
@@ -161,8 +162,9 @@ export function sheetTable(book: SheetBook, target: string): Block[] {
 
 async function mapImage(path: string, id: string): Promise<Picture> {
   await mapArtReady();
-  const doc = parseMap(await window.osmium.readFile(path));
-  if (!doc) throw new Error('This map can’t be read.');
+  const all = parseMap(await window.osmium.readFile(path));
+  if (!all) throw new Error('This map can’t be read.');
+  const doc = viewAt(all, null);
   await mapFontsReady(doc);
   const c = document.createElement('canvas');
   drawWholeMap(c, worldOf(doc), doc, 2200);

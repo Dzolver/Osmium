@@ -96,6 +96,24 @@ When you move or rename a place, a border or a map, the tags follow. Osmium only
 
 **Show this note on the map** in the command palette goes the other way.
 
+## Maps over time
+
+The clock at the top right opens the time scale. It shows your eras from [Chronology](CHRONOLOGY.md), with a dot for each year in which the map changes.
+
+- **Pick a year** by dragging, by typing it, or with the arrows to the change before and after.
+- **Change the map in that year,** and it counts from then on. Earlier years stay as they were. This goes for places, roads, rivers, borders, stamps, quill lines, text, notes, land and paint.
+- **Remove something in a year,** and it is gone from then on.
+- **Always** shows the map as it is in the end, without a year. What you change there counts for all years in which that thing was the same.
+- **Play** goes through the years. Borders and names move, the rest fades. With Interface motion off, in E-ink or with reduced motion, the years change without it.
+- **From year, Until year:** places, borders, texts and notes have these two fields in their panel. Leave them empty for “always” and “open”.
+- **Undo** goes back to the year in which the step was made.
+
+Notes also follow their own dates: a note is on the map only between its `start` and `end`. If you take a note off the last map it was on, in a chosen year, it gets `end:` with that year. Osmium only removes an `end` it wrote itself; dates you wrote stay.
+
+The year is the same on all maps, on maps in notes, in Chronology and in Strata. It isn't saved: Osmium starts without one, and so do pictures and exports.
+
+Osmium 0.33 and older don't know about years: a map saved there loses them. In a shared vault, everyone should update first.
+
 ## Maps inside maps
 
 Under **Places**, pick a place and choose the map behind it, or make a new one. In Look, clicking that place zooms in to the point, fades out and shows the next map. The names at the top left lead back.

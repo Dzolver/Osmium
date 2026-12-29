@@ -65,7 +65,14 @@ lines.push('');
 if (entry) {
   lines.push("## ✨ What's new");
   lines.push('');
-  for (const h of entry.highlights) lines.push(`- **${h.category}** — ${h.description}`);
+  // With pictures since 0.34: the first of each point, from the tag, so that they stay with this version.
+  const folder = (name) => ['src/renderer/whatsnew/shots', 'src/renderer/tour/shots'].find((d) => fs.existsSync(path.join(root, d, `${name}.webp`)));
+  for (const h of entry.highlights) {
+    const shot = h.shots?.[h.shots.length > 2 ? 1 : 0];
+    // Osmium reads these bullets for its update message (extractHighlights), so a picture goes below its bullet.
+    lines.push(`- **${h.category}** — ${h.description}`);
+    if (shot) lines.push('', `  <img src="https://raw.githubusercontent.com/${repo}/v${version}/${folder(shot)}/${shot}.webp" alt="" width="720">`, '');
+  }
   lines.push('');
 }
 lines.push('## 🚀 Opening Osmium for the first time');

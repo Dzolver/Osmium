@@ -6,7 +6,16 @@ export const ROAD_KINDS: readonly RoadKind[] = ['highway', 'road', 'track', 'tra
 export const MAP_LANDS = ['meadow', 'forest', 'desert', 'rock', 'marsh', 'snow', 'earth', 'hills', 'swamp', 'jungle', 'savanna', 'farmland', 'ash', 'moor', 'tundra'] as const;
 export type MapLand = (typeof MAP_LANDS)[number];
 
-interface Item {
+/** When something is on the map (0.34); see mapTime.ts. All missing: always. */
+export interface Timed {
+  /** The year it begins. */
+  s?: number;
+  /** The first year without it. */
+  e?: number;
+  /** What is different from a year on, in order. `null` takes a field away. */
+  ch?: Array<{ y: number; [field: string]: unknown }>;
+}
+interface Item extends Timed {
   id: string;
   /** When this item last changed; the newer copy wins when two people edit at once. */
   mod?: number;
@@ -98,6 +107,14 @@ export interface MapTile {
   p?: string;
   e?: string;
   mod?: number;
+  /** The same ground from later years on, in order (0.34). */
+  t?: TileVersion[];
+}
+export interface TileVersion {
+  y: number;
+  l?: string;
+  p?: string;
+  e?: string;
 }
 
 export interface MapLists {

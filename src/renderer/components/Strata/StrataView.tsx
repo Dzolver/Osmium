@@ -1,9 +1,12 @@
 import { shownColor } from '../../../shared/colorVision';
+import { worldTime } from '../../map/worldTime';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Compass, Crosshair, Flag, Loader2, Maximize, Search, SlidersHorizontal, X } from 'lucide-react';
 import {
+  dateStart,
   formatOrdinal,
   isDated,
+  ordinalToDate,
   resolveWhen,
   type ChronologyIndex,
 } from '../../../shared/chronology/chronology';
@@ -494,6 +497,18 @@ export const StrataView: React.FC<StrataViewProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [dialog, menu]);
 
+  // The year of the time scale, as a sheet through the city (0.34).
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene || !model) return;
+    const show = () => {
+      const y = worldTime.year;
+      scene.setYear(y === null ? null : model.ordinalToY(dateStart({ year: y }, index.calendar)), cssVar('--accent-teal', '#5e9ea0'));
+    };
+    show();
+    return worldTime.subscribe(show);
+  }, [model, sceneGen, index.calendar]);
+
   // Picked eras are lit as bands across the city.
   useEffect(() => {
     const scene = sceneRef.current;
@@ -947,6 +962,16 @@ export const StrataView: React.FC<StrataViewProps> = ({
           >
             {menu.kind === 'building' ? (
               <>
+                <button
+                  className="context-menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    worldTime.set(ordinalToDate(model!.yToOrdinal(menu.hit.y), index.calendar).year);
+                    setMenu(null);
+                  }}
+                >
+                  Show the world in {dateAt(menu.hit.y)}
+                </button>
                 <button
                   className="context-menu-item"
                   role="menuitem"

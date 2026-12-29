@@ -5,6 +5,11 @@ export interface ReleaseNoteEntry {
   highlights: Array<{
     category: string;
     description: string;
+    /**
+     * Pictures in src/renderer/whatsnew/shots or tour/shots, without `.webp`. Every point has at least one since 0.34;
+     * several fade into each other. Made by scripts/tour-shots.
+     */
+    shots?: string[];
   }>;
 }
 
@@ -13,6 +18,61 @@ export interface ReleaseNoteEntry {
  * At most 8 entries of about 250 characters: the update window shows no more.
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
+  {
+    version: '0.34.0',
+    date: '2026-12-30',
+    title: 'Maps over time',
+    highlights: [
+      {
+        category: 'New: a time scale on maps',
+        description:
+          'The clock at the top of a map opens it. Pick a year and change the map: places, roads, borders, stamps, text and land count from that year on. Press Always to change it for all years.',
+        shots: ['map-time-1', 'map-time-2', 'map-time-3'],
+      },
+      {
+        category: 'New: play the years',
+        description:
+          'Press play on the time scale to watch the map change. Borders move, names slide and land fades from one year to the next. The arrows jump to the next change.',
+        shots: ['0.34.0-play-1', '0.34.0-play-2', '0.34.0-play-3', '0.34.0-play-4'],
+      },
+      {
+        category: 'New: from year, until year',
+        description:
+          'Every place, border, text and note on a map has these two fields. Set them to choose when it appears and when it is gone.',
+        shots: ['0.34.0-years'],
+      },
+      {
+        category: 'New: notes follow their dates',
+        description:
+          'A note shows on the map only between its start and end. Take a note off its last map in a chosen year and it gets that year as its end. Undo removes it again.',
+        shots: ['0.34.0-notes-1', '0.34.0-notes-2'],
+      },
+      {
+        category: 'New: one year everywhere',
+        description:
+          'The Year button in Chronology and Strata opens the same time scale. Maps, Chronology and Strata always show the same year. In Strata, right-click a building to show the world in that year.',
+        shots: ['0.34.0-shared-1', '0.34.0-shared-2'],
+      },
+      {
+        category: 'New: two kinds of vault',
+        description:
+          'New vault now asks: World building or Classic. World building starts with a tour of maps, stamps, the timeline and Strata. Both kinds have every feature. The tour is also in the command palette.',
+        shots: ['0.34.0-vault-1', '0.34.0-vault-2'],
+      },
+      {
+        category: 'New: updates in pictures',
+        description:
+          'This window now shows each change with a picture. Move with the arrow keys or the dots.',
+        shots: ['0.34.0-news'],
+      },
+      {
+        category: 'Fixed: maps and Strata',
+        description:
+          'Map drawings no longer stay behind where land was removed. “Show the whole city” in Strata now fits small, tall cities.',
+        shots: ['0.34.0-play-4', '0.34.0-shared-2'],
+      },
+    ],
+  },
   {
     version: '0.33.1',
     title: 'Export Preview',

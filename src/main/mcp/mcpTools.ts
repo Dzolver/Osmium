@@ -6,6 +6,7 @@
  */
 import {
   buildChronology,
+  daysPerYear,
   calendarConflicts,
   chronologySummary,
   findGaps,
@@ -1106,7 +1107,18 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
     })
   );
 
-  registerMapTool(server, { runtime, readFile: (p) => reader.readFile(p), snap, resolve: resolveNotePath, client, text, fail });
+  registerMapTool(server, {
+    runtime, readFile: (p) => reader.readFile(p), snap, resolve: resolveNotePath,
+    alive: () => {
+      const { idx } = chronoIndex();
+      const days = daysPerYear(idx.calendar);
+      const lives = new Map([...idx.notes.values()].map((n) => [n.path.toLowerCase(), n]));
+      return (file, year) => {
+        const n = lives.get(file.toLowerCase());
+        return !n || ((n.from === null || Math.floor(n.from / days) <= year) && (n.to === null || Math.floor(n.to / days) >= year));
+      };
+    },
+    client, text, fail });
   registerBookTool(server, { runtime, readFile: (p) => reader.readFile(p), snap, client, text, fail });
 
   server.registerTool(

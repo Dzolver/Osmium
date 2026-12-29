@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ChevronRight, Download, ImageDown, Maximize, NotebookText, Redo2, Settings2, SquareDashed, Undo2, X } from 'lucide-react';
+import { ChevronRight, Clock, Download, ImageDown, Maximize, NotebookText, Redo2, Settings2, SquareDashed, Undo2, X } from 'lucide-react';
 import { mapName } from '../../shared/map/locations';
 import { type MapPlace } from '../../shared/map/mapTypes';
 import { missingPacks } from '../../shared/map/stamps';
@@ -15,6 +15,8 @@ import { NewMapDialog } from './NewMapDialog';
 import { useStamps } from './PackList';
 import type { MapView2D } from './paint';
 import { stamps } from './stampStore';
+import { TimeBar, useWorldTime } from './TimeBar';
+import { worldTime } from './worldTime';
 import './map.css';
 
 interface Props {
@@ -47,6 +49,7 @@ const folderOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')
 /** A map of the vault (0.30): drawing it, putting notes on it, and travelling between maps. */
 export const MapView: React.FC<Props> = (props) => {
   const { path, entries, notes, live, readOnly, profile, focus } = props;
+  useWorldTime();
   const latest = useRef(props);
   latest.current = props;
   const stage = useRef<HTMLDivElement>(null);
@@ -181,7 +184,7 @@ export const MapView: React.FC<Props> = (props) => {
   };
 
   return (
-    <div className="map-view">
+    <div className={`map-view${readOnly ? ' reading' : ''}${worldTime.shown ? ' timed' : ''}`}>
       <div className="map-stage" ref={stage} />
       {!engine && !problem && <div className="map-wait">Opening the map…</div>}
       {problem && <div className="map-wait" role="alert">{problem}</div>}
@@ -294,6 +297,7 @@ const Overlay: React.FC<OverlayProps> = (p) => {
             </>
           )}
           <button className={`icon-btn${noBorders ? '' : ' active'}`} title={noBorders ? 'Show borders' : 'Hide borders'} aria-label="Borders" aria-pressed={!noBorders} onClick={() => mapPrefs.setBorders(noBorders)}><SquareDashed size={16} /></button>
+          <button className={`icon-btn${worldTime.shown ? ' active' : ''}`} title="Time scale: see and change the map in any year" aria-label="Time scale" aria-pressed={worldTime.shown} onClick={() => worldTime.show(!worldTime.shown)}><Clock size={16} /></button>
           <button className="icon-btn" title="Note about this map" aria-label="Note about this map" onClick={p.onAbout}><NotebookText size={16} /></button>
           {!readOnly && <button className={`icon-btn${setup ? ' active' : ''}`} title="Paper, shadows and more" aria-label="Map settings" aria-pressed={setup} disabled={engine.busy} onClick={() => engine.openSetup(!setup)}><Settings2 size={16} /></button>}
           <button className="icon-btn" title="Whole map (0)" aria-label="Whole map" onClick={() => engine.whole()}><Maximize size={16} /></button>
@@ -322,6 +326,7 @@ const Overlay: React.FC<OverlayProps> = (p) => {
         </aside>
       )}
       {engine.card && !engine.busy && <MapCard key={cardKey(engine.card)} {...{ engine, readOnly, notes, onOpenNote: p.onOpenNote }} card={engine.card} />}
+      {worldTime.shown && <TimeBar className="in-map" marks={engine.years} edits={!readOnly} />}
       {!readOnly && (
         <div className="map-dock" role="toolbar" aria-label="Map tools" ref={dock}>
           {TOOLS.map((t) => <button key={t.id} aria-pressed={engine.tool === t.id} title={`${t.name} (${t.key})`} disabled={engine.busy} onClick={() => engine.pick(t.id)}>{t.name}</button>)}
