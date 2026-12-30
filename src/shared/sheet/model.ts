@@ -71,7 +71,7 @@ export interface CfRule {
   /** Icons by value, lowest first, as in the file. */
   icons?: { set: string; reverse?: boolean; showValue: boolean; stops: Array<{ type: string; value?: string; above?: boolean }> };
   priority: number;
-  /** Kinds Osmium can't draw (icon sets), as written in the file: kept when saving. */
+  /** Kinds Nebulore can't draw (icon sets), as written in the file: kept when saving. */
   raw?: string;
 }
 
@@ -97,7 +97,7 @@ export interface FilterColumn {
   blank?: boolean;
   and?: boolean;
   tests?: Array<{ op: string; value: string }>;
-  /** Kinds Osmium can't edit (top 10, colors, dates), as written in the file. */
+  /** Kinds Nebulore can't edit (top 10, colors, dates), as written in the file. */
   raw?: string;
 }
 export interface SheetFilter extends CellRange {
@@ -163,7 +163,7 @@ export const isTextSheet = (path: string) => /^(csv|tsv)$/.test(extOf(path));
 export function foreignSheet(path: string): string | null {
   const e = extOf(path);
   if (e === 'gsheet') return 'This is only a link to Google Sheets; the cells are not in it. In Google Sheets choose File > Download > Microsoft Excel (.xlsx) and put that file in your vault.';
-  if (e === 'xls' || e === 'ods' || e === 'xlsb' || e === 'numbers') return `Osmium can’t open .${e} files. Save it as .xlsx in the app it comes from and put that file in your vault.`;
+  if (e === 'xls' || e === 'ods' || e === 'xlsb' || e === 'numbers') return `Nebulore can’t open .${e} files. Save it as .xlsx in the app it comes from and put that file in your vault.`;
   return null;
 }
 

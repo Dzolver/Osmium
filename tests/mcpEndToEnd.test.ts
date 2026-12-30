@@ -152,7 +152,7 @@ afterAll(async () => {
   await fs.rm(tmp, { recursive: true, force: true });
 });
 
-describe('Osmium MCP bridge (end-to-end)', () => {
+describe('Nebulore MCP bridge (end-to-end)', () => {
   it('rejects connections with a wrong token', async () => {
     const ep = JSON.parse(await fs.readFile(path.join(stateDir, 'mcp-endpoint.json'), 'utf-8'));
     const reply = await new Promise<string>((resolve) => {
@@ -670,7 +670,7 @@ describe('Osmium MCP bridge (end-to-end)', () => {
     await client.close();
   });
 
-  it('drops sessions on token rotation and serves an offline status when Osmium is unreachable', async () => {
+  it('drops sessions on token rotation and serves an offline status when Nebulore is unreachable', async () => {
     token = generateMcpToken();
     await host.refreshCredentials();
     const ok = await connect();

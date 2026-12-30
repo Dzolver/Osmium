@@ -1,7 +1,7 @@
 /** Size of the whole interface (0.14). Separate from the note text size (`editorZoom`). */
 export const UI_SCALE_MIN = 0.8;
 export const UI_SCALE_MAX = 2;
-/** A little larger than Osmium used to be; 100% is the old size. */
+/** A little larger than Nebulore used to be; 100% is the old size. */
 export const DEFAULT_UI_SCALE = 1.15;
 const STEPS = [0.8, 0.9, 1, 1.15, 1.3, 1.45, 1.6, 1.8, 2];
 

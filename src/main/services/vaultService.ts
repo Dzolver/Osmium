@@ -165,7 +165,7 @@ export class VaultService {
 
   private async loadVaultConfig(): Promise<VaultConfig> {
     const root = this.assertVaultOpen();
-    const vaultName = path.basename(root) || 'Osmium Vault';
+    const vaultName = path.basename(root) || 'Nebulore Vault';
     const configFile = path.join(root, '.osmium', 'config.json');
     const defaults = createDefaultVaultConfig(vaultName);
 
@@ -381,7 +381,7 @@ export class VaultService {
 
   /**
    * The system can run out of file watchers on very large vaults (Linux: fs.inotify.max_user_watches).
-   * Stop watching instead of failing over and over; Osmium still sees its own changes.
+   * Stop watching instead of failing over and over; Nebulore still sees its own changes.
    */
   private watchErrorReported = false;
   private handleWatchError(err: unknown): void {
@@ -393,7 +393,7 @@ export class VaultService {
     if (this.watchErrorReported) return;
     this.watchErrorReported = true;
     this.onNotice?.(
-      'This vault has more files than the system lets Osmium watch, so changes made outside Osmium will show after you reopen the vault. Your own edits are unaffected.' +
+      'This vault has more files than the system lets Nebulore watch, so changes made outside Nebulore will show after you reopen the vault. Your own edits are unaffected.' +
         (process.platform === 'linux'
           ? ' (Raising fs.inotify.max_user_watches lifts the limit.)'
           : '')

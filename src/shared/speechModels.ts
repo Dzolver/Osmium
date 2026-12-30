@@ -2,7 +2,7 @@
  * Speech models for dictation (0.15). They run on this computer with sherpa-onnx
  * (https://github.com/k2-fsa/sherpa-onnx, Apache-2.0); audio never leaves it.
  *
- * `english` ships with Osmium. The others are downloaded from the sherpa-onnx releases when the user
+ * `english` ships with Nebulore. The others are downloaded from the sherpa-onnx releases when the user
  * asks for them. Every file is checked against the size and SHA-256 below before it is used, so a
  * changed or broken download is refused.
  */
@@ -109,7 +109,7 @@ export const SPEECH_MODELS: readonly SpeechModel[] = [
   },
 ];
 
-/** Finds where speech starts and stops (Silero VAD, MIT). Ships with Osmium. */
+/** Finds where speech starts and stops (Silero VAD, MIT). Ships with Nebulore. */
 export const VAD_FILE: SpeechModelFile & { url: string } = {
   name: 'silero_vad.onnx',
   url: `${SPEECH_MODEL_SOURCE}silero_vad.onnx`,

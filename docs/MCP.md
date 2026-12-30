@@ -1,25 +1,25 @@
 # Claude plugin (MCP)
 
-Osmium includes a local [Model Context Protocol](https://modelcontextprotocol.io) server so Claude — in **Claude Desktop**, **Claude Code**, or any MCP client — can work directly in the vault you have open.
+Nebulore includes a local [Model Context Protocol](https://modelcontextprotocol.io) server so Claude — in **Claude Desktop**, **Claude Code**, or any MCP client — can work directly in the vault you have open.
 
 ## Setup
 
-1. In Osmium open **Settings → Plugins** and switch **Claude (MCP)** on.
+1. In Nebulore open **Settings → Plugins** and switch **Claude (MCP)** on.
 2. Connect a client:
-   - **Claude Desktop:** click **Install in Claude Desktop**. Osmium builds a one-click extension (`Osmium.mcpb`) and opens it; confirm **Install** in Claude Desktop.
+   - **Claude Desktop:** click **Install in Claude Desktop**. Nebulore builds a one-click extension (`Nebulore.mcpb`) and opens it; confirm **Install** in Claude Desktop.
    - **Claude Code:** copy the command shown in the panel, e.g.
      `claude mcp add osmium --scope user -- node "~/.osmium/osmium-mcp-shim.js"`
-     (no Node.js? use the "without Node.js" variant, which runs the shim with Osmium's own runtime).
+     (no Node.js? use the "without Node.js" variant, which runs the shim with Nebulore's own runtime).
    - **Other clients:** use the JSON snippet under *Show other options*.
 3. Ask Claude something like *"Look through my vault and list every faction that has no leader yet."*
 
-If Osmium isn't running when Claude needs it, the bridge starts it automatically.
+If Nebulore isn't running when Claude needs it, the bridge starts it automatically.
 
 ## You stay in control
 
 | Setting | What it does |
 | --- | --- |
-| **Ask me first** (default) | Every change appears in Osmium as a diff. Approve, deny, or *Allow for this session*. |
+| **Ask me first** (default) | Every change appears in Nebulore as a diff. Approve, deny, or *Allow for this session*. |
 | **Apply automatically** | Changes apply immediately; each one is still logged and undoable. |
 | **Read** | Search, read notes, links, graph, history, and your current selection. |
 | **Write** | Create/edit notes, properties, tables, canvases, kanban boards. |
@@ -60,7 +60,7 @@ Claude can never modify the hidden `.osmium/` folder (vault config, ownership, h
 | `osmium_restore_revision` | write | Restore a note to an earlier revision |
 | `osmium_rename` / `osmium_move` | destructive | Rename/move with link rewriting |
 | `osmium_delete` | destructive | Move to system trash |
-| `osmium_open` | ui | Open a note/canvas/board in Osmium |
+| `osmium_open` | ui | Open a note/canvas/board in Nebulore |
 | `osmium_open_view` | ui | Open Chronology, Strata, the graph, the Gallery or the start screen |
 | `osmium_export` | ui | Open the export window for a note, a folder, chosen notes in order or the whole vault, with format, look, page size, title, author, title page and contents filled in. The window shows a preview of the pages. The user exports and picks where to save; Claude can't write outside the vault |
 | `osmium_show_graph` | ui | Show global or local graph, optionally with a filter |
@@ -97,7 +97,7 @@ Claude Desktop / Claude Code
 osmium-mcp-shim.js  ──reads──▶ ~/.osmium/mcp-endpoint.json (random pipe name + 256-bit token, user-only)
         │ private named pipe (Windows) / Unix socket (0600) — never a TCP port
         ▼
-Osmium main process ─ McpHost (token auth, ≤8 clients)
+Nebulore main process ─ McpHost (token auth, ≤8 clients)
         ▼
 McpRuntime  — permission check → approval (renderer diff dialog) → history + activity log
         ▼

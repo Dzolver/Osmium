@@ -14,7 +14,7 @@ const NS =
   'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
-/** Fonts that come with Osmium aren't on other computers: name one that is there and looks alike. */
+/** Fonts that come with Nebulore aren't on other computers: name one that is there and looks alike. */
 export function wordFont(book: ExportBook): string {
   if (book.look === 'manuscript') return 'Times New Roman';
   return book.font.mono ? 'Consolas' : book.font.serif ? 'Georgia' : 'Calibri';

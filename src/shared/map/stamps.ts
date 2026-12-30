@@ -1,4 +1,4 @@
-/** The stamps that exist, in packs (0.30). The starter set ships with Osmium; the others are downloads. */
+/** The stamps that exist, in packs (0.30). The starter set ships with Nebulore; the others are downloads. */
 import catalog from './stampCatalog.json';
 import { rng } from './mapMath';
 import type { MapStamp } from './mapTypes';

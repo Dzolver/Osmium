@@ -7,7 +7,7 @@ import { currentTheme, resolveTheme, THEME_PRESETS } from '../src/shared/themes'
 const root = path.resolve(__dirname, '..');
 const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf-8');
 
-describe('licenses of the software Osmium is made of', () => {
+describe('licenses of the software Nebulore is made of', () => {
   const notices = splitNotices(read('THIRD-PARTY-NOTICES.txt'));
   const labels = notices.flatMap((n) => n.names);
   const listed = new Set(labels.map((l) => l.replace(/ \S+ \(.*$/, '')));
@@ -25,7 +25,7 @@ describe('licenses of the software Osmium is made of', () => {
     expect([...used].filter((n) => !listed.has(n))).toEqual([]);
     expect(listed.size).toBeGreaterThan(250);
   });
-  it('gives each a real text, and none that asks for the source of Osmium', () => {
+  it('gives each a real text, and none that asks for the source of Nebulore', () => {
     expect(notices.filter((n) => n.text.length < 60).map((n) => n.names[0])).toEqual([]);
     expect(labels.filter((l) => /\b[AL]?GPL/i.test(l))).toEqual([]);
   });

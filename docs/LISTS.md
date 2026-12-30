@@ -1,6 +1,6 @@
 # Lists that build themselves
 
-A list like “every living member of this guild” that Osmium fills in from your notes. New notes join by themselves, and notes that no longer fit leave.
+A list like “every living member of this guild” that Nebulore fills in from your notes. New notes join by themselves, and notes that no longer fit leave.
 
 ## Make one
 
@@ -37,7 +37,7 @@ as: table
 | `limit:` | At most this many |
 | `title:` | A title above the list |
 
-Lines that start with `//` are comments. A line Osmium can't read is named under the list, and the rest still works.
+Lines that start with `//` are comments. A line Nebulore can't read is named under the list, and the rest still works.
 
 ### Conditions
 

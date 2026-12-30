@@ -83,7 +83,7 @@ describe('Real-Time Sync Collaboration, Locks, History & Divergence', () => {
       minAppVersion: '0.2.0',
     });
 
-    // 2. Minimum version gate rejects an older Osmium client
+    // 2. Minimum version gate rejects an older Nebulore client
     const oldVault = new VaultService({ enableWatcher: false });
     cleanups.push(() => oldVault.close());
     const oldClient = new SyncClientService(oldVault, {

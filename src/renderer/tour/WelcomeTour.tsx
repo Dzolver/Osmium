@@ -4,7 +4,7 @@ import { SlidePicture } from './SlidePicture';
 import { TOUR_PARTS, TOUR_STEPS, WORLD_PARTS, WORLD_STEPS, type TourAction } from './tourSteps';
 
 interface Props {
-  /** The one about Osmium, or the one for a new world (0.34). */
+  /** The one about Nebulore, or the one for a new world (0.34). */
   tour: 'osmium' | 'world';
   onClose: () => void;
   /** A step's button (opens the feature; the tour closes). */

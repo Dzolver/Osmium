@@ -1,16 +1,16 @@
-# Osmium Setup Guide — Linux
+# Nebulore Setup Guide — Linux
 
-This guide covers running **Osmium** on **Linux (x64 / arm64)** using the zipped runnable bundle, AppImage/deb packages, or building from source, plus Linux-specific permissions for Syncing (SSS), deep links, and offline speech dictation.
+This guide covers running **Nebulore** on **Linux (x64 / arm64)** using the zipped runnable bundle, AppImage/deb packages, or building from source, plus Linux-specific permissions for Syncing (SSS), deep links, and offline speech dictation.
 
 ---
 
-## 1. Running the Zipped Linux Runnable Bundle (`Osmium-0.2.1-linux-x64.zip`)
+## 1. Running the Zipped Linux Runnable Bundle (`Nebulore-0.2.1-linux-x64.zip`)
 
 1. **Extract the zip archive:**
    ```bash
-   mkdir -p ~/Apps/Osmium
-   unzip Osmium-0.2.1-linux-x64.zip -d ~/Apps/Osmium
-   cd ~/Apps/Osmium
+   mkdir -p ~/Apps/Nebulore
+   unzip Nebulore-0.2.1-linux-x64.zip -d ~/Apps/Nebulore
+   cd ~/Apps/Nebulore
    ```
 
 2. **Make the binary and Chromium helper executable:**
@@ -23,7 +23,7 @@ This guide covers running **Osmium** on **Linux (x64 / arm64)** using the zipped
    chmod +x resources/app.asar.unpacked/node_modules/onnxruntime-node/bin/napi-v6/linux/x64/*.so* 2>/dev/null || true
    ```
 
-3. **Launch Osmium:**
+3. **Launch Nebulore:**
    ```bash
    ./osmium
    ```
@@ -44,8 +44,8 @@ If you see *"The SUID sandbox helper binary was found, but is not configured cor
 ### Running `AppImage` or `.deb` (When Built on Linux)
 ```bash
 # AppImage
-chmod +x Osmium-0.2.1.AppImage
-./Osmium-0.2.1.AppImage
+chmod +x Nebulore-0.2.1.AppImage
+./Nebulore-0.2.1.AppImage
 
 # Debian / Ubuntu .deb (automatically configures sandbox + osmium:// desktop handler)
 sudo apt install ./osmium_0.2.1_amd64.deb
@@ -57,15 +57,15 @@ osmium
 ## 2. Registering `osmium://` Sync Links on Linux Desktops
 
 When installed via `.deb`, `x-scheme-handler/osmium` is registered automatically.  
-If running from the **zipped runnable folder** or **AppImage**, register a desktop entry so clicking `osmium://sync?...` in Firefox/Chrome/Discord launches Osmium:
+If running from the **zipped runnable folder** or **AppImage**, register a desktop entry so clicking `osmium://sync?...` in Firefox/Chrome/Discord launches Nebulore:
 
 ```bash
 cat > ~/.local/share/applications/osmium.desktop <<'EOF'
 [Desktop Entry]
-Name=Osmium
+Name=Nebulore
 Comment=Local-first Markdown Knowledge & Collaboration Workspace
-Exec=/home/YOUR_USER/Apps/Osmium/osmium %u
-Icon=/home/YOUR_USER/Apps/Osmium/resources/app.asar.unpacked/build/icon.png
+Exec=/home/YOUR_USER/Apps/Nebulore/osmium %u
+Icon=/home/YOUR_USER/Apps/Nebulore/resources/app.asar.unpacked/build/icon.png
 Terminal=false
 Type=Application
 Categories=Office;Utility;
@@ -82,7 +82,7 @@ Test it:
 ```bash
 xdg-open "osmium://sync?v=1&min=0.2.0"
 ```
-*(Fallback: you can always paste any invite link directly into Osmium using **Join a live session** in the command palette (Ctrl+P) or the vault picker.)*
+*(Fallback: you can always paste any invite link directly into Nebulore using **Join a live session** in the command palette (Ctrl+P) or the vault picker.)*
 
 ---
 
@@ -100,10 +100,10 @@ If hosting a live session over LAN without Cloudflare Tunnel:
   ```bash
   sudo firewall-cmd --add-port=51234/tcp --zone=home
   ```
-- **Over the Internet:** Click **Make an internet link** in the session window. Osmium downloads `cloudflared-linux-amd64` (or `cloudflared-linux-arm64`) to `~/.config/osmium/bin/cloudflared` and opens a `wss://` tunnel with zero router/firewall ports required.
+- **Over the Internet:** Click **Make an internet link** in the session window. Nebulore downloads `cloudflared-linux-amd64` (or `cloudflared-linux-arm64`) to `~/.config/osmium/bin/cloudflared` and opens a `wss://` tunnel with zero router/firewall ports required.
 
 ### Offline Voice Dictation (PipeWire / PulseAudio)
-- Ensure your desktop session has PipeWire (`pipewire-pulse`) or PulseAudio running (`pactl info`) so Chromium's microphone capture can feed audio to Osmium's local speech engine (sherpa-onnx).
+- Ensure your desktop session has PipeWire (`pipewire-pulse`) or PulseAudio running (`pactl info`) so Chromium's microphone capture can feed audio to Nebulore's local speech engine (sherpa-onnx).
 
 ### Required Shared Libraries on Minimal Distros
 Electron on Linux requires standard GTK3/NSS/ALSA runtime libraries:
@@ -126,7 +126,7 @@ Electron on Linux requires standard GTK3/NSS/ALSA runtime libraries:
 
 ```bash
 # Install Node.js 22+ (e.g. via nvm or distro repo)
-git clone <your-repo-url> Osmium && cd Osmium
+git clone <your-repo-url> Nebulore && cd Nebulore
 npm install
 
 # Run checks & tests

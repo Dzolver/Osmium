@@ -1,6 +1,6 @@
 /**
  * Saves changes to an .xlsx file by editing the file itself: sheets, cells and settings that weren't
- * touched keep their exact bytes, so charts, images, pivot tables and anything else Osmium doesn't
+ * touched keep their exact bytes, so charts, images, pivot tables and anything else Nebulore doesn't
  * know stay as they were.
  */
 import { zipSync, type Zippable } from 'fflate';

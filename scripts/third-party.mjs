@@ -87,7 +87,7 @@ fs.writeFileSync(
   out,
   `THIRD-PARTY NOTICES
 
-Osmium contains the open-source software listed here. Thank you to everyone who made it.
+Nebulore contains the open-source software listed here. Thank you to everyone who made it.
 Chromium, which is part of Electron, comes with its own list: LICENSES.chromium.html next to the app.
 
 ${line}

@@ -26,7 +26,7 @@ export const CITY_RADIUS = 4;
 export const CITY_HEIGHT = 2.6;
 export const MAX_TOWERS = 160;
 
-/** Before there is a vault: three by three blocks, like Osmium's mark. */
+/** Before there is a vault: three by three blocks, like Nebulore's mark. */
 export const DEFAULT_CITY: CityTower[] = [-1, 0, 1].flatMap((i) =>
   [-1, 0, 1].map((j) => ({ x: i * 1.02, z: j * 1.02, y0: 0, y1: 2.9, half: 0.44 }))
 );

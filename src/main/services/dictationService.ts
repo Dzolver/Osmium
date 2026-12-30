@@ -72,7 +72,7 @@ export class DictationService {
 
   download(id: unknown): void {
     if (!isSpeechModelId(id) || findSpeechModel(id).bundled || this.downloads.has(id)) return;
-    const child = this.fork('Osmium speech model download');
+    const child = this.fork('Nebulore speech model download');
     this.downloads.set(id, { child, progress: 0 });
     this.errors.delete(id);
     const done = (error?: string) => {
@@ -126,7 +126,7 @@ export class DictationService {
   private load(model: SpeechModelId): Promise<void> {
     if (this.child && this.childModel === model && this.ready) return this.ready;
     this.child?.kill();
-    const child = this.fork('Osmium speech');
+    const child = this.fork('Nebulore speech');
     this.child = child;
     this.childModel = model;
     this.loaded = false;

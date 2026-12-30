@@ -4019,7 +4019,7 @@ html[data-appearance='eink'] .gg-maps-menu {
   color: var(--text-secondary);
 }
 
-/* The licenses of what Osmium is made of (0.37.1) */
+/* The licenses of what Nebulore is made of (0.37.1) */
 .modal-card.licenses {
   width: min(680px, calc(100vw - 32px));
   display: flex;

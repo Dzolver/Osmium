@@ -1,5 +1,5 @@
 /**
- * McpHost — exposes Osmium's MCP server to local clients (Claude Desktop, Claude Code, …).
+ * McpHost — exposes Nebulore's MCP server to local clients (Claude Desktop, Claude Code, …).
  *
  * Transport: a per-launch, randomly named local IPC endpoint (Windows named pipe / Unix domain
  * socket) — never a TCP port, so nothing is reachable from the network or from web pages.
@@ -32,7 +32,7 @@ export interface McpEndpointFile {
   pipe: string;
   token: string;
   pid: number;
-  /** Lets the shim launch Osmium when it isn't running. */
+  /** Lets the shim launch Nebulore when it isn't running. */
   exePath?: string;
   exeArgs?: string[];
   appVersion: string;
@@ -152,7 +152,7 @@ export class McpHost {
       await fs.rm(this.pipePath, { force: true }).catch(() => undefined);
     }
     this.pipePath = null;
-    // Leave the endpoint file but blank the pipe so shims know Osmium's bridge is off.
+    // Leave the endpoint file but blank the pipe so shims know Nebulore's bridge is off.
     await fs.rm(this.endpointFilePath, { force: true }).catch(() => undefined);
   }
 
@@ -177,7 +177,7 @@ export class McpHost {
     await fs.writeFile(tmp, JSON.stringify(data, null, 2), { encoding: 'utf-8', mode: 0o600 });
     await fs.rename(tmp, this.endpointFilePath);
     if (this.opts.exePath) {
-      // Kept after quit (no secrets inside) so the shim can start Osmium on demand.
+      // Kept after quit (no secrets inside) so the shim can start Nebulore on demand.
       await fs.writeFile(
         path.join(this.stateDir, 'mcp-launcher.json'),
         JSON.stringify({ exePath: this.opts.exePath, exeArgs: this.opts.exeArgs ?? [] }, null, 2),
@@ -233,7 +233,7 @@ export class McpHost {
         // fall through to reject
       }
       if (hello.type !== 'osmium-mcp-hello' || !tokenMatches(hello.token, this.opts.getToken())) {
-        socket.end(`${JSON.stringify({ type: 'osmium-mcp-error', message: 'Authentication failed. Re-install the Osmium connector from Settings → Plugins.' })}\n`);
+        socket.end(`${JSON.stringify({ type: 'osmium-mcp-error', message: 'Authentication failed. Re-install the Nebulore connector from Settings → Plugins.' })}\n`);
         return;
       }
       authed = true;

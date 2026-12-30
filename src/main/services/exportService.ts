@@ -21,7 +21,7 @@ function isolated(): Session {
   return printSession;
 }
 
-/** Pages left behind when Osmium was closed in the middle of printing. */
+/** Pages left behind when Nebulore was closed in the middle of printing. */
 let swept = false;
 async function sweep(): Promise<void> {
   if (swept) return;

@@ -1,8 +1,8 @@
 /**
- * Color-blind safe stand-ins for Osmium's own palette (0.14).
+ * Color-blind safe stand-ins for Nebulore's own palette (0.14).
  *
  * Graph groups, node colors and swatches are saved in the vault as hex values, so changing the
- * theme alone wouldn't change them. While a color-blind safe theme is on, colors from Osmium's
+ * theme alone wouldn't change them. While a color-blind safe theme is on, colors from Nebulore's
  * built-in palette are *shown* as a safe color; the saved value never changes, and a color someone
  * picked themselves is left alone.
  */

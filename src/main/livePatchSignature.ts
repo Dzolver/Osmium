@@ -1,13 +1,13 @@
 /**
  * Live-patch authenticity (Ed25519).
  *
- * A live patch replaces Osmium's main-process JavaScript, so it is equivalent to running
+ * A live patch replaces Nebulore's main-process JavaScript, so it is equivalent to running
  * arbitrary code on every user's machine. The sha256 in live-patch.json only proves the zip
  * wasn't corrupted in transit — it comes from the same server as the zip, so anyone who can
  * write to the update feed could forge both. This module adds real authenticity:
  *
  *   - The release pipeline signs a canonical payload {version, file, sha256, treeHash} with
- *     the offline Osmium patch-signing private key (never committed; see .secrets/README.txt).
+ *     the offline Nebulore patch-signing private key (never committed; see .secrets/README.txt).
  *   - The matching PUBLIC key below is compiled into the installer's bootstrap.
  *   - The updater refuses to stage a patch whose signature doesn't verify, and the bootstrap
  *     re-verifies the signature AND re-hashes every extracted file before require()-ing it,
@@ -19,7 +19,7 @@ import crypto from 'node:crypto';
 import fsSync from 'node:fs';
 import path from 'node:path';
 
-/** Public half of the Osmium patch-signing key (SPKI PEM). Rotating it requires a new installer. */
+/** Public half of the Nebulore patch-signing key (SPKI PEM). Rotating it requires a new installer. */
 export const LIVE_PATCH_PUBLIC_KEY_PEM = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEA7XVKE4V3IYTaD4GqukXqpkCmSZBnxz6BMAWIrP9yn3Y=
 -----END PUBLIC KEY-----

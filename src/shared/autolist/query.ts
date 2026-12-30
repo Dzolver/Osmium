@@ -152,7 +152,7 @@ export function parseList(text: string): { query: ListQuery; problems: Problem[]
     else if (key === 'where' || key === 'and') {
       const c = parseCondition(value);
       if (c) q.where.push(c);
-      else bad(`“${value}” isn’t a condition Osmium knows.`);
+      else bad(`“${value}” isn’t a condition Nebulore knows.`);
     } else if (key === 'sort')
       for (const part of splitValues(value)) {
         const desc = /\s+(?:desc(?:ending)?|down|newest first|largest first)$/i.exec(part);

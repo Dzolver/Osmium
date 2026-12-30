@@ -10,8 +10,8 @@ const formatBytes = (n?: number) => {
 
 const METHOD_NOTE: Record<NonNullable<UpdaterStatus['method']>, string> = {
   patch: 'Small update — installs in a few seconds, no reinstall.',
-  installer: 'Full update — Osmium downloads the new version and installs it when it restarts.',
-  manual: 'This copy of Osmium can’t update itself (Mac, portable or .deb version). Download the new version from GitHub and install it over this one.',
+  installer: 'Full update — Nebulore downloads the new version and installs it when it restarts.',
+  manual: 'This copy of Nebulore can’t update itself (Mac, portable or .deb version). Download the new version from GitHub and install it over this one.',
 };
 
 const timeAgo = (t?: number) => {
@@ -45,7 +45,7 @@ export const UpdatePill: React.FC<{ status: UpdaterStatus; onOpenDetails: () => 
         }}
       >
         <Sparkles size={12} />
-        {status.method === 'manual' ? `Osmium ${status.availableVersion} available` : `Update to ${status.availableVersion}`}
+        {status.method === 'manual' ? `Nebulore ${status.availableVersion} available` : `Update to ${status.availableVersion}`}
       </button>
     );
   }
@@ -92,7 +92,7 @@ export const UpdatePanel: React.FC<PanelProps> = ({ status, updateFeedUrl, onUpd
     <div className="upd-panel">
       <div className="upd-head">
         <div>
-          <div className="upd-title">Osmium {status.currentVersion}</div>
+          <div className="upd-title">Nebulore {status.currentVersion}</div>
           <div className="upd-sub">
             {status.state === 'up-to-date' && (
               <span className="upd-ok">
@@ -127,7 +127,7 @@ export const UpdatePanel: React.FC<PanelProps> = ({ status, updateFeedUrl, onUpd
       {(status.state === 'available' || status.state === 'downloading' || status.state === 'downloaded') && (
         <div className="upd-card">
           <div className="upd-card-title">
-            <Sparkles size={14} /> {status.releaseName || `Osmium ${status.availableVersion}`}
+            <Sparkles size={14} /> {status.releaseName || `Nebulore ${status.availableVersion}`}
           </div>
           {status.highlights && status.highlights.length > 0 && (
             <ul className="upd-highlights">
@@ -179,7 +179,7 @@ export const UpdatePanel: React.FC<PanelProps> = ({ status, updateFeedUrl, onUpd
         <summary>Advanced: update source</summary>
         <div className="upd-muted" style={{ margin: '6px 0' }}>
           Leave empty to use the official releases at github.com/Dzolver/Osmium. You can point to another GitHub
-          repository or an https folder with a signed live-patch.json. Updates must always be signed by the Osmium
+          repository or an https folder with a signed live-patch.json. Updates must always be signed by the Nebulore
           release key.
         </div>
         <input

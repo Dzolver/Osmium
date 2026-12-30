@@ -79,7 +79,7 @@ function run(useNew: boolean) {
       .force('y', forceY<N>(0).strength(centerStrengthFor(SETTINGS.centerStrength, nodes.length)))
       .force('collide', forceCollide<N>().radius((d) => nodeRadiusFor(SETTINGS.nodeSize, d) + 6).strength(0.85).iterations(2));
   } else {
-    // Osmium <= 0.8.1
+    // Nebulore <= 0.8.1
     link.distance(SETTINGS.linkDistance).strength(0.48);
     sim
       .force('charge', forceManyBody<N>().strength(-SETTINGS.repelStrength))

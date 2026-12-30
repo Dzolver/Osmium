@@ -24,8 +24,8 @@ export async function modelInstalled(dir: string, model: SpeechModel): Promise<b
   return (await complete(model.files)) || (model.earlier !== undefined && (await complete(model.earlier)));
 }
 
-/** The file isn't the one this version of Osmium knows. */
-const CHANGED = 'This download has changed since this version of Osmium was made, so it wasn’t used. Check for an Osmium update, then try again.';
+/** The file isn't the one this version of Nebulore knows. */
+const CHANGED = 'This download has changed since this version of Nebulore was made, so it wasn’t used. Check for a Nebulore update, then try again.';
 
 /** Writes one file while checking it. */
 class CheckedFile {

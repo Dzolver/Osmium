@@ -9,7 +9,7 @@ import { motionAllowed } from '../src/renderer/theme/motion';
 import { splitTip } from '../src/renderer/components/Common/Tooltips';
 import { peekText } from '../src/renderer/components/Common/NotePeek';
 
-describe('Osmium Black and White', () => {
+describe('Nebulore Black and White', () => {
   it('is what people who never chose a theme get, and the old slate can still be chosen', () => {
     expect(resolveTheme(undefined).colors.bgPrimary).toBe('#000000');
     expect(THEME_PRESETS.find((p) => p.id === 'slate-classic')?.colors.bgPrimary).toBe('#181A1F');

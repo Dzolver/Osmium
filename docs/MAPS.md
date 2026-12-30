@@ -1,6 +1,6 @@
 # Maps
 
-Draw the maps of your world in Osmium, put your notes on them, and let the map write the location tags. A map is one file in your vault, ending in `.osmap`.
+Draw the maps of your world in Nebulore, put your notes on them, and let the map write the location tags. A map is one file in your vault, ending in `.osmap`.
 
 ## Make a map
 
@@ -29,7 +29,7 @@ The tools are at the bottom; their settings are on the right. The letter is the 
 | **Terrain** (T) | Shape the height: hills, mountains, plateau, valley, flatten. A valley that gets deep enough fills with water |
 | **Water** (W) | Lakes and swamps with a brush. A spring sends a river downhill from where you click. You can also draw a river by hand, or remove one |
 | **Paint** (P) | Meadow, forest, desert, mountains, hills, savanna, farmland, jungle, marsh, swamp, moor, tundra, snow, ash, earth or bare paper. Trees, peaks and dunes grow in the paint |
-| **Roads** (R) | Click start and end: Osmium finds a way around mountains and along roads that are there, and says how long it takes on foot. Or draw by hand. Also walls and sea routes |
+| **Roads** (R) | Click start and end: Nebulore finds a way around mountains and along roads that are there, and says how long it takes on foot. Or draw by hand. Also walls and sea routes |
 | **Stamps** (S) | Place one, scatter many, line them up along a road, or put down a whole village, town or city. **Compass and scale** has a compass rose, a wind rose, a north arrow and scales across and down; their kilometres always fit the map. **Change** picks up a stamp that is there. See [Stamps](#stamps) |
 | **Quill** (Q) | Draw anything |
 | **Borders** (B) | Draw around a kingdom, a province or a forest and name it |
@@ -53,7 +53,7 @@ The buttons at the top right undo, redo, show or hide the borders, open the note
 
 | Style | Look |
 | --- | --- |
-| Ink and wash | Watercolor and a drying pen, as maps have always looked in Osmium |
+| Ink and wash | Watercolor and a drying pen, as maps have always looked in Nebulore |
 | Painted world | Lush ground, beaches, deep blue seas, full color |
 | Storybook | Bright, flat colors and bold outlines |
 | Dark realm | Ash, bone and blood |
@@ -84,13 +84,13 @@ Land, Terrain, Water and Paint have four brush shapes: **Smooth**, **Rough**, **
 Choose **Text** (X), click the map and type. Click a text to change it, drag it to move it.
 
 - **Styles**: Kingdom, Sea, Region, Mountains and Landmark set everything at once. Change what you like afterwards.
-- **Font, bold, italic, color, outline, opacity, size, letter spacing**: any of Osmium's fonts or one installed on your computer. Others see an installed font only if they have it too.
+- **Font, bold, italic, color, outline, opacity, size, letter spacing**: any of Nebulore's fonts or one installed on your computer. Others see an installed font only if they have it too.
 - **Corners** scale the text, the **round handle** turns it and the **diamond** arches it up or down. Hold Shift for even steps.
 - **Copy** makes another one with the same look.
 
 Text grows and shrinks with the map. It is in saved pictures, in the gallery, in maps in notes and in exports. Arabic, Hebrew and other scripts with joined letters can be turned but not arched.
 
-Osmium 0.32 and older don't know about text: a map saved there loses it.
+Nebulore 0.32 and older don't know about text: a map saved there loses it.
 
 ## Notes and locations
 
@@ -104,11 +104,11 @@ location/Aethelgard/Northern-Reach/Virelia-Spire/Harbor
 
 - **On a place:** the name of the place.
 - **On open land inside a border:** the name of that border. Borders can lie inside other borders; then all of them are in the tag.
-- **Anywhere else:** Osmium asks what the place is called. Leave it open and the note only gets the name of the map.
+- **Anywhere else:** Nebulore asks what the place is called. Leave it open and the note only gets the name of the map.
 
 Searching for `tag:location/Aethelgard/Northern-Reach` finds everything in that kingdom, its towns included.
 
-When you move or rename a place, a border or a map, the tags follow. Osmium only changes tags it set itself: ones you wrote stay, and one you take out of a note doesn't come back until its location changes. If you delete a map file, the tags stay in the notes. Which tags are its own is kept in `.osmium/map-locations.json`.
+When you move or rename a place, a border or a map, the tags follow. Nebulore only changes tags it set itself: ones you wrote stay, and one you take out of a note doesn't come back until its location changes. If you delete a map file, the tags stay in the notes. Which tags are its own is kept in `.osmium/map-locations.json`.
 
 **Show this note on the map** in the command palette goes the other way.
 
@@ -124,11 +124,11 @@ The clock at the top right opens the time scale. It shows your eras from [Chrono
 - **From year, Until year:** places, borders, texts and notes have these two fields in their panel. Leave them empty for “always” and “open”.
 - **Undo** goes back to the year in which the step was made.
 
-Notes also follow their own dates: a note is on the map only between its `start` and `end`. If you take a note off the last map it was on, in a chosen year, it gets `end:` with that year. Osmium only removes an `end` it wrote itself; dates you wrote stay.
+Notes also follow their own dates: a note is on the map only between its `start` and `end`. If you take a note off the last map it was on, in a chosen year, it gets `end:` with that year. Nebulore only removes an `end` it wrote itself; dates you wrote stay.
 
-The year is the same on all maps, on maps in notes, in Chronology and in Strata. It isn't saved: Osmium starts without one, and so do pictures and exports.
+The year is the same on all maps, on maps in notes, in Chronology and in Strata. It isn't saved: Nebulore starts without one, and so do pictures and exports.
 
-Osmium 0.33 and older don't know about years: a map saved there loses them. In a shared vault, everyone should update first.
+Nebulore 0.33 and older don't know about years: a map saved there loses them. In a shared vault, everyone should update first.
 
 ## Maps inside maps
 
@@ -163,7 +163,7 @@ The starter set has 43 stamps. Twenty-one more packs with 308 stamps are free do
 
 **My stamps → Add pictures** takes your own pictures: PNG, WebP or SVG without a background look best. They go into the folder `Stamps` of the vault, so they travel with it and are there in live sessions. Pictures you put into a folder named `Stamps` yourself show up too. They keep their own colors in every style.
 
-If a map uses a pack you don't have, similar stamps stand in, shown pale, and Osmium offers the download.
+If a map uses a pack you don't have, similar stamps stand in, shown pale, and Nebulore offers the download.
 
 ## Save as a picture
 
@@ -171,7 +171,7 @@ The picture button at the top right writes the whole map as a JPEG at full size,
 
 ## Live sessions
 
-Everyone can draw on a map at the same time and sees the others' pointers. If two people change the same thing, the later change wins; for land and paint this goes by squares of 60 cells (480 pixels on an 8K map). Undo takes back only your own changes. Location tags are written by the owner's Osmium. A new map made by a collaborator waits for the owner, like any new file.
+Everyone can draw on a map at the same time and sees the others' pointers. If two people change the same thing, the later change wins; for land and paint this goes by squares of 60 cells (480 pixels on an 8K map). Undo takes back only your own changes. Location tags are written by the owner's Nebulore. A new map made by a collaborator waits for the owner, like any new file.
 
 ## Good to know
 

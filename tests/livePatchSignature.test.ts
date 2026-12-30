@@ -46,7 +46,7 @@ describe('signed live patches', () => {
     expect(verifyPatchPayload({ ...payload, treeHash: '00'.repeat(32) }, sig, pub)).toBe(false);
     expect(verifyPatchPayload(payload, undefined, pub)).toBe(false);
     expect(verifyPatchPayload(payload, sig, keypair().pub)).toBe(false);
-    // Signed with a random key ≠ the embedded Osmium release key.
+    // Signed with a random key ≠ the embedded Nebulore release key.
     expect(verifyPatchPayload(payload, sig)).toBe(false);
   });
 

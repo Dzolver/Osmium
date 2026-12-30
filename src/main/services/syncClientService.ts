@@ -259,7 +259,7 @@ export class SyncClientService {
         sessionToken: '',
         secretKeyBase64: '',
         stage: 'error',
-        errorMessage: 'Invalid Osmium Sync link.',
+        errorMessage: 'Invalid Nebulore Sync link.',
       };
     }
 
@@ -388,7 +388,7 @@ export class SyncClientService {
           }
           const privateKey = await this.callbacks.getProfilePrivateKey?.();
           if (!privateKey) {
-            fail('Your Osmium profile key is missing. Set up your profile again, then retry.');
+            fail('Your Nebulore profile key is missing. Set up your profile again, then retry.');
             return;
           }
           channel = new SecureChannel(

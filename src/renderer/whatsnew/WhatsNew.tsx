@@ -32,7 +32,7 @@ export const WhatsNew: React.FC<{ current: string; seen: string | undefined; onC
 
   return (
     <div className="modal-backdrop tour-backdrop">
-      <div className={`tour whatsnew${slide.urls.length ? '' : ' plain'}`} role="dialog" aria-label={`What’s new in Osmium ${slide.version}`} aria-describedby="whatsnew-text">
+      <div className={`tour whatsnew${slide.urls.length ? '' : ' plain'}`} role="dialog" aria-label={`What’s new in Nebulore ${slide.version}`} aria-describedby="whatsnew-text">
         <button className="icon-btn tour-close" aria-label="Close" title="Close (Esc)" onClick={onClose}>
           <X size={16} />
         </button>

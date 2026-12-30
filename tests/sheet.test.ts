@@ -133,7 +133,7 @@ describe('xlsx files', () => {
 
   it('changes only the parts that were edited', () => {
     const bytes = createXlsx(sample());
-    // Something Osmium doesn't show, as other programs add it.
+    // Something Nebulore doesn't show, as other programs add it.
     const parts = unzipParts(bytes);
     parts['xl/other/thing.bin'] = new Uint8Array([1, 2, 3]);
     const { book, parts: opened } = readXlsx(packParts(parts));

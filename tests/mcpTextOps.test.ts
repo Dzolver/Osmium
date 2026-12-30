@@ -50,7 +50,7 @@ describe('MCP text operations', () => {
     expect(() => applyFindReplace('x', [{ find: 'y', replace: 'z' }])).toThrow(/not found/);
   });
 
-  it('formats text including Osmium colored text', () => {
+  it('formats text including Nebulore colored text', () => {
     expect(formatText('Hello world', 'world', 'bold', {})).toBe('Hello **world**');
     expect(formatText('Hello world', 'world', 'color', { color: '#E06C75' })).toBe(
       'Hello <span style="color: #E06C75">world</span>'

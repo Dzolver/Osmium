@@ -257,7 +257,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                     </h3>
                     <p>
                       Their key is <code>{req.fingerprint}</code>. To be sure it’s them, ask them to read out the key shown in their profile. They
-                      use Osmium {req.appVersion}.
+                      use Nebulore {req.appVersion}.
                     </p>
                     <div className="live-row">
                       <button className="low-btn primary" disabled={busy} onClick={() => void act(() => window.osmium.approveSyncJoin(req.requestId, 'edit'))}>
@@ -416,7 +416,7 @@ export const SyncSessionModal: React.FC<SyncSessionModalProps> = ({
                     </button>
                   )
                 )}
-                <span className="live-hint">Encrypted end to end. Everyone needs Osmium {syncState.minAppVersion} or newer.</span>
+                <span className="live-hint">Encrypted end to end. Everyone needs Nebulore {syncState.minAppVersion} or newer.</span>
               </footer>
             </>
           )}

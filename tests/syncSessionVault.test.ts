@@ -97,7 +97,7 @@ async function rawGuest(url: string, _token: string, key: string, name = 'Raw') 
   return wireGuest(url, key, { name, cleanups });
 }
 
-/** A real Osmium guest (SyncClientService) with its own vault copy. */
+/** A real Nebulore guest (SyncClientService) with its own vault copy. */
 async function realGuest(link: string, name = 'Guest') {
   const dir = await tmp(`guest-${name}`);
   const creds = generateProfileCredentials({

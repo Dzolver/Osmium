@@ -1,6 +1,6 @@
 # Bundled fonts
 
-Osmium ships these fonts inside the app, so they work offline and look the same on every computer. All of them are licensed under the [SIL Open Font License 1.1](https://openfontlicense.org). The OFL allows bundling them with software, including open-source software under AGPL-3.0. They are loaded from the [Fontsource](https://fontsource.org) packages.
+Nebulore ships these fonts inside the app, so they work offline and look the same on every computer. All of them are licensed under the [SIL Open Font License 1.1](https://openfontlicense.org). The OFL allows bundling them with software, including open-source software under AGPL-3.0. They are loaded from the [Fontsource](https://fontsource.org) packages.
 
 | Font | Used for |
 | --- | --- |

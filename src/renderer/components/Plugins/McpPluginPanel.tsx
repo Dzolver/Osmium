@@ -240,8 +240,8 @@ export const McpPluginPanel: React.FC<{ onToast?: (msg: string) => void }> = ({ 
         <div className="plugin-note">
           <ShieldCheck size={14} />
           <span>
-            Claude only reaches Osmium through a private connection on this computer. It can’t change
-            Osmium’s own settings or the hidden <code>.osmium</code> folder, and edits are saved in each
+            Claude only reaches Nebulore through a private connection on this computer. It can’t change
+            Nebulore’s own settings or the hidden <code>.osmium</code> folder, and edits are saved in each
             note’s history as “Claude (MCP)”.
           </span>
         </div>

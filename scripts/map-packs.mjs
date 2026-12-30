@@ -1,7 +1,7 @@
 /**
  * The stamp packs for maps (0.30).
  *   node scripts/map-packs.mjs files v0.30.0   the pack files that belong to this release (none for other tags)
- *   node scripts/map-packs.mjs check           are the released files still the ones Osmium expects?
+ *   node scripts/map-packs.mjs check           are the released files still the ones Nebulore expects?
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';

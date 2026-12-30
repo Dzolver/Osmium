@@ -360,7 +360,7 @@ export const NoteDetailsForm: React.FC<Props> = ({ notePath, content, allTags, c
     try {
       localStorage.setItem(OPEN_KEY, open ? '0' : '1');
     } catch {
-      // Only remembered until Osmium closes.
+      // Only remembered until Nebulore closes.
     }
   };
   const newKey = adding === null ? null : cleanPropertyKey(adding);

@@ -1,6 +1,13 @@
 # Changelog
 
-All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
+All notable changes to Nebulore (called Osmium before 0.38.0). The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
+
+## 0.38.0 — A new name: Nebulore (2026-12-30)
+
+- **Changed: Osmium is now Nebulore:** The app has a new name. Vaults, settings, share links, the Claude plugin and updates keep working, and you don’t need to change anything. On a Mac, delete the old Osmium app after installing Nebulore.
+- **New: logo and icon:** A book with a star, in black and white. It is in the title bar, in the About menu, on the loading screen and on the app’s icon. For the blue version, turn on “Logo in color” in Settings, under Appearance.
+- **Changed: loading screen:** While a vault opens, you see the logo and the name. The city of your vault is still on the start screen.
+- **Fixed: right-click on a tab:** On Windows, right-clicking a tab could freeze the whole app. Close, Close other tabs, Close tabs on the left or right, and Close all tabs work again.
 
 ## 0.37.1 — Licenses, and a new theme name (2026-12-30)
 

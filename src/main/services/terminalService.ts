@@ -2,7 +2,7 @@
  * Built-in terminal sessions (node-pty), always starting in the open vault's folder.
  *
  * Security notes:
- *  - Only the Osmium window can create/drive terminals (IPC goes through secureHandle).
+ *  - Only the Nebulore window can create/drive terminals (IPC goes through secureHandle).
  *  - The working directory is decided here (the open vault), never by the renderer.
  *  - Terminals are NOT reachable from the Claude (MCP) plugin.
  */
@@ -48,7 +48,7 @@ export class TerminalService {
 
   private loadPty(): typeof import('node-pty') {
     if (!this.pty) {
-      // Loaded lazily so a missing native module never prevents Osmium from starting.
+      // Loaded lazily so a missing native module never prevents Nebulore from starting.
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       this.pty = require('node-pty') as typeof import('node-pty');
     }
@@ -80,7 +80,7 @@ export class TerminalService {
       cols: clampInt(cols, 20, 500, 100),
       rows: clampInt(rows, 5, 300, 24),
       cwd,
-      env: { ...process.env, TERM_PROGRAM: 'Osmium', COLORTERM: 'truecolor' } as Record<string, string>,
+      env: { ...process.env, TERM_PROGRAM: 'Nebulore', COLORTERM: 'truecolor' } as Record<string, string>,
       ...(process.platform === 'win32' ? { useConpty: true } : {}),
     });
     const id = crypto.randomUUID();

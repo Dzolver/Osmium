@@ -44,7 +44,7 @@ try {
       signature?: string;
     };
     // SECURITY: only run a live patch that is (1) newer than the installer, (2) signed by the
-    // Osmium release key, and (3) byte-for-byte identical to what was signed. Legacy unsigned
+    // Nebulore release key, and (3) byte-for-byte identical to what was signed. Legacy unsigned
     // patches written by pre-0.8 updaters are ignored, falling back to the bundled app.
     const isNewer = !!manifest.version && compareSemver(manifest.version, app.getVersion()) > 0;
     const signed =

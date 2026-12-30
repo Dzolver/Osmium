@@ -4,13 +4,13 @@ Write a novel in the vault that holds its world. **Books** in the bar on the lef
 
 ## Start a book
 
-**New book** asks for a title. Author, shelf, goal in words and a cover are optional. The cover can be a picture; without one, Osmium draws one from the title.
+**New book** asks for a title. Author, shelf, goal in words and a cover are optional. The cover can be a picture; without one, Nebulore draws one from the title.
 
 Books with the same **Shelf** stand together, for example the volumes of a series.
 
 ## Chapters
 
-Each chapter is a note of its own with the tag `chapter`. Osmium numbers them. A chapter without a title is shown as "Chapter 4".
+Each chapter is a note of its own with the tag `chapter`. Nebulore numbers them. A chapter without a title is shown as "Chapter 4".
 
 | Do this | To get |
 | --- | --- |
@@ -64,4 +64,4 @@ goal: 60000
 2. [[Books/The Twentieth Lamp/Untitled chapter|Untitled chapter]]
 ```
 
-The numbered list is the order of the chapters. Everything is plain Markdown, so a book can be read and changed without Osmium.
+The numbered list is the order of the chapters. Everything is plain Markdown, so a book can be read and changed without Nebulore.

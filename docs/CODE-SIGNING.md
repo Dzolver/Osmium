@@ -2,7 +2,7 @@
 
 ## Why Windows warns
 
-Windows decides who published a program **only from its Authenticode signature** — a code-signing certificate issued to the publisher. Osmium's installer is not signed yet, so Windows shows *"Unknown publisher"* and SmartScreen shows *"Windows protected your PC"*, no matter what name the installer contains.
+Windows decides who published a program **only from its Authenticode signature** — a code-signing certificate issued to the publisher. Nebulore's installer is not signed yet, so Windows shows *"Unknown publisher"* and SmartScreen shows *"Windows protected your PC"*, no matter what name the installer contains.
 
 Since 0.8.1 the installer and app already carry **Soul Render Studios** as the company in their file details, "Apps & features" and the Linux packages. Signing is the remaining step.
 

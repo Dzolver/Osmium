@@ -1,7 +1,7 @@
 /**
  * The year of the world (0.34): one for all maps, Strata and Chronology, so that they show the same
  * moment wherever you look. `null` is "always": maps as they are in the end. Kept for the vault that
- * is open and not saved: Osmium starts without a year.
+ * is open and not saved: Nebulore starts without a year.
  */
 import { daysPerYear, type ChronologyIndex } from '../../shared/chronology/chronology';
 import type { Year } from '../../shared/map/mapTime';

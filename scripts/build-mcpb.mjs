@@ -1,4 +1,4 @@
-// Builds release/Osmium-<version>.mcpb (Claude Desktop one-click extension) from the compiled shim.
+// Builds release/Nebulore-<version>.mcpb (Claude Desktop one-click extension) from the compiled shim.
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,6 +32,6 @@ const out = await buildMcpb({
   iconPath: path.join(rootDir, 'build', 'icon.png'),
   noticesPath: path.join(rootDir, 'THIRD-PARTY-NOTICES.txt'),
   version: pkg.version,
-  outPath: path.join(outDir, `Osmium-${pkg.version}.mcpb`),
+  outPath: path.join(outDir, `Nebulore-${pkg.version}.mcpb`),
 });
 console.log(`Built ${path.relative(rootDir, out)}`);

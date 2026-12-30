@@ -29,7 +29,7 @@ export function computeProfileInitials(displayName: string): string {
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  if (parts.length === 0) return 'OS';
+  if (parts.length === 0) return 'NBL';
   if (parts.length === 1) {
     return parts[0].slice(0, 2).toUpperCase();
   }

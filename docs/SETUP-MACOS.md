@@ -1,6 +1,6 @@
-# Osmium Setup Guide — macOS
+# Nebulore Setup Guide — macOS
 
-This guide covers building, running, and troubleshooting **Osmium** on **macOS (Apple Silicon `arm64` and Intel `x64`)**.
+This guide covers building, running, and troubleshooting **Nebulore** on **macOS (Apple Silicon `arm64` and Intel `x64`)**.
 
 ---
 
@@ -19,7 +19,7 @@ This guide covers building, running, and troubleshooting **Osmium** on **macOS (
   ```bash
   brew install cloudflared
   ```
-  *(Osmium automatically detects `cloudflared` on your `PATH` via `which cloudflared`.)*
+  *(Nebulore automatically detects `cloudflared` on your `PATH` via `which cloudflared`.)*
 
 ### Commands
 ```bash
@@ -44,10 +44,10 @@ npm run package:mac
 
 ## 2. Running Unsigned Local Builds (Gatekeeper)
 
-If sharing a locally built `.app` / `.zip` between Macs without an Apple Developer notarization certificate, macOS Gatekeeper may show *"Osmium is damaged and can't be opened"* or *"unidentified developer"*. Clear the quarantine attribute on the target Mac:
+If sharing a locally built `.app` / `.zip` between Macs without an Apple Developer notarization certificate, macOS Gatekeeper may show *"Nebulore is damaged and can't be opened"* or *"unidentified developer"*. Clear the quarantine attribute on the target Mac:
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/Osmium.app"
+xattr -dr com.apple.quarantine "/Applications/Nebulore.app"
 ```
 
 ---

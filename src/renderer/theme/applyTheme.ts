@@ -42,7 +42,7 @@ export function applyThemeToDocument(
   preset?: Pick<ThemePreset, 'colorVision' | 'mode'>
 ): void {
   const root = document.documentElement;
-  // Color-blind safe themes: also swaps Osmium's saved palette colors (graph groups, swatches) and
+  // Color-blind safe themes: also swaps Nebulore's saved palette colors (graph groups, swatches) and
   // turns on cues that don't rely on color (underlined links).
   const vision = appearance.style === 'eink' ? undefined : preset?.colorVision;
   setColorVision(vision ?? null, preset?.mode ?? 'dark');
@@ -54,6 +54,7 @@ export function applyThemeToDocument(
   }
   root.dataset.appearance = appearance.style;
   root.dataset.motion = appearance.motion && appearance.style !== 'eink' ? 'on' : 'off';
+  root.dataset.logo = appearance.colorLogo && appearance.style !== 'eink' ? 'color' : 'mono';
   // Shadows and native controls follow how bright the page is, custom colors included.
   root.dataset.mode = isLight(colors.bgEditor) ? 'light' : 'dark';
   root.dataset.glassAnimate = String(appearance.glassAnimate);

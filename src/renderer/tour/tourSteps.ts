@@ -1,5 +1,5 @@
 /**
- * The welcome tour (0.13.2, larger in 0.31): what a first-time user needs to run Osmium.
+ * The welcome tour (0.13.2, larger in 0.31): what a first-time user needs to run Nebulore.
  * Each step has a real screenshot (tour/shots, made by scripts/tour-shots) and a few short lines.
  * Code-like text in `body` is written between backticks and shown as code.
  */
@@ -27,7 +27,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     id: 'welcome',
     part: 'Notes',
-    title: 'Welcome to Osmium',
+    title: 'Welcome to Nebulore',
     body: [
       'Your vault is a folder of Markdown notes on your computer. Everything you write stays there, as plain text.',
       'This tour takes about five minutes. Use the parts below to jump ahead, and replay it any time from About ▸ Take the tour.',
@@ -376,7 +376,7 @@ export const WORLD_STEPS: TourStep[] = [
     title: 'Draw the family tree',
     body: [
       'On a moodboard, press `P` for a person. The dots around them add a parent, a partner or a child, and the tree arranges itself.',
-      'People can be notes: their name, dates and picture show on the card. Osmium can also build a tree from `parents` and `partner` in your notes.',
+      'People can be notes: their name, dates and picture show on the card. Nebulore can also build a tree from `parents` and `partner` in your notes.',
     ],
     shot: shot('family'),
   },

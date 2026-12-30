@@ -1,6 +1,6 @@
 # Sheets
 
-Osmium opens, shows and edits spreadsheets that are files in your vault: `.xlsx`, `.xlsm`, `.csv` and `.tsv`.
+Nebulore opens, shows and edits spreadsheets that are files in your vault: `.xlsx`, `.xlsm`, `.csv` and `.tsv`.
 
 ## Show a sheet in a note
 
@@ -31,13 +31,13 @@ Where you leave a panel is remembered on this computer. When the file changes, i
 
 Open the file from the file list, a link or a panel. There is a formula bar with suggestions, more than 500 functions with the names Google Sheets and Excel use, cell formats, merged cells, sorting, filters, frozen rows, drop-down lists, checkboxes, conditional formats and several sheets. **New sheet** is in the + menu of the file list and in the command palette.
 
-- Changes are saved as you go. Only what you changed is written; everything else in the file stays as it was, also things Osmium doesn't show.
-- The first time you change a file after starting Osmium, the version before is kept in `.osmium/backups/sheets` (the last five of each file).
-- If the file was changed elsewhere meanwhile, Osmium doesn't overwrite it: load the new version, or save yours as a copy.
-- While Excel has the file open on Windows, it can't be written. Osmium says so and tries again.
+- Changes are saved as you go. Only what you changed is written; everything else in the file stays as it was, also things Nebulore doesn't show.
+- The first time you change a file after starting Nebulore, the version before is kept in `.osmium/backups/sheets` (the last five of each file).
+- If the file was changed elsewhere meanwhile, Nebulore doesn't overwrite it: load the new version, or save yours as a copy.
+- While Excel has the file open on Windows, it can't be written. Nebulore says so and tries again.
 - The link button copies a link to the selected cells for a note.
 
-A `.csv` or `.tsv` file only holds values. For colors, merged cells and formulas Osmium offers to save it as `.xlsx`.
+A `.csv` or `.tsv` file only holds values. For colors, merged cells and formulas Nebulore offers to save it as `.xlsx`.
 
 ## Paste from Google Sheets or Excel
 

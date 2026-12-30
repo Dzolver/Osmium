@@ -11,7 +11,7 @@ import WebSocket from 'ws';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = process.argv[2] ? path.resolve(process.argv[2]) : null;
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
-const apps = { x64: 'release/mac/Osmium.app', arm64: 'release/mac-arm64/Osmium.app' };
+const apps = { x64: 'release/mac/Nebulore.app', arm64: 'release/mac-arm64/Nebulore.app' };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const fail = (m) => {
   console.error(`✗ ${m}`);
@@ -22,7 +22,7 @@ for (const [arch, rel] of Object.entries(apps)) {
   const app = path.join(root, rel);
   if (!fs.existsSync(app)) fail(`${rel} is missing`);
   execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' });
-  const kind = execFileSync('lipo', ['-archs', path.join(app, 'Contents/MacOS/Osmium')], { encoding: 'utf8' }).trim();
+  const kind = execFileSync('lipo', ['-archs', path.join(app, 'Contents/MacOS/Nebulore')], { encoding: 'utf8' }).trim();
   if (kind !== (arch === 'x64' ? 'x86_64' : 'arm64')) fail(`${rel} is for ${kind}`);
   const res = path.join(app, 'Contents/Resources');
   for (const f of [
@@ -60,7 +60,7 @@ fs.writeFileSync(
 
 const port = 9337;
 const log = [];
-const app = spawn(path.join(root, apps[process.arch], 'Contents/MacOS/Osmium'), [`--user-data-dir=${user}`, `--remote-debugging-port=${port}`], { stdio: 'pipe' });
+const app = spawn(path.join(root, apps[process.arch], 'Contents/MacOS/Nebulore'), [`--user-data-dir=${user}`, `--remote-debugging-port=${port}`], { stdio: 'pipe' });
 app.stdout.on('data', (d) => log.push(String(d)));
 app.stderr.on('data', (d) => log.push(String(d)));
 let ended = null;
@@ -122,5 +122,5 @@ ws.close();
 app.kill();
 await wait(500);
 fs.rmSync(data, { recursive: true, force: true });
-console.log('✓ Osmium runs on this Mac');
+console.log('✓ Nebulore runs on this Mac');
 process.exit(0);

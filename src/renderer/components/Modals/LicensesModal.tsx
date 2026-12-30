@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { splitNotices } from '../../../shared/notices';
 
-/** The open-source software Osmium is made of, with its licenses. The list is written by scripts/third-party.mjs. */
+/** The open-source software Nebulore is made of, with its licenses. The list is written by scripts/third-party.mjs. */
 export const LicensesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
@@ -32,7 +32,7 @@ export const LicensesModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
             <X size={16} />
           </button>
         </header>
-        <p>Osmium is made with this open-source software. Thank you to everyone who works on it.</p>
+        <p>Nebulore is made with this open-source software. Thank you to everyone who works on it.</p>
         <input className="low-input" autoFocus placeholder="Find a name" aria-label="Find a name" value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className="licenses-list" tabIndex={0}>
           {shown.map((p) => (

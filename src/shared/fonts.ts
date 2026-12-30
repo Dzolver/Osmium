@@ -1,5 +1,5 @@
 /**
- * Fonts bundled with Osmium (all SIL Open Font License, shipped inside the app so they work
+ * Fonts bundled with Nebulore (all SIL Open Font License, shipped inside the app so they work
  * offline). A note can pick one via its `font` property; Settings → General sets the default.
  */
 export type FontCategory = 'sans' | 'serif' | 'display' | 'handwriting' | 'mono' | 'accessibility';
@@ -22,7 +22,7 @@ function f(id: string, family: string, category: FontCategory, fallback: string,
 }
 
 export const FONT_CATALOG: FontOption[] = [
-  f('inter', 'Inter', 'sans', SANS, 'Inter (Osmium default)'),
+  f('inter', 'Inter', 'sans', SANS, 'Inter (Nebulore default)'),
   f('ibm-plex-sans', 'IBM Plex Sans', 'sans', SANS),
   f('nunito', 'Nunito', 'sans', SANS),
   f('lexend', 'Lexend', 'sans', SANS),

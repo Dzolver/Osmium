@@ -1,6 +1,6 @@
 /**
  * Keeps location tags in step with the maps (0.30). Whenever a map changes, the notes on it get
- * `location/…` tags in their properties; tags Osmium set before and that no longer fit are taken out.
+ * `location/…` tags in their properties; tags Nebulore set before and that no longer fit are taken out.
  * Which tags it set is kept in `.osmium/map-locations.json`, so tags people wrote themselves stay.
  */
 import fs from 'node:fs/promises';
@@ -30,7 +30,7 @@ export interface MapLocationDeps {
   readFile: (path: string) => Promise<string>;
   /** Write notes the way an edit in the app is written (also into a live session). */
   writeNotes: (notes: Array<{ path: string; content: string }>) => Promise<void>;
-  /** False in someone else's session: the owner's Osmium does it. */
+  /** False in someone else's session: the owner's Nebulore does it. */
   allowed: () => boolean;
 }
 

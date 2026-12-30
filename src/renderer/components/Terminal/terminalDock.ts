@@ -39,7 +39,7 @@ export function saveTerminalLayout(layout: TerminalLayout): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(layout));
   } catch {
-    // Storage unavailable: the layout lasts until Osmium closes.
+    // Storage unavailable: the layout lasts until Nebulore closes.
   }
 }
 

@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, Bot, Bug, Command as CommandIcon, ExternalLink, Github, Globe, GraduationCap, Info, Scale, Sparkles } from 'lucide-react';
 import { isMac } from '../../commands/commands';
+import { Brand } from '../../brand/Brand';
 import { LicensesModal } from '../Modals/LicensesModal';
 
 interface Props {
@@ -81,7 +82,7 @@ export const AboutMenu: React.FC<Props> = ({ version, onShowWhatsNew, onShowTour
         className="about-trigger"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        title="About Osmium"
+        title="About Nebulore"
       >
         <Info size={13} />
         <span>About</span>
@@ -96,7 +97,9 @@ export const AboutMenu: React.FC<Props> = ({ version, onShowWhatsNew, onShowTour
             style={{ top: pos.top, right: pos.right }}
           >
             <div className="about-head">
-              <div className="about-title">Osmium</div>
+              <div className="about-title">
+                <Brand size={34} />
+              </div>
               <div className="about-sub">Version {version}</div>
               <div className="about-sub">by Soul Render Studios · AGPL-3.0</div>
             </div>

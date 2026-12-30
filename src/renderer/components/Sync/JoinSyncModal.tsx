@@ -218,7 +218,7 @@ export const JoinSyncModal: React.FC<JoinSyncModalProps> = ({
             }}
           >
             <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 7 }}>
-              <Download size={16} color="var(--accent-rose)" /> This session needs Osmium {pending.requiredMinVersion} or newer
+              <Download size={16} color="var(--accent-rose)" /> This session needs Nebulore {pending.requiredMinVersion} or newer
             </div>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
               {pending.errorMessage}

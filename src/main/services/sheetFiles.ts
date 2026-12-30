@@ -22,7 +22,7 @@ export function checkSheetBytes(relPath: unknown, bytes: unknown): asserts bytes
 }
 
 export class SheetFiles {
-  /** Files already backed up since Osmium started. */
+  /** Files already backed up since Nebulore started. */
   private backedUp = new Set<string>();
   constructor(private vault: VaultService) {}
 

@@ -5,7 +5,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   // The first one keeps the id of the old default, so everyone who never picked a theme gets it.
   {
     id: 'osmium-slate',
-    name: 'Osmium Black (Dark)',
+    name: 'Nebulore Black (Dark)',
     mode: 'dark',
     colors: {
       bgPrimary: '#000000',
@@ -30,7 +30,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   },
   {
     id: 'osmium-white',
-    name: 'Osmium White (Light)',
+    name: 'Nebulore White (Light)',
     mode: 'light',
     colors: {
       bgPrimary: '#F5F5F7',
@@ -358,6 +358,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   glassOpacity: 0.55,
   glassAnimate: true,
   motion: true,
+  colorLogo: false,
   einkBrightness: 0.55, // same as EINK_DEFAULT_BRIGHTNESS (declared below)
 };
 
@@ -449,6 +450,7 @@ export function resolveAppearance(raw?: Partial<AppearanceSettings>): Appearance
     glassOpacity: clampNum(raw?.glassOpacity, 0.2, 0.95, DEFAULT_APPEARANCE.glassOpacity),
     glassAnimate: raw?.glassAnimate !== false,
     motion: raw?.motion !== false,
+    colorLogo: raw?.colorLogo === true,
     einkBrightness: clampNum(raw?.einkBrightness, 0.45, 1, EINK_DEFAULT_BRIGHTNESS),
   };
 }

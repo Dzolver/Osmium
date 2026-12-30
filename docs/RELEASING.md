@@ -1,4 +1,4 @@
-# Releasing Osmium
+# Releasing Nebulore
 
 Releases are built by GitHub Actions when a version tag is pushed. Clients update from this repository's **GitHub Releases**.
 
@@ -33,11 +33,11 @@ Paste the printed public key into `LIVE_PATCH_PUBLIC_KEY_PEM` in `src/main/liveP
    git push origin v0.8.1
    ```
    Push `main` **before** creating the tag. A tag made on an older local commit starts a release of the wrong code; the workflow refuses it when the version doesn't match `package.json`.
-4. The **Release** workflow writes friendly release notes (download guide + the changelog entry, via `scripts/release-notes.mjs` — preview with `node scripts/release-notes.mjs <version>`), builds Windows, macOS and Linux installers into a draft release, then signs and attaches the live patch (`live-patch.json` + zip) and `Osmium-<version>.mcpb`, and publishes the release.
+4. The **Release** workflow writes friendly release notes (download guide + the changelog entry, via `scripts/release-notes.mjs` — preview with `node scripts/release-notes.mjs <version>`), builds Windows, macOS and Linux installers into a draft release, then signs and attaches the live patch (`live-patch.json` + zip) and `Nebulore-<version>.mcpb`, and publishes the release.
 
 ### When a release adds or changes a native module
 
-A live patch only replaces Osmium's JavaScript (`dist/`, `dist-electron/`). If a release adds or upgrades a **native module** (for example `node-pty` in 0.9.0) or changes the Electron version, a live patch would run the new code on an old install that lacks those binaries. It would also report the install as up to date, so the full installer would never be offered.
+A live patch only replaces Nebulore's JavaScript (`dist/`, `dist-electron/`). If a release adds or upgrades a **native module** (for example `node-pty` in 0.9.0) or changes the Electron version, a live patch would run the new code on an old install that lacks those binaries. It would also report the install as up to date, so the full installer would never be offered.
 
 For such a release, publish **without** a live patch: set `"osmium": { "livePatch": false }` in `package.json` before tagging, or untick *Attach a signed live patch* in a manual run (below). Existing installs then take the full installer.
 

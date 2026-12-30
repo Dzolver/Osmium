@@ -76,7 +76,7 @@ export const SheetView: React.FC<SheetViewProps> = ({ path, live, readOnly, prof
       dirty.current = true;
       console.error('Sheet: the changes could not be read', err);
       setStatus('locked');
-      setError('Osmium could not save the last change. Undo it, or save a copy.');
+      setError('Nebulore could not save the last change. Undo it, or save a copy.');
       return;
     }
     if (!book) return;
@@ -99,7 +99,7 @@ export const SheetView: React.FC<SheetViewProps> = ({ path, live, readOnly, prof
         if (res.reason === 'locked') {
           // Excel keeps a file to itself while it is open there: try again until it is closed.
           setStatus('locked');
-          setError(`Another app has ${name} open, so Osmium can’t save. It tries again every few seconds; close the file there.`);
+          setError(`Another app has ${name} open, so Nebulore can’t save. It tries again every few seconds; close the file there.`);
           timer.current = setTimeout(() => void save(), 5000);
         } else if (res.reason === 'gone') setConflict('gone');
         else {

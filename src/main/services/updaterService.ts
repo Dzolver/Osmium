@@ -64,7 +64,7 @@ async function fetchWithTimeout(url: string, init: RequestInit = {}, ms = CHECK_
 }
 
 /**
- * "Check for updates": asks GitHub for the latest release of the Osmium repository, shows what's
+ * "Check for updates": asks GitHub for the latest release of the Nebulore repository, shows what's
  * new, and on request downloads and installs it inside the app — a signed live patch (no
  * reinstall) when the release has one, otherwise the full installer through electron-updater.
  * Nothing is downloaded until the user clicks Update.
@@ -138,7 +138,7 @@ export class UpdaterService {
         progress: Math.round(p.percent),
         downloadedBytes: p.transferred,
         totalBytes: p.total,
-        message: `Downloading Osmium ${this.release?.version ?? ''}…`,
+        message: `Downloading Nebulore ${this.release?.version ?? ''}…`,
       });
     });
 
@@ -223,8 +223,8 @@ export class UpdaterService {
           checkedAt: Date.now(),
           message:
             this.method === 'manual'
-              ? `Osmium ${release.version} is available — download it from GitHub.`
-              : `Osmium ${release.version} is available.`,
+              ? `Nebulore ${release.version} is available — download it from GitHub.`
+              : `Nebulore ${release.version} is available.`,
         },
         true
       );
@@ -247,7 +247,7 @@ export class UpdaterService {
     const res = await fetchWithTimeout(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, {
       headers: {
         Accept: 'application/vnd.github+json',
-        'User-Agent': `Osmium/${getRunningAppVersion()}`,
+        'User-Agent': `Nebulore/${getRunningAppVersion()}`,
         'X-GitHub-Api-Version': '2022-11-28',
       },
     });
@@ -281,7 +281,7 @@ export class UpdaterService {
     return {
       tag,
       version: tag.replace(/^v/i, ''),
-      name: `Osmium ${tag}`,
+      name: `Nebulore ${tag}`,
       url: `https://github.com/${owner}/${repo}/releases/tag/${tag}`,
       assets,
       highlights: [],
@@ -297,7 +297,7 @@ export class UpdaterService {
     return {
       tag: `v${manifest.version}`,
       version: manifest.version,
-      name: `Osmium ${manifest.version}`,
+      name: `Nebulore ${manifest.version}`,
       url: '',
       assets: ['live-patch.json'],
       highlights: [],
@@ -363,7 +363,7 @@ export class UpdaterService {
     try {
       const { owner, repo } = this.repo();
       autoUpdater.setFeedURL({ provider: 'github', owner, repo });
-      this.setStatus({ state: 'downloading', progress: 0, method: 'installer', message: `Preparing Osmium ${release.version}…` });
+      this.setStatus({ state: 'downloading', progress: 0, method: 'installer', message: `Preparing Nebulore ${release.version}…` });
       const res = await autoUpdater.checkForUpdates();
       if (!res?.updateInfo || compareVersions(res.updateInfo.version, getRunningAppVersion()) <= 0) {
         return this.setStatus({ state: 'error', message: 'This update isn’t available for your system yet.' });
@@ -372,7 +372,7 @@ export class UpdaterService {
       return this.setStatus({
         state: 'downloaded',
         progress: 100,
-        message: `Osmium ${release.version} is ready. Restart to finish installing.`,
+        message: `Nebulore ${release.version} is ready. Restart to finish installing.`,
       });
     } catch (err) {
       return this.setStatus({
@@ -406,7 +406,7 @@ export class UpdaterService {
           progress: pct,
           downloadedBytes: received,
           totalBytes: total || undefined,
-          message: `Downloading Osmium ${version}…`,
+          message: `Downloading Nebulore ${version}…`,
         });
       }
     }
@@ -421,7 +421,7 @@ export class UpdaterService {
   private async applyLivePatch(baseUrl: string, expectedVersion: string): Promise<boolean> {
     this.lastRejection = null;
     try {
-      this.setStatus({ state: 'downloading', progress: 2, method: 'patch', message: `Downloading Osmium ${expectedVersion}…` });
+      this.setStatus({ state: 'downloading', progress: 2, method: 'patch', message: `Downloading Nebulore ${expectedVersion}…` });
       const manifestResp = await fetchWithTimeout(`${baseUrl}/live-patch.json`);
       if (!manifestResp.ok) return false;
       const manifest = (await manifestResp.json()) as LivePatchManifest;
@@ -445,7 +445,7 @@ export class UpdaterService {
         return false;
       }
 
-      this.setStatus({ state: 'downloading', progress: 90, message: `Installing Osmium ${manifest.version}…` });
+      this.setStatus({ state: 'downloading', progress: 90, message: `Installing Nebulore ${manifest.version}…` });
 
       const userData = app.getPath('userData');
       const stagingDir = path.join(userData, 'live-patch-staging');
@@ -493,7 +493,7 @@ export class UpdaterService {
         state: 'downloaded',
         availableVersion: manifest.version,
         progress: 100,
-        message: `Osmium ${manifest.version} is ready. Restart to finish (no reinstall needed).`,
+        message: `Nebulore ${manifest.version} is ready. Restart to finish (no reinstall needed).`,
       });
       return true;
     } catch {

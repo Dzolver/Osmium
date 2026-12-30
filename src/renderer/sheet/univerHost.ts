@@ -1,4 +1,4 @@
-/** The spreadsheet editor (Univer) inside Osmium. Loaded only when a sheet is opened. */
+/** The spreadsheet editor (Univer) inside Nebulore. Loaded only when a sheet is opened. */
 import { createUniver, defaultTheme, IContextService, LocaleType, mergeLocales, ThemeService } from '@univerjs/presets';
 import { UniverSheetsConditionalFormattingPreset } from '@univerjs/preset-sheets-conditional-formatting';
 import cfText from '@univerjs/preset-sheets-conditional-formatting/locales/en-US';

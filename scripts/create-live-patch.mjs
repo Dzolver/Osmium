@@ -91,7 +91,7 @@ async function buildLivePatch() {
   } else {
     console.warn(
       '\n⚠  No patch-signing key found (OSMIUM_PATCH_SIGNING_KEY / .secrets/osmium-patch-signing.key).\n' +
-        '   The live patch was built UNSIGNED and every Osmium >= 0.8.0 client will reject it.\n'
+        '   The live patch was built UNSIGNED and every Nebulore >= 0.8.0 client will reject it.\n'
     );
   }
 
@@ -102,7 +102,7 @@ async function buildLivePatch() {
         ...payload,
         ...(signature ? { signature } : {}),
         // Oldest installed app this patch works on (bump when native modules or Electron change).
-        // Older installs are offered the full installer instead. Read by Osmium 0.10.0+.
+        // Older installs are offered the full installer instead. Read by Nebulore 0.10.0+.
         ...(pkg.osmium?.minInstallerVersion ? { minInstallerVersion: pkg.osmium.minInstallerVersion } : {}),
         releaseDate: new Date().toISOString(),
       },

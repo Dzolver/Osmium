@@ -4,7 +4,7 @@
 // PATH, and a display (xvfb-run on Linux). OSM_EXE=<packaged binary> captures a packaged build;
 // OSM_ARGS=<more switches> helps on computers without a graphics card (maps need WebGL 2).
 // `node capture.mjs maps` makes only the pictures of sheets and maps, `export` only the one of the export window,
-// `paper` those of paper and quill, `looks` those of map styles, stamps and lists, `family` those of family trees, `years` those of maps over time, and `news` those of the update window (into src/renderer/whatsnew/shots).
+// `paper` those of paper and quill, `looks` those of map styles, stamps and lists, `family` those of family trees, `years` those of maps over time, and `brand` those of the logo, and `news` those of the update window (into src/renderer/whatsnew/shots).
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -117,6 +117,7 @@ else if (part === 'family') await family();
 else if (part === 'looks') await looks();
 else if (part === 'paper') await paper();
 else if (part === 'licenses') await licenses();
+else if (part === 'brand') await brand();
 else if (part === 'years' || part === 'news') await years(part === 'years');
 else {
   if (part !== 'maps') {
@@ -645,6 +646,71 @@ async function family() {
 }
 
 /** The list of licenses and the theme Midnight (0.37.1). */
+/** The logo in the title bar, About menu and loading screen, and the menu of a tab. */
+async function brand() {
+  const snap = (name) => picture(app, `0.38.0-${name}`, news);
+  const wait = (t) => win.waitForTimeout(t);
+  const cfg = path.join(ud, 'osmium-app.json');
+  const look = async (theme) => {
+    await fs.writeFile(cfg, JSON.stringify({ ...JSON.parse(await fs.readFile(cfg, 'utf-8')), uiScale: 1, theme: { customColors: {}, ...theme } }));
+    const [a, w] = await launch();
+    app = a;
+    win = w;
+    await a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 800));
+    await wait(5000);
+  };
+  const open = async (name) => {
+    await win.keyboard.press('Control+o');
+    await wait(500);
+    await win.keyboard.type(name);
+    await wait(500);
+    await win.keyboard.press('Enter');
+    await wait(1200);
+  };
+  const loading = async (name) => {
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('osmium:openVault');
+      ipcMain.handle('osmium:openVault', () => new Promise(() => undefined));
+    });
+    await win.reload();
+    await wait(3000);
+    await snap(name);
+    await app.close();
+  };
+  let app, win;
+  await look({ presetId: 'osmium-black' });
+  for (const n of ['Maren Vos', 'Saltmere', 'The Great Fire']) await open(n);
+  await snap('header');
+  await win.click('.about-trigger');
+  await wait(600);
+  await snap('about');
+  await win.keyboard.press('Escape');
+  await win.mouse.click(700, 700);
+  await win.locator('.tab-item').nth(1).click({ button: 'right' });
+  await wait(600);
+  await snap('tabs');
+  await win.locator('.context-menu button').first().click();
+  await win.click('.titlebar-vault');
+  await wait(3500);
+  await snap('start');
+  await loading('loading');
+  await look({ presetId: 'osmium-white' });
+  await loading('loading-light');
+  await look({ presetId: 'osmium-black' });
+  for (const n of ['Maren Vos', 'Saltmere']) await open(n);
+  await win.keyboard.press('Control+,');
+  await wait(900);
+  await win.locator('.settings-tabs button:has-text("Appearance")').click().catch(() => undefined);
+  const box = win.locator('.setting-line:has-text("Logo in color")');
+  await box.scrollIntoViewIfNeeded();
+  await box.locator('input').click();
+  await wait(700);
+  await snap('setting');
+  await win.click('button[aria-label="Close settings"]');
+  await wait(700);
+  await snap('color');
+  await app.close();
+}
 async function licenses() {
   const { app, win, wait, open } = await openWorld();
   await open('Lyra Vance');

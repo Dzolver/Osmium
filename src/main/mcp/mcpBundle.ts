@@ -19,13 +19,13 @@ export function buildMcpbManifest(version: string, hasIcon: boolean): Record<str
   return {
     manifest_version: '0.3',
     name: 'osmium',
-    display_name: 'Osmium',
+    display_name: 'Nebulore',
     version,
-    description: 'Read, write and organise your local Osmium world-building vault from Claude.',
+    description: 'Read, write and organise your local Nebulore world-building vault from Claude.',
     long_description:
-      'Connects Claude to the Osmium desktop app running on this computer. Claude can search and read notes, ' +
+      'Connects Claude to the Nebulore desktop app running on this computer. Claude can search and read notes, ' +
       'follow [[links]] and the relationship graph, create and edit notes, tables, properties, canvases and kanban ' +
-      'boards, and open things in the Osmium window. Everything runs locally; Osmium decides what Claude may do ' +
+      'boards, and open things in the Nebulore window. Everything runs locally; Nebulore decides what Claude may do ' +
       '(Settings → Plugins) and can require your approval for every change.',
     author: { name: 'Dzolver', url: 'https://github.com/Dzolver/Osmium' },
     repository: { type: 'git', url: 'https://github.com/Dzolver/Osmium' },

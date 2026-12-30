@@ -58,7 +58,7 @@ describe('color-blind safe themes (0.14)', () => {
     }
   });
 
-  it("swaps Osmium's own palette only while a safe theme is on", () => {
+  it("swaps Nebulore's own palette only while a safe theme is on", () => {
     expect(shownColor('#5E9EA0')).toBe('#5E9EA0');
     setColorVision('red-green', 'dark');
     expect(shownColor('#5e9ea0')).toBe('#7DE7FF');

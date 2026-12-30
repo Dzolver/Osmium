@@ -80,7 +80,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <UserCheck size={18} color="var(--accent-teal)" />
             <span style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)' }}>
-              {existingProfile ? 'Collaborator Profile' : 'Create Your Osmium Profile'}
+              {existingProfile ? 'Collaborator Profile' : 'Create Your Nebulore Profile'}
             </span>
           </div>
           {onClose && (

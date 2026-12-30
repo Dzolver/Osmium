@@ -62,10 +62,10 @@ export const UpdateToast: React.FC<{ status: UpdaterStatus; onDetails: () => voi
         {failed
           ? 'The update didn’t finish'
           : status.state === 'downloaded'
-            ? `Osmium ${version} is ready`
+            ? `Nebulore ${version} is ready`
             : status.state === 'downloading'
-              ? `Updating to Osmium ${version}`
-              : `Osmium ${version} is available`}
+              ? `Updating to Nebulore ${version}`
+              : `Nebulore ${version} is available`}
       </b>
       {(status.state === 'downloading' || status.state === 'downloaded') && (
         <button className="icon-btn" title="Hide" aria-label="Hide" onClick={() => setClosed(status.state)}>

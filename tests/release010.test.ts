@@ -33,16 +33,16 @@ describe('update check (GitHub releases)', () => {
     "## ✨ What's new",
     '- **A Graph That Moves With You** — Nodes follow your cursor. [more](https://x.y)',
     '- **Gallery** — <b>Images</b> everywhere',
-    '## 🚀 Opening Osmium for the first time',
+    '## 🚀 Opening Nebulore for the first time',
     '- also not a highlight',
   ].join('\n');
 
   it('parses the latest release and its highlights', () => {
     const r = parseGitHubRelease({
       tag_name: 'v0.10.0',
-      name: 'Osmium 0.10.0',
+      name: 'Nebulore 0.10.0',
       html_url: 'https://github.com/Dzolver/Osmium/releases/tag/v0.10.0',
-      assets: [{ name: 'latest.yml' }, { name: 'Osmium-Setup-0.10.0.exe' }],
+      assets: [{ name: 'latest.yml' }, { name: 'Nebulore-Setup-0.10.0.exe' }],
       body,
     });
     expect(r?.version).toBe('0.10.0');

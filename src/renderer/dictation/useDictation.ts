@@ -57,7 +57,7 @@ async function openMic(onBlock: (block: Float32Array) => void, onLost: () => voi
 
 function micError(err: unknown): string {
   const name = err instanceof DOMException ? err.name : '';
-  if (name === 'NotAllowedError') return 'Osmium may not use the microphone. Allow it in your system’s privacy settings, then try again.';
+  if (name === 'NotAllowedError') return 'Nebulore may not use the microphone. Allow it in your system’s privacy settings, then try again.';
   if (name === 'NotFoundError') return 'No microphone was found. Connect one, then try again.';
   if (name === 'NotReadableError') return 'Another app is using the microphone. Close it, then try again.';
   return err instanceof Error ? err.message : 'The microphone could not be opened.';

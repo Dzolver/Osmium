@@ -19,6 +19,7 @@ import {
   LibraryBig,
 } from 'lucide-react';
 import { TAG_CLICK_EVENT, type TagClickDetail } from './tags/tagEvents';
+import { Brand } from './brand/Brand';
 import { TagNotesPopover } from './tags/TagNotesPopover';
 import { CommandPalette } from './commands/CommandPalette';
 import { shortcutKeys, type Command } from './commands/commands';
@@ -697,7 +698,7 @@ export const App: React.FC = () => {
     }, 50);
   }, []);
 
-  // Startup sequence: check updates with Rubik's cube splash -> if no update, restore last vault session
+  // Startup sequence: check updates with the loading screen -> if no update, restore last vault session
   useEffect(() => {
     const unsubUpdater = window.osmium.onUpdaterStatus((status) => setUpdaterStatus(status));
 
@@ -1722,7 +1723,7 @@ export const App: React.FC = () => {
           case 'replaceSelection':
           case 'insertAtCursor': {
             const ed = getEditorView(activePath);
-            if (!ed || ed.path !== activePath) return reply({ ok: false, error: 'No editable note is focused in Osmium (switch to Live or Source mode).' });
+            if (!ed || ed.path !== activePath) return reply({ ok: false, error: 'No editable note is focused in Nebulore (switch to Live or Source mode).' });
             const sel = ed.view.state.selection.main;
             const from = cmd.kind === 'replaceSelection' ? sel.from : sel.head;
             const to = cmd.kind === 'replaceSelection' ? sel.to : sel.head;
@@ -1984,6 +1985,7 @@ export const App: React.FC = () => {
 
       <div className="titlebar">
         <div className="titlebar-side">
+          <Brand size={24} className="titlebar-logo" />
           <button
             className="icon-btn titlebar-interactive"
             onClick={() => setLeftOpen((v) => !v)}
@@ -1993,7 +1995,7 @@ export const App: React.FC = () => {
             <PanelLeft size={16} />
           </button>
           <button className="titlebar-vault titlebar-interactive" onClick={() => setShowVaultPicker(true)} title="Start screen, recent notes and other vaults">
-            <span>{snapshot ? snapshot.vaultName : 'Osmium'}</span>
+            <span>{snapshot ? snapshot.vaultName : 'Open a vault'}</span>
             <ChevronDown size={14} color="var(--text-muted)" />
           </button>
           {toast && (
@@ -2802,7 +2804,7 @@ export const App: React.FC = () => {
             try {
               localStorage.setItem('osmium.newNote.skipTemplates', skip ? '1' : '0');
             } catch {
-              // Only remembered until Osmium closes.
+              // Only remembered until Nebulore closes.
             }
           }}
           onCreate={(title, template) => {

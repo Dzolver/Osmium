@@ -1,10 +1,10 @@
 # How AI was used
 
-An honest account for people who use Osmium, and the source for the AI questions in store forms such as Steam's content survey. Keep it up to date when something in it changes.
+An honest account for people who use Nebulore, and the source for the AI questions in store forms such as Steam's content survey. Keep it up to date when something in it changes.
 
 ## Made with AI and part of the app
 
-Osmium is directed, tested and published by Soul Render Studios. It was made with the help of Claude, an AI model by Anthropic:
+Nebulore is directed, tested and published by Soul Render Studios. It was made with the help of Claude, an AI model by Anthropic:
 
 - **Code:** much of the program.
 - **Map art:** the stamps in the app and in the stamp packs, and the paper, ink and terrain of maps. They are drawings made by programs that Claude wrote, not output of an image generator, and not traced from other work.
@@ -14,9 +14,9 @@ Not made with AI: the fonts, and the open-source software listed in [THIRD-PARTY
 
 ## AI while the app runs
 
-- **Osmium generates nothing with AI by itself.** It contains no text, picture or chat model and sends notes to no AI service.
+- **Nebulore generates nothing with AI by itself.** It contains no text, picture or chat model and sends notes to no AI service.
 - **Dictation** turns speech into text on the computer itself. It recognizes speech; it doesn't create content.
-- **Claude can be connected** by people who use it and choose to ([MCP.md](MCP.md)). It is off until then. What Claude may read or change is set in Osmium, and what it writes comes from the person's own Claude account under Anthropic's rules.
+- **Claude can be connected** by people who use it and choose to ([MCP.md](MCP.md)). It is off until then. What Claude may read or change is set in Nebulore, and what it writes comes from the person's own Claude account under Anthropic's rules.
 
 ## Text for a store form
 

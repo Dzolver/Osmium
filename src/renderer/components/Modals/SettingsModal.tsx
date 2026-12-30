@@ -126,7 +126,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <div style={{ fontSize: 16, fontWeight: 600 }}>Osmium Settings</div>
+            <div style={{ fontSize: 16, fontWeight: 600 }}>Nebulore Settings</div>
             <div className="settings-tabs" role="tablist">
               <button role="tab" aria-selected={tab === 'general'} className={tab === 'general' ? 'active' : ''} onClick={() => setTab('general')}>
                 <Settings2 size={13} /> General
@@ -144,7 +144,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
             </div>
           </div>
-          <button className="icon-btn" onClick={onClose}>
+          <button className="icon-btn" onClick={onClose} aria-label="Close settings">
             <X size={16} />
           </button>
         </div>
@@ -396,7 +396,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               style={{ WebkitMaskImage: `url(${soulRenderMark})`, maskImage: `url(${soulRenderMark})` }}
             />
             <div>
-              <div className="settings-about-title">Osmium {updaterStatus.currentVersion}</div>
+              <div className="settings-about-title">Nebulore {updaterStatus.currentVersion}</div>
               <div className="settings-about-sub">
                 Made by{' '}
                 <a href="https://soulrenderstudios.framer.ai" target="_blank" rel="noreferrer">

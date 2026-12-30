@@ -2,7 +2,7 @@
 import { cellKey, keyCol, keyRow, newTab, type BorderSide, type CellLook, type CfRule, type DvRule, type FilterColumn, type SheetBook, type SheetCell, type SheetFilter, type SheetFont, type SheetTab, type TextRun } from './model';
 import { isGoogleOnly, parseRange, rangeName, shiftFormula, type CellRange } from './refs';
 
-/* The parts of Univer's data that Osmium uses. Numbers are its enums. */
+/* The parts of Univer's data that Nebulore uses. Numbers are its enums. */
 type Style = Record<string, unknown>;
 export interface UniverCell {
   v?: string | number | boolean | null;

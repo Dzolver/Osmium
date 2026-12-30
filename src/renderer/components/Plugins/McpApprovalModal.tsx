@@ -78,7 +78,7 @@ export const McpApprovalModal: React.FC<Props> = ({ request, queued, onDecide })
           <button className="low-btn" onClick={() => onDecide({ approved: false })}>
             <X size={14} /> Deny
           </button>
-          <button className="low-btn" onClick={() => onDecide({ approved: true, trustSession: true })} title="Approve this and all further changes from this Claude session until Osmium restarts">
+          <button className="low-btn" onClick={() => onDecide({ approved: true, trustSession: true })} title="Approve this and all further changes from this Claude session until Nebulore restarts">
             Allow for this session
           </button>
           <button className="low-btn primary" autoFocus onClick={() => onDecide({ approved: true })}>

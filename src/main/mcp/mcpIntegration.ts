@@ -126,8 +126,8 @@ export function setupMcpIntegration(deps: McpIntegrationDeps) {
         UI_TIMEOUT_MS,
         null
       );
-      if (!res) throw new Error('The Osmium window did not respond (is it open?).');
-      if (!res.ok) throw new Error(res.error || 'The Osmium window could not complete that action.');
+      if (!res) throw new Error('The Nebulore window did not respond (is it open?).');
+      if (!res.ok) throw new Error(res.error || 'The Nebulore window could not complete that action.');
       return res.result;
     },
     onActivity: (entries: McpActivityEntry[]) => send('osmium:mcpActivity', entries),
@@ -135,7 +135,7 @@ export function setupMcpIntegration(deps: McpIntegrationDeps) {
 
   const vaultRoot = () => {
     const root = deps.vaultService.getVaultPath();
-    if (!root) throw new Error('No vault is open in Osmium.');
+    if (!root) throw new Error('No vault is open in Nebulore.');
     return root;
   };
 
@@ -151,7 +151,7 @@ export function setupMcpIntegration(deps: McpIntegrationDeps) {
     ops: {
       editSheet: async (p, edits, create) => {
         const res = await askRenderer<{ ok: boolean; result?: { path: string }; error?: string } | null>({ type: 'command', command: { kind: 'editSheet', path: p, edits, create } }, 40_000, null);
-        if (!res) throw new Error('The Osmium window did not respond (is it open?).');
+        if (!res) throw new Error('The Nebulore window did not respond (is it open?).');
         if (!res.ok) throw new Error(res.error || 'The sheet could not be changed.');
         return res.result?.path ?? p;
       },
@@ -348,7 +348,7 @@ export function setupMcpIntegration(deps: McpIntegrationDeps) {
         shimSourcePath: shimSource(),
         iconPath: path.join(bundledRoot(), 'build', 'icon.png'),
         version: deps.appVersion().replace(/[^0-9.]/g, '') || '0.0.0',
-        outPath: path.join(outDir, 'Osmium.mcpb'),
+        outPath: path.join(outDir, 'Nebulore.mcpb'),
       });
       // Opens with Claude Desktop (registered handler for .mcpb), which shows its install dialog.
       const err = await shell.openPath(out);
@@ -356,7 +356,7 @@ export function setupMcpIntegration(deps: McpIntegrationDeps) {
       return { path: out, opened: !err, error: err || undefined };
     });
     secureHandle('osmium:mcpRevealBundle', async () => {
-      const out = path.join(app.getPath('userData'), 'mcp', 'Osmium.mcpb');
+      const out = path.join(app.getPath('userData'), 'mcp', 'Nebulore.mcpb');
       shell.showItemInFolder(out);
     });
     secureHandle('osmium:mcpUndo', (_e, entryId: string, force?: boolean) => runtime.undoActivity(String(entryId), !!force));

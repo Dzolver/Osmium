@@ -1,6 +1,6 @@
 # Chronology (0.12)
 
-Osmium can keep time inside your notes: when a subject exists (its lifespan) and what happened to it
+Nebulore can keep time inside your notes: when a subject exists (its lifespan) and what happened to it
 when (milestones). Everything is plain Markdown, so it survives export, Git and other editors. The
 **Chronology** view (ribbon calendar icon, or Ctrl+Shift+Y) shows every dated note against your eras
 and highlights the gaps. Switch it to **Strata** for the same data as a 3D city: see [STRATA.md](STRATA.md).
@@ -85,7 +85,7 @@ population:: 4000
 
 A metric is declared by a note tagged `metric` (for example `Population.md`, with an optional `unit:`).
 Inside a milestone, `population:: 4000` records it at that date. A metric value is a **number or a
-link to a note** (`ruler:: [[Queen Asha]]`), never free text, so Osmium tracks exactly the variables
+link to a note** (`ruler:: [[Queen Asha]]`), never free text, so Nebulore tracks exactly the variables
 you declared. Values are never interpolated: at any date you see the latest recorded value.
 
 Other `name:: [[Note]]` lines are typed relationships (`allied:: [[Iron Pact]]`).

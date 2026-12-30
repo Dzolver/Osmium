@@ -7,7 +7,13 @@
   </a>
 </p>
 
-<h1 align="center">Osmium</h1>
+<p align="center">
+  <img src="build/icon-512.png" alt="" width="104">
+</p>
+
+<h1 align="center">Nebulore</h1>
+
+<p align="center">Called Osmium before version 0.38.0.</p>
 
 <p align="center">
   <b>A local-first Markdown knowledge and world-building workspace</b><br>
@@ -23,7 +29,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.paypal.com/ncp/payment/6Z4L72MDCME4U"><img src="docs/assets/donate-button.svg" alt="Support Osmium — donate via PayPal" width="356"></a>
+  <a href="https://www.paypal.com/ncp/payment/6Z4L72MDCME4U"><img src="docs/assets/donate-button.svg" alt="Support Nebulore — donate via PayPal" width="356"></a>
 </p>
 
 ## Download
@@ -32,17 +38,24 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 | Your computer | Download |
 | --- | --- |
-| Windows 10 / 11 | `Osmium-Setup-<version>.exe` |
-| Mac with Apple chip (M1, M2…) | `Osmium-<version>-mac-arm64.dmg` |
-| Mac with Intel chip | `Osmium-<version>-mac-x64.dmg` |
-| Ubuntu / Debian | `Osmium-<version>-linux-amd64.deb` |
-| Other Linux | `Osmium-<version>-linux-x86_64.AppImage` |
+| Windows 10 / 11 | `Nebulore-Setup-<version>.exe` |
+| Mac with Apple chip (M1, M2…) | `Nebulore-<version>-mac-arm64.dmg` |
+| Mac with Intel chip | `Nebulore-<version>-mac-x64.dmg` |
+| Ubuntu / Debian | `Nebulore-<version>-linux-amd64.deb` |
+| Other Linux | `Nebulore-<version>-linux-x86_64.AppImage` |
 
-Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
+Once installed, Nebulore checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
+
+## What's new in 0.38.0
+
+- **Changed: Osmium is now Nebulore:** The app has a new name. Vaults, settings, share links, the Claude plugin and updates keep working, and you don’t need to change anything. On a Mac, delete the old Osmium app after installing Nebulore.
+- **New: logo and icon:** A book with a star, in black and white. It is in the title bar, in the About menu, on the loading screen and on the app’s icon. For the blue version, turn on “Logo in color” in Settings, under Appearance.
+- **Changed: loading screen:** While a vault opens, you see the logo and the name. The city of your vault is still on the start screen.
+- **Fixed: right-click on a tab:** On Windows, right-clicking a tab could freeze the whole app. Close, Close other tabs, Close tabs on the left or right, and Close all tabs work again.
 
 ## What's new in 0.37.1
 
-- **New: licenses.** About, Licenses lists all the open-source software Osmium is made of, with its license texts. Type a name to find it. The file THIRD-PARTY-NOTICES.txt is installed next to the app too.
+- **New: licenses.** About, Licenses lists all the open-source software Nebulore is made of, with its license texts. Type a name to find it. The file THIRD-PARTY-NOTICES.txt is installed next to the app too.
 - **Changed: a theme has a new name.** The theme Obsidian Midnight is now called Midnight. If you use it, it stays chosen and looks the same.
 
 ## What's new in 0.37.0
@@ -78,7 +91,7 @@ Guides: [docs/LISTS.md](docs/LISTS.md), [docs/MAPS.md](docs/MAPS.md#styles).
 - **New: people from your notes.** A person can be a note: the card shows its name, dates and first picture. “Family tree from notes” builds a tree from parents, partner and children in the details of notes.
 - **New: who is alive.** On a board with people, the Year button fades everyone who isn’t alive in that year. It is the same year as on maps, in Chronology and in Strata.
 - **New: lines between people.** Click a line to dash it, color it or label it. Drag from a dot to someone else to connect them. Drag brothers and sisters into another order, then choose Arrange the family.
-- **Changed: newer engine.** Osmium now runs on Electron 45 instead of 34, with the security updates since then. On a Mac it needs macOS 13 or newer. This update is a full installer.
+- **Changed: newer engine.** Nebulore now runs on Electron 45 instead of 34, with the security updates since then. On a Mac it needs macOS 13 or newer. This update is a full installer.
 - **Fixed: Claude and maps.** Some apps could not load Claude’s map tool (osmium_map). It works now. osmium_canvas can also make family trees.
 
 ![The family tree of House Vance on a moodboard](src/renderer/tour/shots/family.webp)
@@ -99,7 +112,7 @@ Guide: [docs/MOODBOARD.md](docs/MOODBOARD.md#family-trees).
 
 ![A map in the year 700, with the time scale](src/renderer/tour/shots/map-time-2.webp)
 
-Guide: [docs/MAPS.md](docs/MAPS.md#maps-over-time). In a shared vault, everyone should update first: Osmium 0.33 and older drop the years when they save a map.
+Guide: [docs/MAPS.md](docs/MAPS.md#maps-over-time). In a shared vault, everyone should update first: Nebulore 0.33 and older drop the years when they save a map.
 
 ## What's new in 0.33.1
 
@@ -143,7 +156,7 @@ Guide: [docs/EXPORT.md](docs/EXPORT.md).
 - **New map window.** Larger and clearer, with a picture of the map you will get. Try another until you like the land, and set the paper and the width in km before you start.
 - **Maps in notes.** New: put `[[World.osmap]]` alone on a line to show the map in the note. Drag, zoom, search and travel in it. The pin sets where it starts.
 - **Notes about maps, gallery.** New: every map has its own note for general information. Add maps to the gallery with the Maps button: click a map to read its note, double-click to open it.
-- **Tour.** The tour now covers sheets and maps, fills most of the window at any size, and lets you jump to a part. Osmium opens in a window that fits your screen.
+- **Tour.** The tour now covers sheets and maps, fills most of the window at any size, and lets you jump to a part. Nebulore opens in a window that fits your screen.
 - **Claude (MCP).** osmium_map can now list and find maps, see them as pictures, measure routes, open a place for you, change paper, borders and stamps, and write the note about a new map.
 
 Guide: [docs/MAPS.md](docs/MAPS.md).
@@ -167,8 +180,8 @@ Guide: [docs/MAPS.md](docs/MAPS.md).
 
 ## What's new in 0.20.1
 
-- **Fixed.** The speech to text model Highest accuracy can be downloaded again. Its download was repacked by its makers, and Osmium refused the new files. The model itself is the same; copies you already have keep working.
-- **Speech to text.** The message for a download that has changed now says what to do: check for an Osmium update, then try again.
+- **Fixed.** The speech to text model Highest accuracy can be downloaded again. Its download was repacked by its makers, and Nebulore refused the new files. The model itself is the same; copies you already have keep working.
+- **Speech to text.** The message for a download that has changed now says what to do: check for a Nebulore update, then try again.
 
 ## What's new in 0.20.0
 
@@ -202,7 +215,7 @@ Guide: [docs/MAPS.md](docs/MAPS.md).
 
 ## What's new in 0.17.0
 
-- **Your Vault as a City of Points.** Osmium opens with your vault drawn as a small city of points that settle into place: a tower for each note, folders together, dated notes at their time. Then it goes straight to your notes, as before. Click the vault's name at the top left for the start screen, with your recently changed notes and other vaults. Pick a note or a tower to open it, or tick "Show this when Osmium opens" to begin there every time.
+- **Your Vault as a City of Points.** Nebulore opens with your vault drawn as a small city of points that settle into place: a tower for each note, folders together, dated notes at their time. Then it goes straight to your notes, as before. Click the vault's name at the top left for the start screen, with your recently changed notes and other vaults. Pick a note or a tower to open it, or tick "Show this when Nebulore opens" to begin there every time.
 - **A Clearer Live Session Window.** The window behind Share live is rebuilt with plain words: start a session, copy an invite link, see who is here, and review changes, each in its own place. Messages and the join window use the same words. How sessions work and how they are protected hasn't changed.
 - **Floating Tools in the Graph and Strata.** Tools float over the picture, so there is more room for it. A node lights up softly under the pointer. In Strata, note names keep clear of the era labels and move aside instead of disappearing.
 - **Emptier Panes Look Better.** A pane without a tab shows your city too: pick a tower to open its note.
@@ -216,7 +229,7 @@ Guide: [docs/MAPS.md](docs/MAPS.md).
 - **A Calmer Frame.** The icon bar has only the views, voice notes, the terminal, your profile and settings. Search is at the top and opens the command palette. New notes, folders, canvases and boards are under + above the files, live sessions start with Share live, and everything else is in the command palette (Ctrl+P).
 - **See Where a Link Goes.** Rest the pointer on a link to read the start of the note it leads to, in the editor, in reading view and in the links panel. Dots in the file list show each note's color in the graph.
 - **Dictation Floats Over the Note.** The recorder is now a small bar at the bottom of the note, with a cloud of points that moves with your voice.
-- **Motion You Can Turn Off.** Menus, cards and buttons respond with short, quiet movement. Settings → Interface motion turns it off, and Osmium follows your system's reduced motion setting. E-ink never moves.
+- **Motion You Can Turn Off.** Menus, cards and buttons respond with short, quiet movement. Settings → Interface motion turns it off, and Nebulore follows your system's reduced motion setting. E-ink never moves.
 
 ## What's new in 0.15.0
 
@@ -240,7 +253,7 @@ Guide: [docs/MAPS.md](docs/MAPS.md).
 - **Command palette (Ctrl+P, ⌘P on a Mac):** search every command, with its shortcut on the right. The quick switcher stays on **Ctrl+O**.
 - **Tag suggestions:** typing `#` lists the tags you already use, most used first, and `#start/` or `#end/` lists your eras. They work in the `tags:` property too.
 - **Strata:** controls moved to a side panel like the graph's, and note names are bigger, with a **Name size** setting.
-- **Faster saves in very large vaults:** after each edit Osmium sends only what changed to the window instead of the whole vault (at 100,000 notes, about 2 KB instead of about 180 MB).
+- **Faster saves in very large vaults:** after each edit Nebulore sends only what changed to the window instead of the whole vault (at 100,000 notes, about 2 KB instead of about 180 MB).
 
 ### 0.13.1
 
@@ -271,12 +284,12 @@ Guide: [docs/MAPS.md](docs/MAPS.md).
 
 ### 0.10.0
 
-- **Images in notes.** Paste or drop images into a note; they're compressed automatically (WebP, up to 2560 px) and kept in `Attachments/`. Remove one and Osmium asks whether to move it to another note or delete it.
+- **Images in notes.** Paste or drop images into a note; they're compressed automatically (WebP, up to 2560 px) and kept in `Attachments/`. Remove one and Nebulore asks whether to move it to another note or delete it.
 - **Gallery.** Every image in the vault as a collage you can rearrange. Click to focus: arrow keys, wheel zoom, magnifier, and the image's note and local graph beside it.
 - **Graph controls.** Node shapes and outline style, node/link opacity, labels, curved links, link pulses, glow, hover focus, physics presets, group clustering, pinning/freezing, minimap and saved views.
 - **Canvas.** No more stacked cards, drag cards from anywhere, and drag a connector into empty space to create a connected card.
 - **E-ink** with one readable font and a dimmable paper (brightness slider).
-- **Updates inside Osmium**, straight from GitHub releases with progress.
+- **Updates inside Nebulore**, straight from GitHub releases with progress.
 - **More Claude tools**: images, Gallery, graph groups/looks/views, appearance, auto-placed canvas cards.
 
 ### 0.9.0
@@ -285,7 +298,7 @@ Guide: [docs/MAPS.md](docs/MAPS.md).
 
 ### Since 0.8.0
 
-- **Claude plugin (MCP).** Connect Claude Desktop or Claude Code from **Settings → Plugins**. Claude can search and read your vault, follow links and the graph, create and edit notes, properties, tables, canvases and kanban boards, and open things in the Osmium window. You choose what it may do, and can preview and approve every change. → [docs/MCP.md](docs/MCP.md)
+- **Claude plugin (MCP).** Connect Claude Desktop or Claude Code from **Settings → Plugins**. Claude can search and read your vault, follow links and the graph, create and edit notes, properties, tables, canvases and kanban boards, and open things in the Nebulore window. You choose what it may do, and can preview and approve every change. → [docs/MCP.md](docs/MCP.md)
 - **Security hardening.** Sanitised rendering, sandboxed window with a strict content policy, signed updates, and OS-keychain storage for your identity key. → [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md)
 
 Full history: [CHANGELOG.md](CHANGELOG.md)
@@ -342,13 +355,13 @@ tests/               Vitest suites
 scripts/             Build, live-patch signing, .mcpb and secret-scan scripts
 ```
 
-## Support Osmium
+## Support Nebulore
 
-Osmium is free and open source, built and maintained by **[Soul Render Studios](https://soulrenderstudios.framer.ai)**. If it helps your writing or world-building, a donation keeps Osmium maintained and funds our future projects:
+Nebulore is free and open source, built and maintained by **[Soul Render Studios](https://soulrenderstudios.framer.ai)**. If it helps your writing or world-building, a donation keeps Nebulore maintained and funds our future projects:
 
-<a href="https://www.paypal.com/ncp/payment/6Z4L72MDCME4U"><img src="docs/assets/donate-button.svg" alt="Support Osmium — donate via PayPal" width="356"></a>
+<a href="https://www.paypal.com/ncp/payment/6Z4L72MDCME4U"><img src="docs/assets/donate-button.svg" alt="Support Nebulore — donate via PayPal" width="356"></a>
 
-Other ways to help: ⭐ star the repository, [report bugs](https://github.com/Dzolver/Osmium/issues), or share Osmium with a fellow world-builder.
+Other ways to help: ⭐ star the repository, [report bugs](https://github.com/Dzolver/Osmium/issues), or share Nebulore with a fellow world-builder.
 
 ## Contributing & security
 
@@ -356,9 +369,9 @@ Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Please rep
 
 ## License
 
-Osmium is © Soul Render Studios and free software under the **GNU Affero General Public License v3.0** ([LICENSE](LICENSE)). If you distribute a modified version — or let people use one over a network — you must make your source code available under the same license.
+Nebulore is © Soul Render Studios and free software under the **GNU Affero General Public License v3.0** ([LICENSE](LICENSE)). If you distribute a modified version — or let people use one over a network — you must make your source code available under the same license.
 
-The open-source software Osmium is made of is listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). How AI was used: [docs/AI-DISCLOSURE.md](docs/AI-DISCLOSURE.md). Terms for contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
+The open-source software Nebulore is made of is listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). How AI was used: [docs/AI-DISCLOSURE.md](docs/AI-DISCLOSURE.md). Terms for contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 

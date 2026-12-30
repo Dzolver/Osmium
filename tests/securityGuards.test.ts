@@ -13,9 +13,9 @@ vi.mock('electron', () => ({
 }));
 
 describe('renderer origin checks', () => {
-  it('accepts only the Osmium page, tolerating spaces/encoding/drive-letter case in the install path', async () => {
+  it('accepts only the Nebulore page, tolerating spaces/encoding/drive-letter case in the install path', async () => {
     // A real, platform-native install path containing a space (like "C:\Users\Byungchan Lee\...").
-    const appRoot = path.join(os.tmpdir(), 'Byungchan Lee', 'Osmium', 'resources', 'app.asar');
+    const appRoot = path.join(os.tmpdir(), 'Byungchan Lee', 'Nebulore', 'resources', 'app.asar');
     process.env.OSMIUM_APP_ROOT = appRoot;
     const { isAppUrl, isTrustedSender, isSafeExternalUrl } = await import('../src/main/security');
 

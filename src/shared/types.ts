@@ -253,6 +253,8 @@ export interface AppearanceSettings {
   glassAnimate: boolean;
   /** Hover effects, transitions and point clouds that move (0.16). Always off in E-ink. */
   motion: boolean;
+  /** The logo in color instead of black and white. E-ink always shows it in black and white. */
+  colorLogo: boolean;
   /** E-ink: paper brightness 0.45 (dim) – 1 (bright white paper). */
   einkBrightness: number;
 }
@@ -560,7 +562,7 @@ export interface AppConfig {
   lastSeenVersion?: string;
   /** The welcome tour was finished or skipped (0.13.2); About ▸ Take the tour replays it. */
   tourSeen?: boolean;
-  /** Stop at the start screen when Osmium opens, instead of going straight to the notes (0.17). */
+  /** Stop at the start screen when Nebulore opens, instead of going straight to the notes (0.17). */
   startScreen?: boolean;
   userProfile?: UserProfile;
   userProfilePrivateKey?: string;

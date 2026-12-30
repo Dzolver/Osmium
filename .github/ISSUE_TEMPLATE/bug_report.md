@@ -4,7 +4,7 @@ about: Something isn't working
 labels: bug
 ---
 
-**Osmium version** (Settings → Updates):
+**Nebulore version** (Settings → Updates):
 **OS:**
 
 **What happened**

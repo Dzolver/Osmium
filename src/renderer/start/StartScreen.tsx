@@ -3,9 +3,10 @@ import type { AppConfig, UpdaterStatus, VaultEntry, VaultSnapshot } from '../../
 import type { CityTower } from '../../shared/vaultCity';
 import { NewVaultDialog, type VaultKind } from './NewVaultDialog';
 import { VaultCloud } from './VaultCloud';
+import { Brand } from '../brand/Brand';
 
 interface Props {
-  /** Osmium is still opening the last vault: the city only, no choices yet. */
+  /** Nebulore is still opening the last vault: the logo only. */
   booting: boolean;
   /** Fading out over the app. */
   leaving: boolean;
@@ -46,14 +47,6 @@ export function dayName(at: number, now = Date.now()): string {
   return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: ago > 300 ? 'numeric' : undefined });
 }
 
-const Mark: React.FC = () => (
-  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
-    <path d="M12 2l8.700 5L12 12 3.300 7z" />
-    <path d="M2.800 8.300L11.300 13.200V22L2.800 17z" opacity=".55" />
-    <path d="M21.200 8.300L12.700 13.200V22l8.500-5z" opacity=".3" />
-  </svg>
-);
-
 /** The start screen (0.17): the vault as a city of points, recent notes and other vaults. */
 export const StartScreen: React.FC<Props> = (p) => {
   const [lit, setLit] = useState<string | null>(null);
@@ -61,11 +54,13 @@ export const StartScreen: React.FC<Props> = (p) => {
   const [making, setMaking] = useState(false);
   const entries = p.snapshot?.entries;
   const recent = useMemo(() => latestNotes(entries ?? [], 4), [entries]);
-  const known = p.appConfig.recentVaults.find((v) => v.path === p.appConfig.lastVaultPath);
-  const name = p.snapshot?.vaultName ?? (p.booting ? known?.name : undefined);
+  const name = p.snapshot?.vaultName;
   const others = p.appConfig.recentVaults.filter((v) => v.path !== p.snapshot?.vaultPath);
   const noteCount = p.snapshot ? Object.keys(p.snapshot.notes).length : 0;
   const { onClose, booting, snapshot } = p;
+  // The logo also stays while it fades out over the opened vault.
+  const [opening, setOpening] = useState(booting);
+  if (opening && !booting && !p.leaving) setOpening(false);
 
   useEffect(() => {
     if (booting || !snapshot) return;
@@ -86,15 +81,19 @@ export const StartScreen: React.FC<Props> = (p) => {
       role={p.booting ? 'status' : 'dialog'}
       aria-label={p.booting ? undefined : 'Start'}
     >
-      <VaultCloud city={p.city} lit={lit} onPick={p.booting || !p.snapshot ? undefined : p.onOpenNote} themeKey={p.themeKey} />
+      {!opening && <VaultCloud city={p.city} lit={lit} onPick={!p.snapshot ? undefined : p.onOpenNote} themeKey={p.themeKey} />}
       <div className="start-top">
-        <Mark /> Osmium <span>{p.status.currentVersion}</span>
+        {!opening && <Brand size={30} />} <span>{p.status.currentVersion}</span>
       </div>
-      <div className="start-main">
-        <h1>{name ?? 'Your notes, on your computer'}</h1>
-        {p.booting ? (
+      {opening && (
+        <div className="start-opening">
+          <Brand size={190} stacked />
           <p>{downloading ? `Updating, ${Math.round(p.status.progress!)}%` : p.phase}</p>
-        ) : p.snapshot ? (
+        </div>
+      )}
+      {!opening && <div className="start-main">
+        <h1>{name ?? 'Your notes, on your computer'}</h1>
+        {p.snapshot ? (
           <p>
             {noteCount.toLocaleString()} {noteCount === 1 ? 'note' : 'notes'}
             {recent[0] && `. Last changed: ${recent[0].basename}.`}
@@ -103,7 +102,7 @@ export const StartScreen: React.FC<Props> = (p) => {
           <p>A vault is a folder of plain Markdown files. Open one you have, or start a new one.</p>
         )}
 
-        {!p.booting && !vaults && (
+        {!vaults && (
           <>
             <button className="start-go" autoFocus onClick={p.onClose}>
               Open vault
@@ -123,7 +122,7 @@ export const StartScreen: React.FC<Props> = (p) => {
           </>
         )}
 
-        {!p.booting && vaults && (
+        {vaults && (
           <>
             {others.length > 0 && (
               <section className="start-vaults">
@@ -151,7 +150,7 @@ export const StartScreen: React.FC<Props> = (p) => {
             </div>
           </>
         )}
-      </div>
+      </div>}
       {making && (
         <NewVaultDialog
           onClose={() => setMaking(false)}
@@ -172,7 +171,7 @@ export const StartScreen: React.FC<Props> = (p) => {
             </button>
             <label>
               <input type="checkbox" checked={p.appConfig.startScreen === true} onChange={(e) => p.onShowOnStart(e.target.checked)} />
-              Show this when Osmium opens
+              Show this when Nebulore opens
             </label>
           </>
         )}

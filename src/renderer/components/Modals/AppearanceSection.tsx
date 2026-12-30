@@ -127,6 +127,15 @@ export const AppearanceSection: React.FC<Props> = ({ themeSettings, onUpdateThem
           </span>
         </label>
       )}
+      {a.style !== 'eink' && (
+        <label className="setting-line">
+          <input type="checkbox" checked={a.colorLogo} onChange={(e) => update({ colorLogo: e.target.checked })} />
+          <span>
+            Logo in color
+            <small>Off: the Nebulore logo is black and white. Shortcuts on your desktop keep the black and white icon.</small>
+          </span>
+        </label>
+      )}
       {a.style === 'eink' && (
         <div className="glass-controls">
           <label className="glass-row">

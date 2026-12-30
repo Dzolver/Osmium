@@ -1,6 +1,6 @@
 # Live sessions between computers
 
-This tutorial explains how **Windows**, **Linux**, and **macOS** machines running **Osmium (`>= 0.2.0` / recommended `0.2.1`)** collaborate in real time on the same vault.
+This tutorial explains how **Windows**, **Linux**, and **macOS** machines running **Nebulore (`>= 0.2.0` / recommended `0.2.1`)** collaborate in real time on the same vault.
 
 ---
 
@@ -8,7 +8,7 @@ This tutorial explains how **Windows**, **Linux**, and **macOS** machines runnin
 
 1. **Master-Hosted Zero Latency:**
    - Only the **Vault Master** (creator whose local Ed25519 profile owns `.osmium/config.json -> ownership`) can start a session, with **Share live** in the title bar.
-   - All edits by the Master hit the Master's local `Y.Doc` and disk immediately (**0 ms local latency**), while Osmium's embedded `SyncHostService` broadcasts AES-256-GCM encrypted CRDT deltas and file operations to all connected peers.
+   - All edits by the Master hit the Master's local `Y.Doc` and disk immediately (**0 ms local latency**), while Nebulore's embedded `SyncHostService` broadcasts AES-256-GCM encrypted CRDT deltas and file operations to all connected peers.
 2. **Minimum Version Enforcement:**
    - During handshake, peers running older versions (`< 0.12.0`, protocol v1) receive an automatic **Upgrade Required** prompt before touching vault data.
 3. **Handshake (protocol v2, 0.12+):**
@@ -23,14 +23,14 @@ This tutorial explains how **Windows**, **Linux**, and **macOS** machines runnin
 
 ## Step 1: Set Up Profiles on Every Machine
 
-Every collaborator must configure a local profile so Osmium can identify who made each edit, live cursor, revision history entry, and selection lock:
+Every collaborator must configure a local profile so Nebulore can identify who made each edit, live cursor, revision history entry, and selection lock:
 
 1. Click the **User Profile** icon near the bottom of the icon bar (or follow the prompt when clicking **Share live** / opening an invite link).
 2. Enter:
    - **Display Name** (e.g., `Erica Xu`)
    - **Handle / Email** (e.g., `erica@example.com`)
    - **Presence & Lock Color**
-3. Click **Save Profile**. Osmium generates and stores your cryptographic Ed25519 identity in local user data (`osmium-app.json`).
+3. Click **Save Profile**. Nebulore generates and stores your cryptographic Ed25519 identity in local user data (`osmium-app.json`).
 
 *Legacy Pre-v0.2.0 Vaults:* If you open a vault created before Syncing existed, press **Share live** and click **This is my vault** once on the true creator's machine.
 
@@ -43,7 +43,7 @@ Collaborators never change the Vault Master's files directly. Everyone, the Mast
 - **Live:** typing in a note that already exists in the Master's vault is saved there right away, and the Master sees it as it happens (the Master's own edits still have zero latency).
 - **Held for approval:** new notes, folders, canvases and boards, images and other files, renames, moves and deletes. Other collaborators see them immediately, but the Master's vault doesn't change until the Master approves them in the session window, under **Changes to review** (the title bar shows "N to review").
 - **Approve** saves the change to the Master's vault (deletes go to the system trash). **Reject** discards it and undoes it for everyone in the session; anything that depends on it (for example a note created inside a rejected new folder) is rejected with it.
-- Held changes survive stopping the session, closing Osmium or a crash. They are stored in Osmium's own app data, not in the vault, and can be reviewed later.
+- Held changes survive stopping the session, closing Nebulore or a crash. They are stored in Nebulore's own app data, not in the vault, and can be reviewed later.
 - Hidden folders (`.osmium`, `.git`, …) and notes excluded under **Fine-grained control** are never visible or writable for collaborators.
 
 ## Step 2: The host starts a live session
@@ -52,7 +52,7 @@ Collaborators never change the Vault Master's files directly. Everyone, the Mast
 2. Click **Share live** at the top right.
 3. Choose how collaborators will reach you:
    - **Same Wi-Fi / LAN / Tailscale / ZeroTier:** Copy the **Local Network / VPN Invite Link** (`osmium://sync?...`).
-   - **Different Networks / Internet (Zero Router Config):** Click **Make an internet link**. Osmium launches a Cloudflare Quick Tunnel (`wss://...trycloudflare.com`) and produces an Internet `osmium://sync?...` link.
+   - **Different Networks / Internet (Zero Router Config):** Click **Make an internet link**. Nebulore launches a Cloudflare Quick Tunnel (`wss://...trycloudflare.com`) and produces an Internet `osmium://sync?...` link.
 4. Send the link to your collaborators. Watch connected members appear in the **Active Session Members** card (`Owner` / `Can edit` / `View only`).
 
 ### Who gets in, and what they can do (0.12+)
@@ -71,11 +71,11 @@ In the session window, under **What is shared**, Master can configure:
 
 ## Step 3: Collaborators Join & Choose Local Copy Mode
 
-1. Collaborator clicks the `osmium://sync?...` link (or opens Osmium → **Join Shared Vault via Invite Link** and pastes it).
-2. If not set up yet, Osmium prompts for their **Profile**.
+1. Collaborator clicks the `osmium://sync?...` link (or opens Nebulore → **Join Shared Vault via Invite Link** and pastes it).
+2. If not set up yet, Nebulore prompts for their **Profile**.
 3. **First time joining:** Select an empty local folder to store your synchronized copy of the vault.
 4. **Rejoining after offline or local edits (`Local Copy Has Unsynced Changes`):**
-   Osmium compares SHA-256 file hashes against Master and lets you choose safely:
+   Nebulore compares SHA-256 file hashes against Master and lets you choose safely:
    - **Override Local Vault with Master's Version:** Stashes your modified local files into `.osmium/sync-backup-<timestamp>/` first, then aligns with Master's live session.
    - **Keep Local Version & Make Separate Session Copy:** Leaves your modified local vault completely intact in its folder and clones Master's live session into a brand-new folder so you can work on both versions independently.
 
@@ -107,7 +107,7 @@ In the session window, under **What is shared**, Master can configure:
 
 | Task | Windows | Linux | macOS |
 | :--- | :--- | :--- | :--- |
-| Host over LAN | Allow `Osmium.exe` in Windows Firewall | Open TCP port in `ufw` / `firewalld` | Allow incoming connection prompt |
+| Host over LAN | Allow Nebulore (`Osmium.exe`) in Windows Firewall | Open TCP port in `ufw` / `firewalld` | Allow incoming connection prompt |
 | 1-Click Internet Link | Auto-downloads `cloudflared.exe` | Auto-downloads `cloudflared-linux-*` | `brew install cloudflared` |
-| Deep Link `osmium://` | Registered by NSIS Setup | Registered by `.deb` or `.desktop` mime entry | Works inside `/Applications/Osmium.app` |
+| Deep Link `osmium://` | Registered by NSIS Setup | Registered by `.deb` or `.desktop` mime entry | Works inside `/Applications/Nebulore.app` |
 | Apply Live Updates (`live-patch.zip`) | Built-in (`AdmZip`) | Built-in (`AdmZip`, no `unzip` CLI needed) | Built-in (`AdmZip`) |

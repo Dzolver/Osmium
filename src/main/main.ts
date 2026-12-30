@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, net, protocol, shell, screen } from 'electron';
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, net, protocol, shell, screen } from 'electron';
 import {
   confirmUpdateFeedChange,
   installWebContentsGuards,
@@ -304,6 +304,24 @@ async function writeAppConfig(next: AppConfig): Promise<void> {
     mcpToken: protectSecret(next.mcpToken),
   };
   await fs.writeFile(getAppConfigPath(), JSON.stringify(onDisk, null, 2), 'utf-8');
+  showAppIcon(next.theme?.appearance?.colorLogo === true);
+}
+
+/** The icon of the running app. The installed icon is black and white; only this one can change with the setting. */
+const appIcon = (color: boolean): string => {
+  const mac = process.platform === 'darwin' ? '-mac' : '';
+  return path.join(process.env.OSMIUM_BUNDLED_ROOT || path.resolve(__dirname, '..'), 'build', `icon${mac}${color ? '-color' : ''}.png`);
+};
+let shownColorIcon = false;
+function showAppIcon(color: boolean): void {
+  if (color === shownColorIcon || !mainWindow || mainWindow.isDestroyed()) return;
+  shownColorIcon = color;
+  try {
+    if (process.platform === 'darwin') app.dock?.setIcon(appIcon(color));
+    else mainWindow.setIcon(appIcon(color));
+  } catch {
+    // Only the icon stays as it was.
+  }
 }
 
 async function recordRecentVault(vaultPath: string, name: string): Promise<void> {
@@ -408,7 +426,6 @@ async function createWindow(): Promise<void> {
   const uiScale = clampUiScale(cfg.uiScale);
   currentUiScale = uiScale;
   const appRoot = process.env.OSMIUM_APP_ROOT || path.resolve(__dirname, '..');
-  const bundledRoot = process.env.OSMIUM_BUNDLED_ROOT || path.resolve(__dirname, '..');
 
   const isLinux = process.platform === 'linux';
   // Most of the screen, whatever its size.
@@ -419,7 +436,7 @@ async function createWindow(): Promise<void> {
     minWidth: 960,
     minHeight: 620,
     backgroundColor: resolved.colors.bgPrimary,
-    icon: path.join(bundledRoot, 'build', 'icon.png'),
+    icon: appIcon(resolved.appearance.colorLogo),
     ...(isLinux
       ? { titleBarStyle: 'default' as const }
       : {
@@ -442,6 +459,8 @@ async function createWindow(): Promise<void> {
       spellcheck: true,
     },
   });
+
+  if (process.platform === 'darwin' && resolved.appearance.colorLogo) showAppIcon(true);
 
   // Chromium keeps its own zoom per page, so set ours again once the page is there.
   const win = mainWindow;
@@ -1545,6 +1564,32 @@ if (gotSingleInstanceLock) {
   });
 
   app.whenReady().then(async () => {
+    // The Mac menu would otherwise use the package's internal name, which stays "osmium" so settings are found.
+    if (process.platform === 'darwin') {
+      app.setAboutPanelOptions({ applicationName: 'Nebulore', applicationVersion: app.getVersion() });
+      Menu.setApplicationMenu(
+        Menu.buildFromTemplate([
+          {
+            label: 'Nebulore',
+            submenu: [
+              { role: 'about', label: 'About Nebulore' },
+              { type: 'separator' },
+              { role: 'services' },
+              { type: 'separator' },
+              { role: 'hide', label: 'Hide Nebulore' },
+              { role: 'hideOthers' },
+              { role: 'unhide' },
+              { type: 'separator' },
+              { role: 'quit', label: 'Quit Nebulore' },
+            ],
+          },
+          { role: 'fileMenu' },
+          { role: 'editMenu' },
+          { role: 'viewMenu' },
+          { role: 'windowMenu' },
+        ])
+      );
+    }
     try {
       if (process.defaultApp && process.argv.length >= 2) {
         app.setAsDefaultProtocolClient('osmium', process.execPath, [path.resolve(process.argv[1])]);
@@ -1582,7 +1627,7 @@ if (gotSingleInstanceLock) {
       mainWindow?.webContents.once('did-finish-load', () => {
         mainWindow?.webContents.send(
           'osmium:syncToast',
-          `Ignored an unsigned update (v${rejected}). Osmium is running the installed version safely.`
+          `Ignored an unsigned update (v${rejected}). Nebulore is running the installed version safely.`
         );
       });
     }

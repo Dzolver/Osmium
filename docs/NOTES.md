@@ -35,7 +35,7 @@ The **Reference** tab on the right shows the note whose name the cursor is on, w
 | Backspace at the start of an item | Removes the checkbox, then one level, then the marker |
 | Ctrl+Shift+7 / 8 / 9 | Numbered list / bullets / checkboxes for the selected lines |
 
-Nested numbers are shown as 1. → a. → i. In the file they are ordinary Markdown numbers (`1.`, `2.`), so other apps can read them. Osmium keeps them in order when you add, delete, move or paste items; a list that starts at another number keeps its start.
+Nested numbers are shown as 1. → a. → i. In the file they are ordinary Markdown numbers (`1.`, `2.`), so other apps can read them. Nebulore keeps them in order when you add, delete, move or paste items; a list that starts at another number keeps its start.
 
 Lists can also fill themselves in from your notes: see [LISTS.md](LISTS.md).
 
@@ -105,9 +105,9 @@ Two switches below the models clean up what you say. They apply to English; othe
 - **Write numbers as digits:** "two thousand and sixteen" → 2016, "nineteen eighty four" → 1984, "three point five million" → 3.5 million, "twenty five percent" → 25%, "at five thirty" → 5:30, "March third" → March 3, "the twenty first king" → the 21st king. Counts below ten stay words ("one man and two women"), except in front of units and after words like chapter or page.
 - **Leave out "uh", "um" and repeated words:** also "oh" where it only fills a pause ("Oh no" stays), and words that break off and start again. Words that people do say twice ("very very", "had had") and names stay.
 
-Whole sentences work best: Osmium writes a sentence once it is complete, so keep speaking through short pauses.
+Whole sentences work best: Nebulore writes a sentence once it is complete, so keep speaking through short pauses.
 
-Recognition runs in a separate process on your computer. Audio is never sent anywhere or saved. Models are downloaded only when you ask, from the sherpa-onnx project's GitHub releases, and each file is checked against a SHA-256 hash that ships with Osmium. They are kept in Osmium's data folder and can be removed in the same place. Credits and licenses: [SPEECH-NOTICES.md](SPEECH-NOTICES.md).
+Recognition runs in a separate process on your computer. Audio is never sent anywhere or saved. Models are downloaded only when you ask, from the sherpa-onnx project's GitHub releases, and each file is checked against a SHA-256 hash that ships with Nebulore. They are kept in Nebulore's data folder and can be removed in the same place. Credits and licenses: [SPEECH-NOTICES.md](SPEECH-NOTICES.md).
 
 ## Templates
 
@@ -122,7 +122,7 @@ Templates are defined in `src/shared/noteTemplates.ts`.
 
 ## Color-blind friendly themes
 
-**Settings → Color-blind friendly themes.** Red-Green Safe is for protanopia and deuteranopia, Blue-Yellow Safe for tritanopia. Graph groups that use Osmium's own colors are shown in safe colors while such a theme is on; the saved colors don't change, and colors you picked yourself stay as they are. `tests/colorVision.test.ts` checks that the colors stay apart and that text is readable.
+**Settings → Color-blind friendly themes.** Red-Green Safe is for protanopia and deuteranopia, Blue-Yellow Safe for tritanopia. Graph groups that use Nebulore's own colors are shown in safe colors while such a theme is on; the saved colors don't change, and colors you picked yourself stay as they are. `tests/colorVision.test.ts` checks that the colors stay apart and that text is readable.
 
 ## Terminal
 
@@ -130,10 +130,10 @@ Templates are defined in `src/shared/noteTemplates.ts`.
 
 ## Link previews and motion
 
-Rest the pointer on a link to see the start of the note it leads to. **Settings → Interface motion** turns off hover effects, transitions and the moving point cloud in the dictation bar; Osmium also follows the system's reduced motion setting.
+Rest the pointer on a link to see the start of the note it leads to. **Settings → Interface motion** turns off hover effects, transitions and the moving point cloud in the dictation bar; Nebulore also follows the system's reduced motion setting.
 
 ## Start screen
 
-Click the vault's name at the top left, or run **Start screen** from the command palette. Each tower is a note: folders stand together, a dated note rises from its start to its end, and others are taller the longer they are. Up to 160 notes are shown, the best linked first. **Show this when Osmium opens** begins there instead of in your notes.
+Click the vault's name at the top left, or run **Start screen** from the command palette. Each tower is a note: folders stand together, a dated note rises from its start to its end, and others are taller the longer they are. Up to 160 notes are shown, the best linked first. **Show this when Nebulore opens** begins there instead of in your notes.
 
-To draw the city while the vault is still opening, Osmium keeps its shape and colors on this computer, without any names, paths or text.
+To draw the city while the vault is still opening, Nebulore keeps its shape and colors on this computer, without any names, paths or text.

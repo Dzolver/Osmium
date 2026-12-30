@@ -4,7 +4,7 @@
  * Every operation Claude performs flows through here so that, regardless of which tool was used:
  *   • the plugin must be enabled and the tool's permission tier granted (checked per call, so
  *     revoking a permission in Settings → Plugins takes effect immediately);
- *   • in review mode the user sees the exact change (with a diff) and must approve it in Osmium;
+ *   • in review mode the user sees the exact change (with a diff) and must approve it in Nebulore;
  *   • content edits go through the SAME sync-aware write path as the editor (host broadcast /
  *     client forwarding), are recorded in note history as "Claude (MCP)", and can be undone;
  *   • everything is written to a bounded activity log shown in the Plugins tab.
@@ -26,7 +26,7 @@ import {
 
 export interface McpRuntimeDeps {
   getSettings: () => McpSettings;
-  /** Is a vault currently open in Osmium? */
+  /** Is a vault currently open in Nebulore? */
   hasVault: () => boolean;
   fileExists: (relPath: string) => boolean;
   readFile: (relPath: string) => Promise<string>;
@@ -36,7 +36,7 @@ export interface McpRuntimeDeps {
   createFile: (relPath: string, content: string) => Promise<string>;
   /** Move to OS trash (used to undo a file Claude created). */
   trashFile: (relPath: string) => Promise<void>;
-  /** Ask the user in the Osmium UI. Must resolve (deny) if the UI is unavailable. */
+  /** Ask the user in the Nebulore UI. Must resolve (deny) if the UI is unavailable. */
   requestApproval: (req: McpApprovalRequest) => Promise<McpApprovalDecision>;
   /** Run a UI command in the renderer. */
   runUi: (command: McpUiCommand) => Promise<unknown>;
@@ -66,7 +66,7 @@ export function assertClaudeWritablePath(relPath: string): string {
     throw new McpPolicyError('Path must stay inside the vault.');
   }
   if (segments.some((s) => PROTECTED_SEGMENTS.has(s.toLowerCase()))) {
-    throw new McpPolicyError(`"${norm}" is inside a protected Osmium folder and can't be modified by Claude.`);
+    throw new McpPolicyError(`"${norm}" is inside a protected Nebulore folder and can't be modified by Claude.`);
   }
   return norm;
 }
@@ -94,15 +94,15 @@ export class McpRuntime {
   ensureAllowed(permission: McpPermission, needsVault = true): void {
     const s = this.settings();
     if (!s.enabled) {
-      throw new McpPolicyError('The Claude plugin is turned off in Osmium (Settings → Plugins).');
+      throw new McpPolicyError('The Claude plugin is turned off in Nebulore (Settings → Plugins).');
     }
     if (!s.permissions[permission]) {
       throw new McpPolicyError(
-        `Osmium hasn't granted Claude the "${permission}" permission. The user can enable it in Settings → Plugins → Claude.`
+        `Nebulore hasn't granted Claude the "${permission}" permission. The user can enable it in Settings → Plugins → Claude.`
       );
     }
     if (needsVault && !this.deps.hasVault()) {
-      throw new McpPolicyError('No vault is open in Osmium. Ask the user to open a vault first.');
+      throw new McpPolicyError('No vault is open in Nebulore. Ask the user to open a vault first.');
     }
   }
 
@@ -185,7 +185,7 @@ export class McpRuntime {
     });
     if (!ok) {
       this.pushActivity({ tool: params.tool, permission, summary: params.summary, path, status: 'denied' });
-      return { applied: false, path, message: 'The user declined this change in Osmium. Do not retry it unchanged.' };
+      return { applied: false, path, message: 'The user declined this change in Nebulore. Do not retry it unchanged.' };
     }
 
     try {
@@ -247,7 +247,7 @@ export class McpRuntime {
     });
     if (!ok) {
       this.pushActivity({ tool: params.tool, permission: params.permission, summary: params.summary, path: params.path, status: 'denied' });
-      return { applied: false, message: 'The user declined this action in Osmium. Do not retry it unchanged.' };
+      return { applied: false, message: 'The user declined this action in Nebulore. Do not retry it unchanged.' };
     }
     try {
       const result = await params.apply();

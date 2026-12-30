@@ -112,7 +112,7 @@ export function reend(content: string, before: number | undefined, now: number |
   return setLifespan(content, 'end', String(now));
 }
 
-/** Swap the tags Osmium set before for the ones it should have now; all other tags stay. Null: nothing to do. */
+/** Swap the tags Nebulore set before for the ones it should have now; all other tags stay. Null: nothing to do. */
 export function retag(content: string, before: readonly string[], now: readonly string[]): string | null {
   if (extractFrontmatter(content).error) return null;
   const low = (l: readonly string[]) => new Set(l.map((t) => t.toLowerCase()));

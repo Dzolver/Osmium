@@ -1,6 +1,6 @@
 {
   "name": "osmium",
-  "version": "0.37.1",
+  "version": "0.38.0",
   "description": "Local-first desktop Markdown knowledge and world-building workspace",
   "license": "AGPL-3.0-only",
   "author": {
@@ -22,7 +22,8 @@
     "dev": "node scripts/dev.mjs",
     "build:electron": "node scripts/build-electron.mjs",
     "build:renderer": "vite build",
-    "build": "node scripts/generate-icon.mjs && npm run licenses && npm run speech && npm run build:renderer && npm run build:electron",
+    "icons": "node scripts/generate-icon.mjs",
+    "build": "npm run licenses && npm run speech && npm run build:renderer && npm run build:electron",
     "package:win": "npm run build && electron-builder --win nsis portable dir && node scripts/create-live-patch.mjs && npm run build:mcpb",
     "package:linux": "npm run build && electron-builder --linux AppImage deb dir && node scripts/create-live-patch.mjs && npm run build:mcpb",
     "package:linux:dir": "npm run build && electron-builder --linux dir && node scripts/create-live-patch.mjs",
@@ -44,10 +45,10 @@
   "build": {
     "npmRebuild": false,
     "appId": "com.osmium.desktop",
-    "productName": "Osmium",
+    "productName": "Nebulore",
     "protocols": [
       {
-        "name": "Osmium Sync Link",
+        "name": "Nebulore Sync Link",
         "schemes": [
           "osmium"
         ]
@@ -64,6 +65,9 @@
       "build/icon.ico",
       "package.json",
       "build/icon-512.png",
+      "build/icon-color.png",
+      "build/icon-mac.png",
+      "build/icon-mac-color.png",
       "!**/node_modules/node-pty/{src,deps,third_party,scripts,typings}/**",
       "!**/node_modules/node-pty/lib/**/*.test.js",
       "!**/node_modules/node-pty/**/*.map"
@@ -89,6 +93,7 @@
         "dir"
       ],
       "icon": "build/icon.ico",
+      "executableName": "Osmium",
       "files": [
         "dist/**/*",
         "dist-electron/**/*",
@@ -96,6 +101,9 @@
         "build/icon.ico",
         "package.json",
         "build/icon-512.png",
+        "build/icon-color.png",
+        "build/icon-mac.png",
+        "build/icon-mac-color.png",
         "!**/node_modules/node-pty/{src,deps,third_party,scripts,typings}/**",
         "!**/node_modules/node-pty/lib/**/*.test.js",
         "!**/node_modules/node-pty/**/*.map",
@@ -122,8 +130,8 @@
       "oneClick": true,
       "perMachine": false,
       "artifactName": "${productName}-Setup-${version}.${ext}",
-      "shortcutName": "Osmium",
-      "uninstallDisplayName": "Osmium"
+      "shortcutName": "Nebulore",
+      "uninstallDisplayName": "Nebulore"
     },
     "linux": {
       "target": [
@@ -145,6 +153,9 @@
         "build/icon.ico",
         "package.json",
         "build/icon-512.png",
+        "build/icon-color.png",
+        "build/icon-mac.png",
+        "build/icon-mac-color.png",
         "!**/node_modules/node-pty/{src,deps,third_party,scripts,typings}/**",
         "!**/node_modules/node-pty/lib/**/*.test.js",
         "!**/node_modules/node-pty/**/*.map",
@@ -175,7 +186,7 @@
         "dmg",
         "zip"
       ],
-      "icon": "build/icon-512.png",
+      "icon": "build/icon-mac.png",
       "category": "public.app-category.productivity",
       "files": [
         "dist/**/*",
@@ -184,6 +195,9 @@
         "build/icon.ico",
         "package.json",
         "build/icon-512.png",
+        "build/icon-color.png",
+        "build/icon-mac.png",
+        "build/icon-mac-color.png",
         "!**/node_modules/node-pty/{src,deps,third_party,scripts,typings}/**",
         "!**/node_modules/node-pty/lib/**/*.test.js",
         "!**/node_modules/node-pty/**/*.map",
@@ -206,7 +220,7 @@
         }
       ],
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "Osmium turns your speech into text on this Mac when you press Record."
+        "NSMicrophoneUsageDescription": "Nebulore turns your speech into text on this Mac when you press Record."
       },
       "identity": "-",
       "hardenedRuntime": false,
@@ -262,6 +276,7 @@
     "@fontsource/literata": "^5.3.1",
     "@fontsource/lora": "^5.3.1",
     "@fontsource/merriweather": "^5.3.1",
+    "@fontsource/montserrat": "^6.0.1",
     "@fontsource/nunito": "^5.3.1",
     "@fontsource/opendyslexic": "^5.3.1",
     "@fontsource/playfair-display": "^5.3.1",
@@ -320,7 +335,7 @@
     "zod": "^3.25.76"
   },
   "osmium": {
-    "minInstallerVersion": "0.35.0",
+    "minInstallerVersion": "0.38.0",
     "livePatch": false
   }
 }

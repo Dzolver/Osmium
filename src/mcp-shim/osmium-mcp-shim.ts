@@ -1,12 +1,12 @@
 /**
- * osmium-mcp-shim — stdio ⇄ Osmium bridge for MCP clients (Claude Desktop, Claude Code, …).
+ * osmium-mcp-shim — stdio ⇄ Nebulore bridge for MCP clients (Claude Desktop, Claude Code, …).
  *
  * The MCP client launches this script with `node`. It:
- *   1. reads ~/.osmium/mcp-endpoint.json (written by Osmium when the Claude plugin is enabled),
- *   2. launches Osmium if it isn't running (and the endpoint file says where it lives),
- *   3. connects to Osmium's private local pipe/socket and authenticates with the token,
- *   4. relays newline-delimited JSON-RPC between stdio and Osmium untouched.
- * If Osmium can't be reached it answers MCP itself with a single `osmium_status` tool that
+ *   1. reads ~/.osmium/mcp-endpoint.json (written by Nebulore when the Claude plugin is enabled),
+ *   2. launches Nebulore if it isn't running (and the endpoint file says where it lives),
+ *   3. connects to Nebulore's private local pipe/socket and authenticates with the token,
+ *   4. relays newline-delimited JSON-RPC between stdio and Nebulore untouched.
+ * If Nebulore can't be reached it answers MCP itself with a single `osmium_status` tool that
  * explains what to do, instead of failing silently.
  *
  * Dependency-free on purpose (node built-ins only) — it's bundled into a .mcpb and copied to
@@ -46,7 +46,7 @@ function readEndpoint(): Endpoint | null {
   return null;
 }
 
-/** Remembers the Osmium executable even after the endpoint file is removed on quit. */
+/** Remembers the Nebulore executable even after the endpoint file is removed on quit. */
 function readLauncher(): { exePath: string; exeArgs: string[] } | null {
   try {
     const raw = JSON.parse(fs.readFileSync(path.join(path.dirname(endpointPath), 'mcp-launcher.json'), 'utf-8'));
@@ -65,7 +65,7 @@ function tryConnect(ep: Endpoint): Promise<net.Socket> {
     let buf = '';
     const timer = setTimeout(() => {
       sock.destroy();
-      reject(new Error('Timed out authenticating with Osmium'));
+      reject(new Error('Timed out authenticating with Nebulore'));
     }, 8_000);
     sock.once('error', (err) => {
       clearTimeout(timer);
@@ -92,9 +92,9 @@ function tryConnect(ep: Endpoint): Promise<net.Socket> {
           resolve(sock);
           return;
         }
-        reject(new Error(msg.message || 'Osmium refused the connection'));
+        reject(new Error(msg.message || 'Nebulore refused the connection'));
       } catch {
-        reject(new Error('Unexpected handshake from Osmium'));
+        reject(new Error('Unexpected handshake from Nebulore'));
       }
       sock.destroy();
     };
@@ -114,9 +114,9 @@ async function connectWithLaunch(): Promise<net.Socket> {
   }
   const launcher = first?.exePath ? { exePath: first.exePath, exeArgs: first.exeArgs ?? [] } : readLauncher();
   if (!launcher || process.env.OSMIUM_MCP_NO_LAUNCH === '1') {
-    throw new Error('Osmium is not running, or the Claude plugin is turned off in Osmium (Settings → Plugins).');
+    throw new Error('Nebulore is not running, or the Claude plugin is turned off in Nebulore (Settings → Plugins).');
   }
-  log(`Starting Osmium: ${launcher.exePath}`);
+  log(`Starting Nebulore: ${launcher.exePath}`);
   const child = spawn(launcher.exePath, launcher.exeArgs, { detached: true, stdio: 'ignore', windowsHide: false });
   child.unref();
   const deadline = Date.now() + LAUNCH_WAIT_MS;
@@ -132,12 +132,12 @@ async function connectWithLaunch(): Promise<net.Socket> {
     }
   }
   throw new Error(
-    `Osmium started but its Claude bridge didn't come up${lastErr ? ` (${(lastErr as Error).message})` : ''}. ` +
-      'Make sure the Claude plugin is enabled in Osmium → Settings → Plugins.'
+    `Nebulore started but its Claude bridge didn't come up${lastErr ? ` (${(lastErr as Error).message})` : ''}. ` +
+      'Make sure the Claude plugin is enabled in Nebulore → Settings → Plugins.'
   );
 }
 
-/** Minimal MCP server used only when Osmium is unreachable, so Claude can tell the user why. */
+/** Minimal MCP server used only when Nebulore is unreachable, so Claude can tell the user why. */
 function serveOfflineStatus(reason: string): void {
   let buf = '';
   const send = (obj: unknown) => process.stdout.write(`${JSON.stringify(obj)}\n`);
@@ -165,7 +165,7 @@ function serveOfflineStatus(reason: string): void {
               protocolVersion: msg.params?.protocolVersion ?? '2025-06-18',
               capabilities: { tools: {} },
               serverInfo: { name: 'osmium', version: SHIM_VERSION },
-              instructions: `Osmium is not reachable: ${reason}`,
+              instructions: `Nebulore is not reachable: ${reason}`,
             },
           });
           break;
@@ -180,7 +180,7 @@ function serveOfflineStatus(reason: string): void {
               tools: [
                 {
                   name: 'osmium_status',
-                  description: 'Explains why Osmium tools are unavailable right now.',
+                  description: 'Explains why Nebulore tools are unavailable right now.',
                   inputSchema: { type: 'object', properties: {} },
                 },
               ],
@@ -196,14 +196,14 @@ function serveOfflineStatus(reason: string): void {
               content: [
                 {
                   type: 'text',
-                  text: `Osmium is not reachable: ${reason}\nAsk the user to open Osmium and turn on Settings → Plugins → Claude, then reconnect this server.`,
+                  text: `Nebulore is not reachable: ${reason}\nAsk the user to open Nebulore and turn on Settings → Plugins → Claude, then reconnect this server.`,
                 },
               ],
             },
           });
           break;
         default:
-          send({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not available while Osmium is offline' } });
+          send({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not available while Nebulore is offline' } });
       }
     }
   });
@@ -219,7 +219,7 @@ async function main(): Promise<void> {
     serveOfflineStatus(reason);
     return;
   }
-  log('Connected to Osmium.');
+  log('Connected to Nebulore.');
   sock.on('error', (err) => {
     log(`Connection error: ${err.message}`);
     process.exit(1);

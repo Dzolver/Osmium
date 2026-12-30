@@ -320,7 +320,7 @@ export class SyncHostService {
         ? buildSyncShareUrl({
             wsUrl: primaryLanWs,
             vaultId: this.ownership.vaultId,
-            vaultName: config?.name ?? 'Osmium Vault',
+            vaultName: config?.name ?? 'Nebulore Vault',
             sessionToken: this.sessionToken,
             secretKeyBase64: this.secretKeyBase64,
             minAppVersion: MIN_SYNC_APP_VERSION,
@@ -336,7 +336,7 @@ export class SyncHostService {
         ? buildSyncShareUrl({
             wsUrl: this.tunnelUrl,
             vaultId: this.ownership.vaultId,
-            vaultName: config?.name ?? 'Osmium Vault',
+            vaultName: config?.name ?? 'Nebulore Vault',
             sessionToken: this.sessionToken,
             secretKeyBase64: this.secretKeyBase64,
             minAppVersion: MIN_SYNC_APP_VERSION,
@@ -459,7 +459,7 @@ export class SyncHostService {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          app: 'Osmium',
+          app: 'Nebulore',
           syncProtocol: SYNC_PROTOCOL_VERSION,
           minAppVersion: MIN_SYNC_APP_VERSION,
           vaultName: config.name,
@@ -710,7 +710,7 @@ export class SyncHostService {
               {
                 kind: 'upgrade-required',
                 minAppVersion: MIN_SYNC_APP_VERSION,
-                message: `Your Osmium version (${String(hello.appVersion)}) is older than required (${MIN_SYNC_APP_VERSION}). Please update Osmium to collaborate.`,
+                message: `Your Nebulore version (${String(hello.appVersion)}) is older than required (${MIN_SYNC_APP_VERSION}). Please update Nebulore to collaborate.`,
               },
               4003,
               'Upgrade required'
@@ -773,7 +773,7 @@ export class SyncHostService {
           }
           if (!verifyIdentity(clientNonce, serverNonce, profile, auth.signature)) {
             refuse(
-              { kind: 'auth-error', message: 'Your Osmium profile could not be verified.' },
+              { kind: 'auth-error', message: 'Your Nebulore profile could not be verified.' },
               4005,
               'Bad identity'
             );

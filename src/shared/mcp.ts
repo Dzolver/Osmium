@@ -1,6 +1,6 @@
 /**
  * Shared types for the "Claude (MCP)" plugin — the local Model Context Protocol bridge that lets
- * Claude Desktop / Claude Code read and operate an open Osmium vault.
+ * Claude Desktop / Claude Code read and operate an open Nebulore vault.
  */
 
 /** Capability tiers a user can grant independently in Settings → Plugins. */
@@ -8,7 +8,7 @@ import type { SheetEdits } from './sheet/edits';
 export type McpPermission = 'read' | 'write' | 'destructive' | 'ui';
 
 /**
- * review: every change Claude proposes is shown in Osmium (with a diff) and waits for Approve/Deny.
+ * review: every change Claude proposes is shown in Nebulore (with a diff) and waits for Approve/Deny.
  * auto:   changes apply immediately (still logged, versioned and undoable).
  */
 export type McpApprovalMode = 'review' | 'auto';
@@ -112,7 +112,7 @@ export interface ExportPreset {
   contents?: boolean;
 }
 
-/** Commands Claude can ask the Osmium UI (renderer) to perform. */
+/** Commands Claude can ask the Nebulore UI (renderer) to perform. */
 export type McpUiCommand =
   | { kind: 'getActiveContext' }
   | { kind: 'openNote'; path: string; newTab?: boolean }

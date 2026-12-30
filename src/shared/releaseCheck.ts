@@ -59,7 +59,7 @@ export function parseGitHubRelease(json: unknown): ReleaseInfo | null {
   return {
     tag,
     version: tag.replace(/^v/i, ''),
-    name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 120) : `Osmium ${tag}`,
+    name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 120) : `Nebulore ${tag}`,
     url: typeof r.html_url === 'string' ? r.html_url : '',
     publishedAt: typeof r.published_at === 'string' ? r.published_at : undefined,
     assets,
@@ -68,7 +68,7 @@ export function parseGitHubRelease(json: unknown): ReleaseInfo | null {
 }
 
 /**
- * Bullet points from the "What's new" section of Osmium's release notes, as plain text
+ * Bullet points from the "What's new" section of Nebulore's release notes, as plain text
  * ("Title — description"). Markdown, links and HTML are stripped; at most 8 items of 280 chars.
  */
 export function extractHighlights(body: string): string[] {
@@ -111,7 +111,7 @@ export function installerMetadataFor(platform: string): string | null {
  *  - installer: download the full installer in the app (Windows setup, AppImage)
  *  - manual: open the release page (Mac, portable exe, .deb, or no build for this platform yet).
  *    macOS only lets an app replace itself when it is signed with an Apple Developer ID, which
- *    Osmium isn't, so a Mac update is downloaded and dragged into Applications.
+ *    Nebulore isn't, so a Mac update is downloaded and dragged into Applications.
  * `minInstallerVersion` comes from the release's live-patch.json when known.
  */
 export function chooseUpdateMethod(

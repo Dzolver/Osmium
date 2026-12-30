@@ -22,7 +22,7 @@ const sharedOptions = {
   },
 };
 
-/** The speech engine's own loader looks for npm packages; Osmium ships the engine beside the app. */
+/** The speech engine's own loader looks for npm packages; Nebulore ships the engine beside the app. */
 export const speechEnginePlugin = {
   name: 'osmium-speech-engine',
   setup(build) {

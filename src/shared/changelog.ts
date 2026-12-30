@@ -19,6 +19,37 @@ export interface ReleaseNoteEntry {
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.38.0',
+    date: '2026-12-30',
+    title: 'A new name: Nebulore',
+    highlights: [
+      {
+        category: 'Changed: Osmium is now Nebulore',
+        description:
+          'The app has a new name. Vaults, settings, share links, the Claude plugin and updates keep working, and you don’t need to change anything. On a Mac, delete the old Osmium app after installing Nebulore.',
+        shots: ['0.38.0-start'],
+      },
+      {
+        category: 'New: logo and icon',
+        description:
+          'A book with a star, in black and white. It is in the title bar, in the About menu, on the loading screen and on the app’s icon. For the blue version, turn on “Logo in color” in Settings, under Appearance.',
+        shots: ['0.38.0-header', '0.38.0-about', '0.38.0-setting', '0.38.0-color'],
+      },
+      {
+        category: 'Changed: loading screen',
+        description:
+          'While a vault opens, you see the logo and the name. The city of your vault is still on the start screen.',
+        shots: ['0.38.0-loading', '0.38.0-loading-light'],
+      },
+      {
+        category: 'Fixed: right-click on a tab',
+        description:
+          'On Windows, right-clicking a tab could freeze the whole app. Close, Close other tabs, Close tabs on the left or right, and Close all tabs work again.',
+        shots: ['0.38.0-tabs'],
+      },
+    ],
+  },
+  {
     version: '0.37.1',
     date: '2026-12-30',
     title: 'Licenses, and a new theme name',

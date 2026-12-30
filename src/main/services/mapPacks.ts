@@ -1,4 +1,4 @@
-/** Stamp packs for maps (0.30): downloaded from Osmium's releases and checked against the list in this version. */
+/** Stamp packs for maps (0.30): downloaded from Nebulore's releases and checked against the list in this version. */
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -53,7 +53,7 @@ export class MapPacks {
         parts.push(value);
       }
       const data = Buffer.concat(parts);
-      if (got !== p.bytes || !matches(data, p)) throw new Error('The downloaded file isn’t the one this version of Osmium expects, so it wasn’t used.');
+      if (got !== p.bytes || !matches(data, p)) throw new Error('The downloaded file isn’t the one this version of Nebulore expects, so it wasn’t used.');
       await fs.mkdir(this.dir(), { recursive: true });
       const tmp = `${this.fileOf(p)}.part`;
       await fs.writeFile(tmp, data);

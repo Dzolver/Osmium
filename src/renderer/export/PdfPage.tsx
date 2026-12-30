@@ -5,7 +5,7 @@ import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
-/** Shows one page of a PDF that Osmium made, as large as the space allows (0.33.1). */
+/** Shows one page of a PDF that Nebulore made, as large as the space allows (0.33.1). */
 const PdfPage: React.FC<{ bytes: Uint8Array; page: number; onPages: (n: number) => void; onError: (text: string) => void }> = ({ bytes, page, onPages, onError }) => {
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);

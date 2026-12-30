@@ -33,7 +33,7 @@ export function onPaper(c: number[], page: number[], gray: boolean): Rgb {
 
 const mix = (a: number[], b: number[], t: number) => hexOfRgb(a.map((v, i) => v + (b[i] - v) * t));
 
-/** Osmium's colors as the editor wants them: a scale of grays and one of the accent. */
+/** Nebulore's colors as the editor wants them: a scale of grays and one of the accent. */
 export function editorTheme(page: string, raised: string, ink: string, accent: string, dark: boolean): { primary: Record<string, string>; gray: Record<string, string> } {
   const [p, u, i, a] = [page, raised, ink, accent].map(rgbOf);
   const w = [255, 255, 255];

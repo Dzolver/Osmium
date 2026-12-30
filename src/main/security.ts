@@ -1,5 +1,5 @@
 /**
- * Centralised Electron hardening for Osmium.
+ * Centralised Electron hardening for Nebulore.
  * See docs/SECURITY-MODEL.md for the threat model these controls address.
  */
 import path from 'node:path';
@@ -119,7 +119,7 @@ export function installWebContentsGuards(): void {
 
   app.whenReady().then(() => {
     const ses = session.defaultSession;
-    // Microphone (offline dictation) and clipboard writes are the only capabilities Osmium uses.
+    // Microphone (offline dictation) and clipboard writes are the only capabilities Nebulore uses.
     const allowed = new Set(['media', 'clipboard-sanitized-write']);
     ses.setPermissionRequestHandler((_wc, permission, callback, details) => {
       if (permission === 'media') {
@@ -152,11 +152,11 @@ export async function confirmUpdateFeedChange(
     defaultId: 0,
     cancelId: 0,
     title: 'Change update source?',
-    message: 'Change where Osmium downloads updates from?',
+    message: 'Change where Nebulore downloads updates from?',
     detail:
       `New source:\n${trimmed}\n\nUpdates are programs that run on this computer. Only continue if you ` +
-      `trust this source. Osmium will still refuse any update that isn't signed by the official ` +
-      `Osmium release key.`,
+      `trust this source. Nebulore will still refuse any update that isn't signed by the official ` +
+      `Nebulore release key.`,
   };
   const res = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
   return res.response === 1;
