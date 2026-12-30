@@ -27,7 +27,7 @@ Existing `0.1.4+` / `0.2.0` installations update automatically without rerunning
 ## 2. Building & Running from Source (Windows)
 
 ### Prerequisites
-- **Node.js 20 LTS or newer** & **npm**
+- **Node.js 22 LTS or newer** & **npm**
 - **Git**
 
 ### PowerShell Note on Windows Execution Policy

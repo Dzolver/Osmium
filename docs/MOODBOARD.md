@@ -15,7 +15,7 @@ A moodboard is a `.canvas` file in your vault. Create one with **New moodboard**
 | Drag a dot to empty space | The list; what you choose is connected |
 | Drop or paste | Notes from the file list, images, text |
 
-Keys: **C** card, **R** step, **D** decision, **E** start or end, **O** ellipse, **S** sticky note, **T** text, **F** frame, **N** note, **M** note map, **I** image.
+Keys: **C** card, **R** step, **D** decision, **E** start or end, **O** ellipse, **S** sticky note, **T** text, **F** frame, **N** note, **P** person, **M** note map, **I** image.
 
 ## Move around
 
@@ -32,6 +32,30 @@ Drag with the right or middle mouse button, or hold Space and drag. The mouse wh
 
 On a Mac, use ⌘ for Ctrl.
 
+## Family trees
+
+Press **P** (or right-click and choose **Person**), write a name, and on the next line the years, for example `1152 – 1190`. Escape finishes. Or start from the template **Family tree**.
+
+- **Add relatives** with the dots: above a parent, below a child, at the sides a partner. The toolbar has the same, and **Sibling**.
+- A new child belongs to both partners. A second parent becomes the partner of the first, and the parent of the brothers and sisters too.
+- **Connect two people** who are on the board by dragging from a dot of one to the other.
+- **The tree arranges itself** when you add someone: a row for each generation, partners side by side, children below their parents. To change the order of brothers and sisters, drag them, then choose **Arrange the family** under **⋯**. To place people yourself, turn off **Families arrange themselves** there.
+- **Lines:** click one to dash it (adoption, a marriage that ended), color it or label it. The line of a child stands for both parents.
+- **Pictures:** choose one in the toolbar.
+
+**People and notes.** Under **⋯**, **Choose their note** or **Turn into a note**. The card then shows the name, the dates (`start`, `end`) and the first picture of the note; double-click opens it.
+
+**Family tree from notes** (under Templates) builds a tree from the details of notes. It reads `parents`, `father`, `mother`, `partner`, `spouse`, `husband`, `wife`, `children`, `son`, `daughter`, `siblings`, `brother` and `sister`, with links or names:
+
+```yaml
+parents: ["[[Teodor Vance]]", "[[Hale Ashdown]]"]
+partner: "[[Rook]]"
+```
+
+One side is enough: a child that names its mother appears below her. **Add relatives from their note** adds those who came later. The board never changes your notes.
+
+**Year** at the top opens the time scale: people who aren't alive in that year fade. Maps, Chronology and Strata show the same year.
+
 ## Note maps
 
 A note map shows the notes linked with the ones you choose. Point at a note to see its links. Click the graph to open it; click the title to select the card.
@@ -46,4 +70,4 @@ In a live session you see where others point and what they selected. Every item 
 
 ## File format
 
-[JSON Canvas](https://jsoncanvas.org) with additions: text items can have a `shape` and a `style`; `type: "map"` with `files` is a note map and `type: "image"` an image; arrows can have `path`, `dash` and `thick`. Fields that Osmium doesn't know are kept. Other apps show the shapes as plain cards.
+[JSON Canvas](https://jsoncanvas.org) with additions: text items can have a `shape` and a `style`; `type: "map"` with `files` is a note map and `type: "image"` an image; arrows can have `path`, `dash` and `thick`. A person is a text or file item with `person: true` and maybe a `portrait`; the lines of a family are arrows with `kin`: `partner`, or `child` from a parent to a child. Versions before 0.35 show them as cards and arrows and keep these fields. Fields that Osmium doesn't know are kept. Other apps show the shapes as plain cards.

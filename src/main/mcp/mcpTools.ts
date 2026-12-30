@@ -72,6 +72,7 @@ import { readXlsx } from '../../shared/sheet/xlsxRead';
 import { findFreeSpot } from '../../shared/canvasLayout';
 import { boundsOf, commitCanvas, emptyCanvas, framesInOrder, isInside, parseCanvas, serializeCanvas, tidyCanvas } from '../../shared/canvas/canvasDoc';
 import { buildTemplate, newElement } from '../../shared/canvas/canvasElements';
+import { familyFromNotes, isAncestor, isPerson, kinEdge, kinOf, layoutFamilies, newPerson, personText } from '../../shared/canvas/family';
 import { facingSide, OPPOSITE } from '../../shared/canvas/canvasRoute';
 import type {
   CanvasDocument,
@@ -929,11 +930,26 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
         '(type map: a small graph of the notes linked with `files`) and images, joined by arrows. ' +
         'Leave x/y out and Osmium finds a free spot (next to `connectFrom`/`near`, or inside `inFrame`), so cards never stack; ' +
         '`connectFrom` also draws the arrow. For a flowchart or diagram, add everything with connectFrom/addEdges and set `tidy` to ' +
-        'arrange it. `template` starts from a ready-made layout. Frames are the pages when the board is presented or saved as a PDF.',
+        'arrange it. `template` starts from a ready-made layout. For a family tree use `family` instead of nodes and arrows: people ' +
+        'with their parents and partners, or `familyOf` to build it from the details of notes; Osmium arranges it. Frames are the pages when the board is presented or saved as a PDF.',
       inputSchema: {
         path: z.string(),
         op: z.enum(['read', 'create', 'edit']),
-        template: z.enum(['flowchart', 'mindmap', 'storyboard', 'relations', 'compare']).optional(),
+        template: z.enum(['flowchart', 'mindmap', 'storyboard', 'relations', 'family', 'compare']).optional(),
+        family: z
+          .array(z.object({
+            name: z.string().min(1).max(200).describe('Someone on the board already with this name is changed instead of added.'),
+            note: z.string().optional().describe('Their note (path or title). Its name, dates and first picture are shown.'),
+            about: z.string().max(300).optional().describe('A line below the name of someone without a note, e.g. "1152 – 1190".'),
+            portrait: z.string().optional().describe('Vault path of a picture.'),
+            parents: z.array(z.string()).max(4).optional().describe('Names, from this list or the board. Unknown names become people too.'),
+            partners: z.array(z.string()).max(12).optional(),
+            color: boardColor.optional(),
+          }))
+          .max(500)
+          .optional()
+          .describe('People of a family tree.'),
+        familyOf: z.string().optional().describe('A note: add its family from `parents`, `partner`, `children` and `siblings` in the details of notes.'),
         addNodes: z
           .array(z.object({
             id: z.string().min(1).max(100).optional(), type: z.enum(['text', 'file', 'image', 'group', 'map']),
@@ -964,7 +980,8 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
       },
     },
     guarded(async (a: {
-      path: string; op: 'read' | 'create' | 'edit'; template?: string;
+      path: string; op: 'read' | 'create' | 'edit'; template?: string; familyOf?: string;
+      family?: Array<{ name: string; note?: string; about?: string; portrait?: string; parents?: string[]; partners?: string[]; color?: string }>;
       addNodes?: BoardNodeInput[]; addEdges?: BoardEdgeInput[];
       updateNodes?: Array<Partial<CanvasNode> & { id: string }>; updateEdges?: Array<BoardEdgeInput & { id: string }>;
       removeIds?: string[]; tidy?: { direction?: 'right' | 'down'; ids?: string[] };
@@ -1093,10 +1110,54 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
         board.edges = board.edges.filter((e) => !rm.has(e.id) && !rm.has(e.fromNode) && !rm.has(e.toNode));
       }
       let done = board;
+      const relatives = new Set<string>();
+      if (a.family?.length) {
+        const nameOf = (n: CanvasNode) => (n.type === 'file' ? snap().notes[n.file ?? '']?.title ?? '' : personText(n).name).toLowerCase();
+        const below = boundsOf(board.nodes);
+        const who = (name: string): CanvasNode => {
+          const old = board.nodes.find((n) => isPerson(n) && nameOf(n) === name.trim().toLowerCase());
+          if (old) return old;
+          const n = newPerson(rid(), (below?.x ?? 0) + made.length * 240, below ? below.y + below.height + 120 : 0, { text: name.trim() });
+          board.nodes.push(n);
+          made.push(n.id);
+          return n;
+        };
+        const ids = new Map(a.family.map((f) => [f, who(f.name).id]));
+        const join = (kin: 'partner' | 'child', from: string, to: string) => {
+          if (from === to || board.edges.some((e) => e.kin === kin && ((e.fromNode === from && e.toNode === to) || (kin === 'partner' && e.fromNode === to && e.toNode === from)))) return;
+          if (kin === 'child' && isAncestor(kinOf(board), to, from)) throw new McpPolicyError('That would make someone their own ancestor. Check `parents`.');
+          board.edges.push(kinEdge(rid(), kin, from, to));
+        };
+        for (const f of a.family) {
+          const id = ids.get(f)!;
+          relatives.add(id);
+          for (const p of f.partners ?? []) join('partner', id, who(p).id);
+          for (const p of f.parents ?? []) join('child', who(p).id, id);
+        }
+        // Notes last: until then people are found by the names given here.
+        for (const f of a.family) {
+          const i = at(ids.get(f)!, 'family');
+          const { text: _t, ...rest } = board.nodes[i];
+          board.nodes[i] = {
+            ...(f.note ? { ...rest, type: 'file' as const, file: noteFile(f.note) } : f.about !== undefined && board.nodes[i].type === 'text' ? { ...board.nodes[i], text: `${f.name}\n${f.about}` } : board.nodes[i]),
+            ...(f.portrait ? { portrait: vaultFile(f.portrait) } : {}),
+            ...(f.color !== undefined ? { color: f.color === 'default' ? undefined : f.color } : {}),
+          };
+        }
+        done = layoutFamilies(board, relatives);
+      }
+      if (a.familyOf) {
+        const below = boundsOf(done.nodes);
+        const r = familyFromNotes(done, noteFile(a.familyOf), Object.values(snap().notes), rid, { x: below?.x ?? 0, y: below ? below.y + below.height + 120 : 0 });
+        if ('error' in r) throw new McpPolicyError(r.error);
+        const was = new Set(done.nodes.map((n) => n.id));
+        made.push(...r.doc.nodes.filter((n) => !was.has(n.id)).map((n) => n.id));
+        done = r.doc;
+      }
       if (a.tidy) {
         const frames = board.nodes.filter((n) => n.type === 'group');
-        const ids = a.tidy.ids ?? board.nodes.filter((n) => !frames.some((f) => isInside(n, f))).map((n) => n.id);
-        done = tidyCanvas(board, new Set(ids), a.tidy.direction ?? 'right');
+        const ids = a.tidy.ids ?? board.nodes.filter((n) => !isPerson(n) && !frames.some((f) => isInside(n, f))).map((n) => n.id);
+        done = tidyCanvas(done, new Set(ids), a.tidy.direction ?? 'right');
       }
       // Each change is marked, so a board that is open (also at a collaborator's) takes it over.
       const next = serializeCanvas(commitCanvas(current, done));

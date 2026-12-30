@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Grid3x3, Maximize, Minus, MonitorPlay, Plus, Redo2, Undo2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, Download, Grid3x3, Maximize, Minus, MonitorPlay, Plus, Redo2, Undo2, X } from 'lucide-react';
 import { classifyAttachment, getPosixBasename } from '../../../shared/constants';
 import {
   applyCanvasPatch, boundsOf, canvasPatch, CANVAS_GRID, cleanCanvasEdge, cleanCanvasNode, commitCanvas, copyItems, emptyCanvas, framesInOrder,
   isInside, mergeCanvas, parseCanvas, patchIsEmpty, sameCanvas, serializeCanvas, snapTo, tidyCanvas, type Box, type CanvasPatch,
 } from '../../../shared/canvas/canvasDoc';
 import { dist, EdgeRouter, facingSide, nearestSide, OPPOSITE, portOf, routeElbow, SIDE_DIR, type Pt } from '../../../shared/canvas/canvasRoute';
+import { addRelative, connectPeople, familyFromNotes, isPerson, kinLines, layoutFamilies, layoutFamily, personText, yearsIn, type Added, type Relative } from '../../../shared/canvas/family';
 import { buildTemplate, CANVAS_ELEMENTS, CANVAS_TEMPLATES, canvasElement, newElement, type CanvasElementId } from '../../../shared/canvas/canvasElements';
 import type {
   CanvasDocument, CanvasEdge, CanvasNode, CanvasShape, CanvasSide, CanvasTextStyle, ParsedNote, UserProfile, VaultEntry, VaultSnapshot,
@@ -14,8 +15,12 @@ import { isMac } from '../../commands/commands';
 import { linkName } from '../Kanban/kanbanParts';
 import { MenuButton, MenuItem } from '../Common/MenuButton';
 import { BoardCard, type CardActions } from './BoardCard';
-import { BoardEdge, BoardLabel, DraftEdge } from './BoardEdges';
-import { newId } from './boardLook';
+import { BoardEdge, BoardLabel, DraftEdge, FamilyLine } from './BoardEdges';
+import { personLook, pictureFinder, yearsOfPeople } from './people';
+import { TimeBar, useWorldTime } from '../../map/TimeBar';
+import { worldTime } from '../../map/worldTime';
+import { motionAllowed } from '../../theme/motion';
+import { boardTint, newId } from './boardLook';
 import { BoardMenu, type BoardMenuState } from './BoardMenu';
 import { BoardToolbar, type ArrangeKind } from './BoardToolbar';
 import { useBoardPeers } from './boardPeers';
@@ -53,6 +58,8 @@ const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 3;
 const CLIP_TYPE = 'application/x-osmium-board';
 const NO_IDS: ReadonlySet<string> = new Set();
+/** Whom a dot of a person stands for. */
+const BY_SIDE: Record<CanvasSide, Relative> = { top: 'parent', bottom: 'child', left: 'partner', right: 'partner' };
 const mod = (e: { ctrlKey: boolean; metaKey: boolean }) => e.ctrlKey || e.metaKey;
 
 /** Boards that still have something to write (see flushBoards). */
@@ -102,6 +109,9 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
   const [openMap, setOpenMap] = useState<string[] | null>(null);
   const [slide, setSlide] = useState<number | null>(null);
   const [glide, setGlide] = useState(false);
+  /** A family is taking its places. */
+  const [settling, setSettling] = useState(false);
+  useWorldTime();
   const [size, setSize] = useState({ w: 1200, h: 800 });
   const [canUndo, setCanUndo] = useState({ undo: false, redo: false });
 
@@ -414,6 +424,57 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
     [show, remember]
   );
 
+  // ---- Families ----
+
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Apply a change in which people move to their places, and keep `id` in view. */
+  const applyFamily = (next: CanvasDocument, id?: string) => {
+    if (motionAllowed()) {
+      setSettling(true);
+      if (settleTimer.current) clearTimeout(settleTimer.current);
+      settleTimer.current = setTimeout(() => setSettling(false), 460);
+    }
+    apply(next);
+    const n = id && next.nodes.find((x) => x.id === id);
+    const s = stageRef.current;
+    if (!n || !s) return;
+    const v = viewRef.current;
+    // Room for the toolbar above and the zoom bar below.
+    const by = (at: number, size: number, room: number, before: number, after: number) => (at < before ? before - at : at + size > room - after ? Math.max(before - at, room - after - at - size) : 0);
+    const dx = by(n.x * v.zoom + v.x, n.width * v.zoom, s.clientWidth, 40, 40);
+    const dy = by(n.y * v.zoom + v.y, n.height * v.zoom, s.clientHeight, 90, 90);
+    if (!dx && !dy) return;
+    setGlide(true);
+    setTimeout(() => setGlide(false), 480);
+    setView({ ...v, x: v.x + dx, y: v.y + dy });
+  };
+  const takeFamily = (r: Added): string | null => {
+    if ('error' in r) {
+      props.onToast(r.error);
+      return null;
+    }
+    applyFamily(r.doc.freeFamilies ? r.doc : layoutFamily(r.doc, r.id), r.id);
+    return r.id;
+  };
+  const relative = (id: string, as: Relative, withPartner?: string) => {
+    const me = docRef.current.nodes.find((n) => n.id === id);
+    const made = takeFamily(addRelative(docRef.current, id, as, newId, me?.color ? { color: me.color } : {}, withPartner));
+    if (made) startEdit(made);
+  };
+  const pickPortrait = async (id: string) => {
+    const [path] = await window.osmium.pickImageFiles();
+    const rel = path && (await propsRef.current.onImportImage(path));
+    if (rel) apply(mapNodes(new Set([id]), (n) => ({ ...n, portrait: rel })));
+  };
+  const relativesFrom = (file: string, at: Pt) => {
+    const r = familyFromNotes(docRef.current, file, Object.values(propsRef.current.notes), newId, { x: grid(at.x), y: grid(at.y) });
+    if ('error' in r) return props.onToast(r.error);
+    if (r.doc.nodes.length === docRef.current.nodes.length && r.doc.edges.length === docRef.current.edges.length) return props.onToast('Everyone their notes name is on the board already.');
+    applyFamily(r.doc, r.id);
+    setSelected([r.id]);
+    if (docRef.current.nodes.length > 4) requestAnimationFrame(() => showAll());
+  };
+
   /** Put new items on the board, optionally connected, as one step. */
   const place = (nodes: CanvasNode[], from?: { node: string; side: CanvasSide }, at?: Pt, edges: CanvasEdge[] = []) => {
     let first = nodes[0];
@@ -458,6 +519,10 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
       if (paths.length) await addImages(paths, at, from);
       return;
     }
+    if (kind === 'person' && from && isPerson(docRef.current.nodes.find((x) => x.id === from.node))) {
+      relative(from.node, BY_SIDE[from.side]);
+      return;
+    }
     const [n] = place([newElement(kind, newId(), box.x, box.y)], from, at);
     startEdit(n.id);
   };
@@ -489,6 +554,16 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
     const m = menuRef.current;
     setMenu(null);
     if (!m || !paths.length) return;
+    if (m.mode === 'family') {
+      relativesFrom(paths[0], m.at);
+      stage?.focus({ preventScroll: true });
+      return;
+    }
+    if (m.mode === 'person' && m.edit) {
+      apply(mapNodes(new Set([m.edit]), ({ text: _t, ...n }) => ({ ...n, type: 'file', file: paths[0] })));
+      stage?.focus({ preventScroll: true });
+      return;
+    }
     if (m.edit) apply(mapNodes(new Set([m.edit]), (n) => ({ ...n, files: paths })));
     else {
       const kind = m.mode === 'map' ? 'map' : 'file';
@@ -499,6 +574,11 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
   };
 
   const addTemplate = (id: string, at: Pt, center = false) => {
+    if (id === 'family-notes') {
+      const v = viewRef.current;
+      setMenu({ mode: 'family', x: at.x * v.zoom + v.x, y: at.y * v.zoom + v.y, connect: false, at });
+      return;
+    }
     setMenu(null);
     const t = buildTemplate(id, newId);
     const b = boundsOf(t.nodes)!;
@@ -607,6 +687,20 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
   const makeNote = async () => {
     const n = picked().nodes[0];
     if (!n || n.type !== 'text') return;
+    if (n.person) {
+      const { name, about } = personText(n);
+      const safe = name.replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Unknown';
+      const life = yearsIn(about);
+      const dates = life ? [Number.isFinite(life[0]) && `start: ${life[0]}`, Number.isFinite(life[1]) && `end: ${life[1]}`].filter(Boolean) : [];
+      try {
+        const path = await propsRef.current.onCreateNote(safe, `${dates.length ? `---\n${dates.join('\n')}\n---\n` : ''}# ${safe}\n${n.portrait ? `\n![[${n.portrait}]]\n` : ''}${about && !/^[\d\s–—-]+$/.test(about) ? `\n${about}\n` : ''}`);
+        apply(mapNodes(new Set([n.id]), ({ text: _t, ...rest }) => ({ ...rest, type: 'file', file: path })));
+        props.onToast(`Made the note “${linkName(path)}”.`);
+      } catch (err) {
+        props.onToast(err instanceof Error ? err.message : 'The note could not be made.');
+      }
+      return;
+    }
     const text = (n.text ?? '').trim();
     const [head, ...body] = text.split('\n');
     const title = head.replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Untitled';
@@ -621,6 +715,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
 
   /** The next box in a direction, connected: what a click on a dot does. */
   const addNext = (n: CanvasNode, side: CanvasSide) => {
+    if (isPerson(n)) return relative(n.id, BY_SIDE[side]);
     const shape: CanvasShape = n.type !== 'text' || n.shape === 'plain' ? 'card' : n.shape === 'decision' || n.shape === 'pill' ? 'step' : n.shape ?? 'card';
     const same = n.type === 'text' && (n.shape ?? 'card') === shape;
     const e = canvasElement(shape);
@@ -717,8 +812,11 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
     if (t.closest('.bd-resize') && node && !readOnly) return resize(e, node);
     if (edgeId) {
       const next = new Set(e.shiftKey ? selRef.current : []);
-      if (e.shiftKey && next.has(edgeId)) next.delete(edgeId);
-      else next.add(edgeId);
+      // A child's line stands for the arrows from both parents.
+      const own = kin.find((l) => l.id === edgeId)?.edges.map((x) => x.id) ?? [edgeId];
+      const off = e.shiftKey && next.has(edgeId);
+      for (const x of own) if (off) next.delete(x);
+      else next.add(x);
       setSelected(next);
       return;
     }
@@ -894,6 +992,10 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
         const w = toWorld(u);
         if (end) {
           setDraft(null);
+          if (isPerson(node) && isPerson(end.node)) {
+            takeFamily(connectPeople(docRef.current, node.id, side, end.node.id, newId));
+            return;
+          }
           const edge: CanvasEdge = { id: newId(), fromNode: node.id, fromSide: side, toNode: end.node.id, toSide: end.side, toEnd: 'arrow' };
           apply({ ...docRef.current, edges: [...docRef.current.edges, edge] });
           setSelected([edge.id]);
@@ -1128,7 +1230,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
   const save = async (kind: 'png' | 'pdf' | 'copy') => {
     setExporting(true);
     try {
-      const look = { notes, backlinks };
+      const look = { notes, backlinks, picture: findPicture };
       const only = new Set(picked().nodes.map((n) => n.id));
       const bytes = kind === 'pdf' ? await boardPdf(docRef.current, look) : await boardPng(docRef.current, look, only);
       if (kind === 'copy') {
@@ -1159,9 +1261,15 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
   );
   const solid = useMemo(() => doc.nodes.filter((n) => n.type !== 'group'), [doc.nodes]);
   useEffect(() => router.current.keep(new Set(doc.edges.map((e) => e.id))), [doc.edges]);
+  // Couples on top: a click on the dot chooses them, not one of their children.
+  const kin = useMemo(() => kinLines(doc).sort((a, b) => Number(a.edges[0].kin === 'partner') - Number(b.edges[0].kin === 'partner')), [doc]);
+  const people = useMemo(() => doc.nodes.filter(isPerson), [doc.nodes]);
+  const findPicture = useMemo(() => pictureFinder(entries), [entries]);
+  const marks = useMemo(() => yearsOfPeople(people, notes), [people, notes, worldTime.lives]); // eslint-disable-line react-hooks/exhaustive-deps
   const visiblePaths = useMemo(
     () =>
       doc.edges.flatMap((edge) => {
+        if (edge.kin) return [];
         const a = byId.get(edge.fromNode);
         const b = byId.get(edge.toNode);
         if (!a || !b) return [];
@@ -1179,8 +1287,15 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
   const anchorBox = boundsOf(sel.nodes.length ? sel.nodes : sel.edges.flatMap((e) => [byId.get(e.fromNode), byId.get(e.toNode)]).filter((n): n is CanvasNode => Boolean(n)));
   const showTools = anchorBox && !busy && !readOnly && !menu && slide === null && !openMap;
 
-  const card = (n: CanvasNode) => (
+  const card = (n: CanvasNode) => {
+    const who = n.person ? personLook(n, notes, findPicture) : undefined;
+    const year = worldTime.year;
+    return (
     <BoardCard
+      name={who?.name}
+      about={who?.about}
+      picture={who?.picture}
+      away={Boolean(who?.life && year !== null && (year < who.life[0] || year > who.life[1]))}
       key={n.id}
       node={n}
       selected={selected.has(n.id)}
@@ -1192,7 +1307,8 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
       backlinks={backlinks}
       actions={cardActions}
     />
-  );
+    );
+  };
   const spacing = CANVAS_GRID * 2 * view.zoom * (view.zoom < 0.3 ? 4 : view.zoom < 0.6 ? 2 : 1);
   const title = linkName(getPosixBasename(canvasPath));
 
@@ -1223,6 +1339,12 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
               </i>
             ))}
           </span>
+        )}
+        {people.length > 0 && (
+          <button className={`tool-text${worldTime.shown ? ' active' : ''}`} aria-pressed={worldTime.shown} title="Show who is alive in a year" onClick={() => worldTime.show(!worldTime.shown)}>
+            <Clock size={15} />
+            <span>Year</span>
+          </button>
         )}
         <MenuButton title="Save or copy as a picture or PDF" className="tool-text" align="right" icon={<><Download size={15} /><span>{exporting ? 'Exporting…' : 'Export'}</span></>}>
           {(close) =>
@@ -1277,16 +1399,27 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => void onDrop(e)}
       >
-        <div className={`bd-world${glide ? ' glide' : ''}${view.zoom < 0.22 ? ' far' : ''}`} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
+        <div className={`bd-world${glide ? ' glide' : ''}${settling ? ' settle' : ''}${view.zoom < 0.22 ? ' far' : ''}`} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
           {visible.filter((n) => n.type === 'group').map(card)}
           <svg className="bd-edges">
             {visiblePaths.map(({ edge, points }) => (
               <BoardEdge key={edge.id} edge={edge} points={points} selected={selected.has(edge.id)} />
             ))}
+            {kin.map((l) => (
+              <FamilyLine key={l.id} line={l} selected={selected.has(l.id)} />
+            ))}
             {draft && <DraftEdge points={draft.points} />}
           </svg>
           {visible.filter((n) => n.type !== 'group').map(card)}
           {visiblePaths.map(({ edge, points }) => edge.label && <BoardLabel key={edge.id} edge={edge} points={points} />)}
+          {kin.map(
+            (l) =>
+              l.label && (
+                <div key={`${l.id}-label`} className="bd-label" style={{ left: l.labelAt.x, top: l.labelAt.y, ...boardTint(l.edges[0].color) }}>
+                  {l.label}
+                </div>
+              )
+          )}
           {guides.map((g, i) => (
             <div
               key={i}
@@ -1406,6 +1539,43 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
                 setMenu({ mode: 'map', x: n.x * view.zoom + view.x, y: n.y * view.zoom + view.y, connect: false, at: { x: n.x, y: n.y }, edit: n.id });
               }}
               onDelete={removeSelected}
+              onRelative={(as) => {
+                const n = sel.nodes[0];
+                const e = sel.edges[0];
+                if (n) relative(n.id, as);
+                else if (e) relative(e.fromNode, 'child', e.toNode);
+              }}
+              onPortrait={(remove) => {
+                const n = sel.nodes[0];
+                if (remove) apply(mapNodes(new Set([n.id]), ({ portrait: _p, ...x }) => x));
+                else void pickPortrait(n.id);
+              }}
+              onPersonNote={() => {
+                const n = sel.nodes[0];
+                setMenu({ mode: 'person', x: n.x * view.zoom + view.x, y: n.y * view.zoom + view.y, connect: false, at: { x: n.x, y: n.y }, edit: n.id });
+              }}
+              onRelativesFromNote={() => {
+                const n = sel.nodes[0];
+                if (n.file) relativesFrom(n.file, { x: n.x, y: n.y });
+              }}
+              onPerson={(on) =>
+                apply({
+                  ...mapNodes(selRef.current, (n) => {
+                    if (!on) return (({ person: _p, portrait: _q, ...x }) => x)(n);
+                    if (n.type !== 'text' && n.type !== 'file') return n;
+                    const e = canvasElement('person');
+                    return (({ shape: _s, style: _y, ...x }) => ({ ...x, person: true, width: e.width, height: e.height }))(n);
+                  }),
+                  // Between cards, a line of a family is an ordinary one again.
+                  edges: on ? docRef.current.edges : docRef.current.edges.map((x) => (x.kin && (selRef.current.has(x.fromNode) || selRef.current.has(x.toNode)) ? (({ kin: _k, ...o }) => o)(x) : x)),
+                })
+              }
+              onArrangeFamily={() => applyFamily(layoutFamilies(docRef.current, sel.nodes.map((n) => n.id)))}
+              freeFamilies={doc.freeFamilies === true}
+              onFreeFamilies={(free) => {
+                const { freeFamilies: _f, ...rest } = docRef.current;
+                show(free ? { ...rest, freeFamilies: true } : rest);
+              }}
             />
           </div>
         )}
@@ -1471,6 +1641,12 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
           </div>
         )}
       </div>
+
+      {worldTime.shown && slide === null && people.length > 0 && (
+        <div className="time-foot">
+          <TimeBar className="below" marks={marks} />
+        </div>
+      )}
 
       {slide !== null && (
         <div className="bd-show">

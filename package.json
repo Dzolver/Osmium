@@ -1,6 +1,6 @@
 {
   "name": "osmium",
-  "version": "0.34.0",
+  "version": "0.35.0",
   "description": "Local-first desktop Markdown knowledge and world-building workspace",
   "license": "AGPL-3.0-only",
   "author": {
@@ -278,7 +278,7 @@
     "codemirror": "^6.0.1",
     "d3-force": "^3.0.0",
     "dompurify": "^3.5.1",
-    "electron": "^34.2.0",
+    "electron": "^45.8.3",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.25.0",
     "fflate": "0.8.4",
@@ -305,7 +305,7 @@
     "zod": "^3.25.76"
   },
   "osmium": {
-    "minInstallerVersion": "0.9.0",
+    "minInstallerVersion": "0.35.0",
     "livePatch": false
   }
 }

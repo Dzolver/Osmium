@@ -272,7 +272,10 @@ const Overlay: React.FC<OverlayProps> = (p) => {
   const tip = useRef('');
   if (engine.tip) tip.current = engine.tip;
   const other = p.maps.filter((m) => m.toLowerCase() !== engine.file.path.toLowerCase());
-  useEffect(() => dock.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [engine.tool]);
+  useEffect(() => {
+    // In braces: scrolling returns a promise since Chromium 14x, which React would call as a clean-up.
+    dock.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [engine.tool]);
   return (
     <>
       <div className="map-top">

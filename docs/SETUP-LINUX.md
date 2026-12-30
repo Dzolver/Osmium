@@ -125,7 +125,7 @@ Electron on Linux requires standard GTK3/NSS/ALSA runtime libraries:
 ## 4. Building from Source on Linux
 
 ```bash
-# Install Node.js 20+ (e.g. via nvm or distro repo)
+# Install Node.js 22+ (e.g. via nvm or distro repo)
 git clone <your-repo-url> Osmium && cd Osmium
 npm install
 

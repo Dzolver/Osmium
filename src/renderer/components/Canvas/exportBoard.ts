@@ -1,15 +1,19 @@
 /** Draws a moodboard as a picture or a PDF, without the screen: any size, nothing cut off. */
 import { boundsOf, framesInOrder, isInside, textStyleOf, type Box } from '../../../shared/canvas/canvasDoc';
+import { kinLines } from '../../../shared/canvas/family';
 import { drawEdge, EdgeRouter } from '../../../shared/canvas/canvasRoute';
 import { resolveFont } from '../../../shared/fonts';
 import type { CanvasDocument, CanvasNode, ParsedNote, VaultSnapshot } from '../../../shared/types';
 import { linkName } from '../Kanban/kanbanParts';
 import { boardHex, paperHex } from './boardLook';
 import { noteMapData } from './noteMapData';
+import { initials, personLook } from './people';
 
 export interface ExportLook {
   notes: Record<string, ParsedNote>;
   backlinks: VaultSnapshot['backlinksByTarget'];
+  /** Finds a picture that a note shows. */
+  picture?: (target: string) => string | undefined;
 }
 type Rgb = [number, number, number];
 
@@ -59,10 +63,10 @@ export function wrapText(text: string, width: number, measure: (s: string) => nu
   return out;
 }
 
-async function loadImages(nodes: CanvasNode[]): Promise<Map<string, ImageBitmap>> {
+async function loadImages(files: string[]): Promise<Map<string, ImageBitmap>> {
   const out = new Map<string, ImageBitmap>();
   await Promise.all(
-    [...new Set(nodes.filter((n) => n.type === 'image' && n.file).map((n) => n.file!))].map(async (file) => {
+    [...new Set(files)].map(async (file) => {
       try {
         const blob = await (await fetch(window.osmium.getAssetUrl(file))).blob();
         if (/svg/.test(blob.type) || /\.svg$/i.test(file)) {
@@ -109,7 +113,8 @@ export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook
 
   const inView = (n: Box) => n.x < area.x + area.width && n.x + n.width > area.x && n.y < area.y + area.height && n.y + n.height > area.y;
   const nodes = doc.nodes.filter(inView);
-  const images = await loadImages(nodes);
+  const who = new Map(nodes.filter((n) => n.person).map((n) => [n.id, personLook(n, look.notes, look.picture ?? (() => undefined))]));
+  const images = await loadImages([...nodes.filter((n) => n.type === 'image' && n.file).map((n) => n.file!), ...[...who.values()].flatMap((w) => w.picture ?? [])]);
   const fonts = new Set(nodes.map((n) => resolveFont(n.style?.font)?.stack).filter((f): f is string => Boolean(f)));
   await Promise.all([...fonts].flatMap((f) => [`400 16px ${f}`, `700 16px ${f}`].map((s) => document.fonts.load(s).catch(() => []))));
 
@@ -173,7 +178,39 @@ export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook
     }
     const textColor: Rgb = paper ? [26, 26, 26] : ink;
     ctx.clip();
-    if (n.type === 'image' && n.file) {
+    const person = who.get(n.id);
+    if (person) {
+      const r = 30;
+      const cx = n.x + 10 + r;
+      const cy = n.y + n.height / 2;
+      const img = person.picture ? images.get(person.picture) : undefined;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      if (!eink) (ctx.fillStyle = css(mix(c ?? soft, up, 0.22))), ctx.fill();
+      ctx.save();
+      ctx.clip();
+      if (img) {
+        const k = Math.max((r * 2) / img.width, (r * 2) / img.height);
+        ctx.drawImage(img, cx - (img.width * k) / 2, cy - r - (img.height * k - r * 2) * 0.2, img.width * k, img.height * k);
+      }
+      ctx.restore();
+      if (eink) (ctx.strokeStyle = css(ink)), ctx.stroke();
+      if (!img) {
+        ctx.font = `600 19px ${uiFont}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = css(mix(c ?? soft, ink, 0.72));
+        ctx.fillText(initials(person.name), cx, cy + 1);
+      }
+      ctx.restore();
+      const w = n.width - 94;
+      ctx.font = `600 15px ${uiFont}`;
+      const rows = wrapText(person.name || 'Unknown', w, (t) => ctx.measureText(t).width).slice(0, 2);
+      let y = cy - (rows.length * 19 + (person.about ? 18 : 0)) / 2 + 14.5;
+      for (const row of rows) line(row.text, n.x + 82, y, 15, w, ink, 600), (y += 19);
+      if (person.about) line(person.about, n.x + 82, y + 0.5, 12.5, w, soft);
+    } else if (n.type === 'image' && n.file) {
       const img = images.get(n.file);
       if (img) {
         const k = Math.max(n.width / img.width, n.height / img.height);
@@ -249,7 +286,20 @@ export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook
   const solid = doc.nodes.filter((n) => n.type !== 'group');
   const router = new EdgeRouter();
   const labels: Array<() => void> = [];
+  const tag = (text: string, x: number, y: number, color: Rgb) => {
+    ctx.font = `500 12.5px ${uiFont}`;
+    const w = ctx.measureText(text).width + 16;
+    ctx.fillStyle = css(bg);
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, y - 11, w, 22, 6);
+    ctx.fill();
+    ctx.fillStyle = css(color);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y);
+  };
   for (const e of doc.edges) {
+    if (e.kin) continue;
     const points = router.route(e, all, solid);
     if (!points) continue;
     const d = drawEdge(e, points);
@@ -267,18 +317,23 @@ export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook
       ctx.fill();
     }
     if (e.label)
-      labels.push(() => {
-        ctx.font = `500 12.5px ${uiFont}`;
-        const w = ctx.measureText(e.label!).width + 16;
-        ctx.fillStyle = css(bg);
-        ctx.beginPath();
-        ctx.roundRect(d.label.x - w / 2, d.label.y - 11, w, 22, 6);
-        ctx.fill();
-        ctx.fillStyle = css(tint(e) ?? ink);
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(e.label!, d.label.x, d.label.y);
-      });
+      labels.push(() => tag(e.label!, d.label.x, d.label.y, tint(e) ?? ink));
+  }
+  for (const l of kinLines(doc)) {
+    const e = l.edges[0];
+    const c = tint(e) ?? (eink ? ink : soft);
+    ctx.strokeStyle = ctx.fillStyle = css(c);
+    ctx.lineWidth = e.thick ? 4 : 2.25;
+    ctx.setLineDash(e.dash ? [ctx.lineWidth * 3, ctx.lineWidth * 2.6] : []);
+    ctx.lineCap = 'round';
+    ctx.stroke(new Path2D(l.path));
+    ctx.setLineDash([]);
+    if (l.dot) {
+      ctx.beginPath();
+      ctx.arc(l.dot.x, l.dot.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (l.label) labels.push(() => tag(l.label!, l.labelAt.x, l.labelAt.y, tint(e) ?? ink));
   }
   nodes.filter((n) => n.type !== 'group').forEach(drawNode);
   labels.forEach((l) => l());

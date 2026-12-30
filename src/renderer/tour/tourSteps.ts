@@ -351,6 +351,16 @@ export const WORLD_STEPS: TourStep[] = [
     more: [shot('map-travel')],
   },
   {
+    id: 'world-family',
+    part: 'Your world',
+    title: 'Draw the family tree',
+    body: [
+      'On a moodboard, press `P` for a person. The dots around them add a parent, a partner or a child, and the tree arranges itself.',
+      'People can be notes: their name, dates and picture show on the card. Osmium can also build a tree from `parents` and `partner` in your notes.',
+    ],
+    shot: shot('family'),
+  },
+  {
     id: 'world-eras',
     part: 'Its time',
     title: 'Give it a history',

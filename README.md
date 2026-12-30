@@ -40,6 +40,19 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.35.0
+
+- **New: family trees.** On a moodboard, press P to add a person. Click the dots around them to add a parent, a partner or a child. The tree arranges itself by generation. The example world has one: House Vance.
+- **New: people from your notes.** A person can be a note: the card shows its name, dates and first picture. “Family tree from notes” builds a tree from parents, partner and children in the details of notes.
+- **New: who is alive.** On a board with people, the Year button fades everyone who isn’t alive in that year. It is the same year as on maps, in Chronology and in Strata.
+- **New: lines between people.** Click a line to dash it, color it or label it. Drag from a dot to someone else to connect them. Drag brothers and sisters into another order, then choose Arrange the family.
+- **Changed: newer engine.** Osmium now runs on Electron 45 instead of 34, with the security updates since then. On a Mac it needs macOS 13 or newer. This update is a full installer.
+- **Fixed: Claude and maps.** Some apps could not load Claude’s map tool (osmium_map). It works now. osmium_canvas can also make family trees.
+
+![The family tree of House Vance on a moodboard](src/renderer/tour/shots/family.webp)
+
+Guide: [docs/MOODBOARD.md](docs/MOODBOARD.md#family-trees).
+
 ## What's new in 0.34.0
 
 - **New: a time scale on maps.** The clock at the top of a map opens it. Pick a year and change the map: places, roads, borders, stamps, text and land count from that year on. Press Always to change it for all years.
@@ -269,7 +282,7 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 
 ## Development
 
-Requires Node.js 20+.
+Requires Node.js 22+.
 
 ```bash
 npm install              # dependencies

@@ -1,10 +1,11 @@
 import React, { useLayoutEffect, useRef } from 'react';
-import { ExternalLink, FileText, Network } from 'lucide-react';
+import { ExternalLink, FileText, Network, UserRound } from 'lucide-react';
 import { SIDES } from '../../../shared/canvas/canvasRoute';
 import type { CanvasNode, ParsedNote, VaultSnapshot } from '../../../shared/types';
 import { linkName } from '../Kanban/kanbanParts';
 import { boardTint, textCss } from './boardLook';
 import { NoteMap } from './NoteMap';
+import { initials } from './people';
 
 export interface CardActions {
   /** The text while typing, and the height it needs. */
@@ -25,7 +26,15 @@ interface Props {
   notes: Record<string, ParsedNote>;
   backlinks: VaultSnapshot['backlinksByTarget'];
   actions: CardActions;
+  /** Of a person: apart, so that the card is only drawn again when one of them changes. */
+  name?: string;
+  about?: string;
+  picture?: string;
+  /** Not alive in the year that is shown. */
+  away?: boolean;
 }
+
+const DOTS = { top: 'Add a parent, or drag to one', bottom: 'Add a child, or drag to one', left: 'Add a partner, or drag to one', right: 'Add a partner, or drag to one' };
 
 const EditableText: React.FC<{ node: CanvasNode; value: string; hint: string; editing: boolean; style: React.CSSProperties; actions: CardActions }> = ({
   node, value, hint, editing, style, actions,
@@ -82,13 +91,13 @@ const EditableText: React.FC<{ node: CanvasNode; value: string; hint: string; ed
 };
 const InitialText = React.memo<{ text: string }>(({ text }) => <>{text}</>, () => true);
 
-export const BoardCard: React.FC<Props> = React.memo(({ node, selected, single, editing, target, hints, notes, backlinks, actions }) => {
-  const shape = node.type === 'text' ? node.shape ?? 'card' : node.type;
+export const BoardCard: React.FC<Props> = React.memo(({ node, selected, single, editing, target, hints, notes, backlinks, actions, name, about, picture, away }) => {
+  const shape = node.person ? 'person' : node.type === 'text' ? node.shape ?? 'card' : node.type;
   const note = node.file ? notes[node.file] : undefined;
   const hub = node.files?.[0];
   return (
     <div
-      className={`bd-card ${shape}${selected ? ' sel' : ''}${single ? ' single' : ''}${target ? ' target' : ''}${node.color && node.color !== 'default' ? ' tinted' : ''}`}
+      className={`bd-card ${shape}${selected ? ' sel' : ''}${single ? ' single' : ''}${target ? ' target' : ''}${away ? ' away' : ''}${node.color && node.color !== 'default' ? ' tinted' : ''}`}
       data-node={node.id}
       style={{ left: node.x, top: node.y, width: node.width, height: node.height, ...boardTint(node.color) }}
     >
@@ -98,13 +107,33 @@ export const BoardCard: React.FC<Props> = React.memo(({ node, selected, single, 
             <path d="M50 0L100 50 50 100 0 50Z" vectorEffect="non-scaling-stroke" />
           </svg>
         )}
-        {node.type === 'text' && (
+        {node.person && (
+          <>
+            <div className="bd-portrait" aria-hidden="true">
+              {picture ? <img src={window.osmium.getAssetUrl(picture)} alt="" draggable={false} loading="lazy" /> : initials(name ?? '') || <UserRound size={24} />}
+            </div>
+            {node.type === 'text' && editing ? (
+              <EditableText node={node} value={node.text ?? ''} hint="Name" editing style={{}} actions={actions} />
+            ) : (
+              <div className="bd-who">
+                <b>{name || 'Unknown'}</b>
+                {about && <span>{about}</span>}
+              </div>
+            )}
+            {node.type === 'file' && node.file && (
+              <button className="icon-btn" title="Open this note" aria-label={`Open the note of ${name}`} onClick={() => actions.onOpen(node.file!)}>
+                <ExternalLink size={13} />
+              </button>
+            )}
+          </>
+        )}
+        {node.type === 'text' && !node.person && (
           <EditableText node={node} value={node.text ?? ''} hint="Double-click to write" editing={editing} style={textCss(node)} actions={actions} />
         )}
         {node.type === 'group' && (
           <EditableText node={node} value={node.label ?? ''} hint="Name this frame" editing={editing} style={{ fontSize: node.style?.size }} actions={actions} />
         )}
-        {node.type === 'file' && (
+        {node.type === 'file' && !node.person && (
           <>
             <header>
               <FileText size={14} />
@@ -141,7 +170,7 @@ export const BoardCard: React.FC<Props> = React.memo(({ node, selected, single, 
         )}
       </div>
       {SIDES.map((side) => (
-        <div key={side} className={`bd-dot ${side}`} data-side={side} title={hints ? 'Click to add the next one, drag to connect' : undefined} />
+        <div key={side} className={`bd-dot ${side}`} data-side={side} title={node.person ? DOTS[side] : hints ? 'Click to add the next one, drag to connect' : undefined} />
       ))}
       <div className="bd-resize" />
     </div>

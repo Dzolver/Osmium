@@ -648,6 +648,13 @@ export interface CanvasNode {
   label?: string;
   /** Notes in the middle of a note map. */
   files?: string[];
+  /**
+   * Someone in a family tree (0.35), for `text` (the name, then a line such as "1152 – 1190") and `file`
+   * (their note). A field of its own, so that older versions keep it and show a card.
+   */
+  person?: boolean;
+  /** Picture of a person: a path in the vault. */
+  portrait?: string;
   /** When this item last changed; the newer copy wins when two people edit at once. */
   mod?: number;
 }
@@ -666,6 +673,8 @@ export interface CanvasEdge {
   path?: 'straight' | 'curve';
   dash?: boolean;
   thick?: boolean;
+  /** A line of a family tree (0.35): partners, or from a parent to a child. */
+  kin?: 'partner' | 'child';
   mod?: number;
 }
 
@@ -699,6 +708,8 @@ export interface CanvasDocument {
   edges: CanvasEdge[];
   /** Ids of deleted items and when, so a copy that arrives late doesn't bring them back. */
   gone?: Record<string, number>;
+  /** Families stay where people put them, also when someone is added (0.35). */
+  freeFamilies?: boolean;
   /** Written by versions before 0.19; the view is now kept per person. */
   viewport?: {
     x: number;

@@ -29,7 +29,8 @@ export interface MapToolHelpers {
   fail: (message: string) => Result;
 }
 
-const xy = z.tuple([z.number(), z.number()]);
+// Lists of a fixed length, not z.tuple(): that becomes `items: [..]`, which Claude's API refuses with the whole tool.
+const xy = z.array(z.number()).length(2) as unknown as z.ZodType<[number, number]>;
 const where = z.union([z.string(), xy]).describe('The name of a place on this map, or [x, y].');
 const strokes = { points: z.array(xy).min(1).max(400).describe('Path of the brush, map pixels.'), radius: z.number().min(4).max(2000), shape: z.enum(['smooth', 'rough', 'jagged', 'islands']).optional().describe('Edge of the brush. Land and terrain: rough unless set') };
 
@@ -174,7 +175,7 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
         from: where.optional().describe('route'),
         to: where.optional().describe('route'),
         sea: z.boolean().optional().describe('route: by sea'),
-        area: z.tuple([z.number(), z.number(), z.number().positive(), z.number().positive()]).optional().describe('picture: left, top, width, height in map pixels; the whole map unless set'),
+        area: (z.array(z.number()).length(4) as unknown as z.ZodType<[number, number, number, number]>).optional().describe('picture: left, top, width, height in map pixels; the whole map unless set'),
         width: z.number().int().min(200).max(1600).optional().describe('picture: width in pixels, 1100 unless set'),
         paper: z.enum(MAP_PAPERS.map((p) => p.id) as [MapPaper, ...MapPaper[]]).optional(),
         coastShadow: z.number().min(0).max(100).optional().describe('Extra shadow along the coasts; 0 is standard'),

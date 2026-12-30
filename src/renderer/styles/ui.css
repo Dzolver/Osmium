@@ -2960,6 +2960,107 @@ html[data-mode='light'] .bd-body {
   border-radius: 3px;
 }
 
+/* People (0.35) */
+.bd-card.person > .bd-body {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px 0 10px;
+}
+.bd-portrait {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  overflow: hidden;
+  font-size: 19px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--card, var(--text-secondary)) 72%, var(--text-primary));
+  background: color-mix(in srgb, var(--card, var(--text-secondary)) 22%, var(--bg-elevated));
+  border-radius: 50%;
+}
+.bd-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 20%;
+}
+.bd-who,
+.bd-card.person .bd-text {
+  flex: 1;
+  min-width: 0;
+  max-height: 100%;
+  overflow: hidden;
+}
+.bd-who > b {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.bd-who > span {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bd-card.person .bd-text {
+  padding: 8px 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.bd-card.person .bd-text::first-line {
+  font-size: 15px;
+  font-weight: 600;
+}
+.bd-card.person .bd-body > .icon-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  opacity: 0;
+}
+.bd-card.person:hover .bd-body > .icon-btn,
+.bd-card.person .bd-body > .icon-btn:focus-visible {
+  opacity: 1;
+  background: var(--bg-elevated);
+}
+.bd-card.away > .bd-body {
+  opacity: 0.32;
+}
+html[data-motion='on'] .bd-card.person > .bd-body {
+  transition: opacity 0.35s ease;
+}
+html[data-motion='on'] .bd-world.settle .bd-card {
+  transition: left 0.42s cubic-bezier(0.2, 0.7, 0.2, 1), top 0.42s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes kin-in {
+  from {
+    opacity: 0;
+  }
+}
+html[data-motion='on'] .bd-world.settle .bd-edge.kin {
+  animation: kin-in 0.46s ease-in;
+}
+.bd-edge.kin circle {
+  fill: var(--stroke);
+}
+.bd-add {
+  flex: none;
+  margin: 0 2px;
+  color: var(--text-secondary);
+}
+
 /* Arrows */
 .bd-edges {
   position: absolute;
@@ -3376,6 +3477,21 @@ html[data-appearance='eink'] .bd-card.group .bd-text,
 html[data-appearance='eink'] .bd-label {
   color: var(--text-primary);
 }
+html[data-appearance='eink'] .bd-portrait {
+  color: var(--text-primary);
+  background: none;
+  border: 1.5px solid var(--text-primary);
+}
+html[data-appearance='eink'] .bd-portrait img {
+  filter: grayscale(1);
+}
+html[data-appearance='eink'] .bd-card.away > .bd-body {
+  border-style: dashed;
+  opacity: 1;
+}
+html[data-appearance='eink'] .bd-card.away .bd-who {
+  text-decoration: line-through;
+}
 html[data-appearance='eink'] .bd-diamond path {
   fill: var(--bg-editor);
   stroke: var(--text-primary);
@@ -3454,7 +3570,7 @@ html[data-appearance='eink'] .bd-show {
 .bd-world.far .bd-body {
   box-shadow: none;
 }
-.bd-world.far :is(.bd-text, .bd-label, .bd-map text, .bd-body > p, .bd-body > small) {
+.bd-world.far :is(.bd-text, .bd-label, .bd-who, .bd-map text, .bd-body > p, .bd-body > small) {
   visibility: hidden;
 }
 

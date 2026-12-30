@@ -2,10 +2,11 @@ import React, { useLayoutEffect, useRef } from 'react';
 import {
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignJustify, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical,
   ArrowDownToLine, ArrowLeftRight, ArrowUpToLine, Bold, Check, Copy, FilePlus2, Frame, Italic, LayoutGrid, MoreHorizontal, Strikethrough, Trash2, FoldVertical,
-  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, BringToFront, SendToBack, Network,
+  AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, BringToFront, SendToBack, Network, FileText, ImageOff, ImagePlus, Plus, Square, UserRound, UserRoundPlus, Users,
 } from 'lucide-react';
 import { CANVAS_CARD_COLORS } from '../../../shared/constants';
 import { CANVAS_FONT_SIZES, textStyleOf } from '../../../shared/canvas/canvasDoc';
+import type { Relative } from '../../../shared/canvas/family';
 import { resolveFont } from '../../../shared/fonts';
 import type { CanvasEdge, CanvasNode, CanvasShape, CanvasTextStyle } from '../../../shared/types';
 import { FontPicker } from '../Common/FontPicker';
@@ -32,11 +33,29 @@ interface Props {
   onMakeNote: () => void;
   onEditMap: () => void;
   onDelete: () => void;
+  /** Add a relative to the chosen person, or a child to the chosen couple. */
+  onRelative: (as: Relative) => void;
+  onPortrait: (remove?: boolean) => void;
+  onPersonNote: () => void;
+  onRelativesFromNote: () => void;
+  onPerson: (on: boolean) => void;
+  onArrangeFamily: () => void;
+  /** Whether families arrange themselves. */
+  freeFamilies: boolean;
+  onFreeFamilies: (free: boolean) => void;
 }
 
 const SHAPES: Array<[CanvasShape, string]> = [
   ['card', 'Card'], ['step', 'Step'], ['decision', 'Decision'], ['pill', 'Start or end'], ['ellipse', 'Ellipse'], ['sticky', 'Sticky note'], ['plain', 'Text'],
 ];
+
+const RELATIVES: Array<[Relative, string, string]> = [
+  ['parent', 'Parent', 'Add a parent. The upper dot does the same'],
+  ['partner', 'Partner', 'Add a partner. The dots on the sides do the same'],
+  ['child', 'Child', 'Add a child. The lower dot does the same'],
+  ['sibling', 'Sibling', 'Add a brother or sister'],
+];
+const NoCheck = (() => <i className="bd-nocheck" />) as unknown as typeof Bold;
 
 const ALIGN = [
   ['left', 'Align left', AlignLeft],
@@ -61,11 +80,15 @@ const Tool: React.FC<{ title: string; on?: boolean; onClick: () => void; childre
 export const BoardToolbar: React.FC<Props> = (p) => {
   const box = useRef<HTMLDivElement>(null);
   const { nodes, edges, anchor, stage } = p;
-  const texts = nodes.filter((n) => n.type === 'text');
+  const texts = nodes.filter((n) => n.type === 'text' && !n.person);
+  const person = nodes.length === 1 && nodes[0].person ? nodes[0] : undefined;
+  const people = nodes.filter((n) => n.person);
   const lines = nodes.length === 0;
   const first = nodes[0] ?? edges[0];
   const text = texts[0] && textStyleOf(texts[0]);
   const edge = edges[0];
+  const kin = lines && Boolean(edge?.kin);
+  const couple = kin && edges.length === 1 && edge.kin === 'partner';
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -112,6 +135,30 @@ export const BoardToolbar: React.FC<Props> = (p) => {
           </div>
         )}
       </MenuButton>
+
+      {person && (
+        <>
+          <i className="bd-sep" />
+          <Plus size={14} className="bd-add" />
+          {RELATIVES.map(([as, name, title]) => (
+            <button key={as} className="tool-text" title={title} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onRelative(as)}>
+              {name}
+            </button>
+          ))}
+          <i className="bd-sep" />
+          <Tool title={person.portrait ? 'Choose another picture' : 'Choose a picture'} onClick={() => p.onPortrait()}>
+            <ImagePlus size={15} />
+          </Tool>
+        </>
+      )}
+      {couple && (
+        <>
+          <i className="bd-sep" />
+          <button className="tool-text" title="A child of these two" onClick={() => p.onRelative('child')}>
+            <Plus size={14} /> <span>Child</span>
+          </button>
+        </>
+      )}
 
       {text && (
         <>
@@ -177,7 +224,7 @@ export const BoardToolbar: React.FC<Props> = (p) => {
       {lines && edge && (
         <>
           <i className="bd-sep" />
-          <MenuButton title="Path" className="tool-text" icon={<span>{edge.path === 'curve' ? 'Curved' : edge.path === 'straight' ? 'Straight' : 'Right angles'}</span>}>
+          {!kin && <MenuButton title="Path" className="tool-text" icon={<span>{edge.path === 'curve' ? 'Curved' : edge.path === 'straight' ? 'Straight' : 'Right angles'}</span>}>
             {(close) =>
               (
                 [
@@ -198,8 +245,8 @@ export const BoardToolbar: React.FC<Props> = (p) => {
                 </MenuItem>
               ))
             }
-          </MenuButton>
-          <Tool title="Dashed" on={edge.dash} onClick={() => p.onEdge({ dash: !edge.dash || undefined })}>
+          </MenuButton>}
+          <Tool title={kin ? 'Dashed, for example for an adopted child or partners who parted' : 'Dashed'} on={edge.dash} onClick={() => p.onEdge({ dash: !edge.dash || undefined })}>
             <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4">
               <path d="M2 12h5M10 12h5M18 12h4" />
             </svg>
@@ -209,6 +256,7 @@ export const BoardToolbar: React.FC<Props> = (p) => {
               <path d="M2 12h20" />
             </svg>
           </Tool>
+          {!kin && <>
           <i className="bd-sep" />
           <Tool title="Arrowhead at the start" on={edge.fromEnd === 'arrow'} onClick={() => p.onEdge({ fromEnd: edge.fromEnd === 'arrow' ? undefined : 'arrow' })}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -223,7 +271,8 @@ export const BoardToolbar: React.FC<Props> = (p) => {
           <Tool title="Turn around" onClick={() => p.onEdge('flip')}>
             <ArrowLeftRight size={15} />
           </Tool>
-          {edges.length === 1 && (
+          </>}
+          {(edges.length === 1 || kin) && (
             <input
               className="low-input bd-label-input"
               key={edge.id}
@@ -259,6 +308,7 @@ export const BoardToolbar: React.FC<Props> = (p) => {
               );
               return (
                 <>
+                  {people.length > 0 && item('Family tree', Users, p.onArrangeFamily)}
                   {item('Tidy, left to right', LayoutGrid, () => p.onTidy('right'))}
                   {item('Tidy, top to bottom', LayoutGrid, () => p.onTidy('down'))}
                   <hr />
@@ -293,6 +343,14 @@ export const BoardToolbar: React.FC<Props> = (p) => {
             );
             return (
               <>
+                {person && item('Arrange the family', Users, p.onArrangeFamily)}
+                {people.length > 0 && item('Families arrange themselves', p.freeFamilies ? NoCheck : Check, () => p.onFreeFamilies(!p.freeFamilies))}
+                {person && <hr />}
+                {person && item(person.type === 'file' ? 'Choose another note…' : 'Choose their note…', FileText, p.onPersonNote)}
+                {person?.type === 'file' && item('Add relatives from their note', UserRoundPlus, p.onRelativesFromNote)}
+                {person?.portrait && item('Remove the picture', ImageOff, () => p.onPortrait(true))}
+                {!people.length && nodes.every((n) => n.type === 'text' || n.type === 'file') && item(nodes.length > 1 ? 'Turn into people' : 'Turn into a person', UserRound, () => p.onPerson(true))}
+                {people.length > 0 && item(people.length > 1 ? 'Turn into cards' : 'Turn into a card', Square, () => p.onPerson(false))}
                 {nodes.length === 1 && nodes[0].type === 'text' && item('Turn into a note', FilePlus2, p.onMakeNote)}
                 {nodes.length === 1 && nodes[0].type === 'map' && item('Choose other notes…', Network, p.onEditMap)}
                 {item('Put in a frame', Frame, p.onFrame)}

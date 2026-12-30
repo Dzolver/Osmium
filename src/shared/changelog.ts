@@ -19,6 +19,49 @@ export interface ReleaseNoteEntry {
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.35.0',
+    date: '2026-12-30',
+    title: 'Family trees',
+    highlights: [
+      {
+        category: 'New: family trees',
+        description:
+          'On a moodboard, press P to add a person. Click the dots around them to add a parent, a partner or a child. The tree arranges itself by generation. The example world has one: House Vance.',
+        shots: ['0.35.0-tree-1', '0.35.0-tree-2', '0.35.0-tree-3', 'family'],
+      },
+      {
+        category: 'New: people from your notes',
+        description:
+          'A person can be a note: the card shows its name, dates and first picture. “Family tree from notes” builds a tree from parents, partner and children in the details of notes.',
+        shots: ['0.35.0-notes'],
+      },
+      {
+        category: 'New: who is alive',
+        description:
+          'On a board with people, the Year button fades everyone who isn’t alive in that year. It is the same year as on maps, in Chronology and in Strata.',
+        shots: ['0.35.0-year-1', '0.35.0-year-2', '0.35.0-year-3'],
+      },
+      {
+        category: 'New: lines between people',
+        description:
+          'Click a line to dash it, color it or label it. Drag from a dot to someone else to connect them. Drag brothers and sisters into another order, then choose Arrange the family.',
+        shots: ['0.35.0-line'],
+      },
+      {
+        category: 'Changed: newer engine',
+        description:
+          'Osmium now runs on Electron 45 instead of 34, with the security updates since then. On a Mac it needs macOS 13 or newer. This update is a full installer.',
+        shots: ['workspace'],
+      },
+      {
+        category: 'Fixed: Claude and maps',
+        description:
+          'Some apps could not load Claude’s map tool (osmium_map). It works now. osmium_canvas can also make family trees.',
+        shots: ['map-time-2', 'family'],
+      },
+    ],
+  },
+  {
     version: '0.34.0',
     date: '2026-12-30',
     title: 'Maps over time',

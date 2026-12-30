@@ -1,5 +1,6 @@
 import React from 'react';
 import { drawEdge, type Pt } from '../../../shared/canvas/canvasRoute';
+import type { KinLine } from '../../../shared/canvas/family';
 import type { CanvasEdge } from '../../../shared/types';
 import { boardTint } from './boardLook';
 
@@ -20,6 +21,21 @@ export const BoardEdge = React.memo<{ edge: CanvasEdge; points: Pt[]; selected: 
   );
 });
 BoardEdge.displayName = 'BoardEdge';
+
+/** A line of a family tree. One for a child of two parents, though the board keeps an arrow from each. */
+export const FamilyLine = React.memo<{ line: KinLine; selected: boolean }>(({ line, selected }) => {
+  const e = line.edges[0];
+  const w = e.thick ? 4 : 2.25;
+  return (
+    <g className={`bd-edge kin ${selected ? 'sel' : ''}`} data-edge={line.id} style={boardTint(e.color)}>
+      {selected && <path className="glow" d={line.path} />}
+      <path className="line" d={line.path} strokeWidth={w} strokeDasharray={e.dash ? `${w * 3} ${w * 2.6}` : undefined} />
+      {line.dot && <circle cx={line.dot.x} cy={line.dot.y} r={4.5} />}
+      <path className="grab" d={line.path} />
+    </g>
+  );
+});
+FamilyLine.displayName = 'FamilyLine';
 
 export const BoardLabel = React.memo<{ edge: CanvasEdge; points: Pt[] }>(({ edge, points }) => {
   const { label } = drawEdge(edge, points);

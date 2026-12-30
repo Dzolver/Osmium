@@ -1,7 +1,8 @@
 /** What can be put on a moodboard: names, keys and starting sizes. Used by the board and by Claude's tools. */
 import type { CanvasDocument, CanvasEdge, CanvasNode, CanvasShape } from '../types';
+import { kinEdge, layoutFamily, newPerson, PERSON_H, PERSON_W } from './family';
 
-export type CanvasElementId = CanvasShape | 'group' | 'file' | 'map' | 'image';
+export type CanvasElementId = CanvasShape | 'group' | 'file' | 'map' | 'image' | 'person';
 
 export interface CanvasElement {
   id: CanvasElementId;
@@ -26,6 +27,7 @@ export const CANVAS_ELEMENTS: readonly CanvasElement[] = [
   { id: 'group', name: 'Frame', key: 'F', width: 480, height: 336, words: 'section group slide page present' },
   { id: 'file', name: 'Note', key: 'N', width: 264, height: 144, color: 'teal', words: 'link vault file markdown existing' },
   { id: 'map', name: 'Note map', key: 'M', width: 360, height: 288, words: 'graph links local node connections' },
+  { id: 'person', name: 'Person', key: 'P', width: PERSON_W, height: PERSON_H, words: 'family tree character relative parent child portrait' },
   { id: 'image', name: 'Image', key: 'I', width: 288, height: 216, words: 'picture photo drawing' },
 ];
 
@@ -48,6 +50,7 @@ export function findElements(query: string): CanvasElement[] {
 export function newElement(kind: CanvasElementId, id: string, x: number, y: number, more: Partial<CanvasNode> = {}): CanvasNode {
   const e = canvasElement(kind);
   const box = { id, x, y, width: e.width, height: e.height, ...(e.color ? { color: e.color } : {}) };
+  if (kind === 'person') return newPerson(id, x, y, more);
   if (kind === 'group') return { ...box, type: 'group', label: '', ...more };
   if (kind === 'file' || kind === 'image' || kind === 'map') return { ...box, type: kind, ...more };
   return { ...box, type: 'text', text: '', ...(kind === 'card' ? {} : { shape: kind }), ...more };
@@ -66,6 +69,8 @@ export const CANVAS_TEMPLATES: readonly CanvasTemplate[] = [
   { id: 'mindmap', name: 'Mind map', about: 'One idea with branches' },
   { id: 'storyboard', name: 'Storyboard', about: 'Six frames in order' },
   { id: 'relations', name: 'Relationship map', about: 'Who is connected, and how' },
+  { id: 'family', name: 'Family tree', about: 'Three generations, with partners and children' },
+  { id: 'family-notes', name: 'Family tree from notes…', about: 'From the parents, partner and children in their details' },
   { id: 'compare', name: 'For and against', about: 'Weigh a choice' },
 ];
 
@@ -122,6 +127,23 @@ export function buildTemplate(id: string, newId: () => string): Pick<CanvasDocum
     link(a, 'right', b, 'left', { label: 'rivals', fromEnd: 'arrow', color: 'rose' });
     link(a, 'bottom', c, 'left', { label: 'leads' });
     link(b, 'bottom', c, 'right', { label: 'owes money', dash: true });
+  } else if (id === 'family') {
+    const who = (text: string, x: number, more: Partial<CanvasNode> = {}) => add('person', x, 0, { text, ...more });
+    const [a, b, c, d] = ['Grandmother', 'Grandfather', 'Grandmother', 'Grandfather'].map((t, i) => who(t, i * 300));
+    const aunt = who('Aunt', 0);
+    const mother = who('Mother', 400, { color: 'amber' });
+    const father = who('Father', 700, { color: 'amber' });
+    const kids = ['Eldest', 'Second', 'Youngest'].map((t, i) => who(t, 300 + i * 250, { color: 'teal' }));
+    const kin = (k: 'partner' | 'child', from: CanvasNode, to: CanvasNode) => edges.push(kinEdge(newId(), k, from.id, to.id));
+    kin('partner', a, b);
+    kin('partner', c, d);
+    kin('partner', mother, father);
+    for (const p of [a, b]) for (const t of [aunt, mother]) kin('child', p, t);
+    for (const p of [c, d]) kin('child', p, father);
+    for (const p of [mother, father]) for (const t of kids) kin('child', p, t);
+    const done = layoutFamily({ nodes, edges }, a.id).nodes;
+    const x = Math.min(...done.map((n) => n.x));
+    return { nodes: done.map((n) => ({ ...n, x: n.x - x })), edges };
   } else if (id === 'compare') {
     const top = add('decision', 264, 0, { text: 'What are we deciding?', width: 264, height: 144, color: 'amber' });
     const yes = add('group', 0, 240, { label: 'For', width: 360, height: 336, color: 'sage' });

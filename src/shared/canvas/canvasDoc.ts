@@ -54,6 +54,8 @@ export function cleanCanvasNode(raw: unknown): CanvasNode | null {
     shape: SHAPES.includes(raw.shape as string) ? (raw.shape as CanvasShape) : undefined,
     style: cleanStyle(raw.style),
     files: Array.isArray(raw.files) ? raw.files.filter((f): f is string => typeof f === 'string' && f.length < 1000).slice(0, 50) : undefined,
+    person: raw.person === true && (type === 'text' || type === 'file') ? true : undefined,
+    portrait: str(raw.portrait, 1000),
     mod: typeof raw.mod === 'number' ? num(raw.mod, 0, 0, Number.MAX_SAFE_INTEGER) : undefined,
   }) as CanvasNode;
 }
@@ -74,6 +76,7 @@ export function cleanCanvasEdge(raw: unknown): CanvasEdge | null {
     path: raw.path === 'straight' || raw.path === 'curve' ? raw.path : undefined,
     dash: raw.dash === true || undefined,
     thick: raw.thick === true || undefined,
+    kin: raw.kin === 'partner' || raw.kin === 'child' ? raw.kin : undefined,
     mod: typeof raw.mod === 'number' ? num(raw.mod, 0, 0, Number.MAX_SAFE_INTEGER) : undefined,
   }) as CanvasEdge;
 }
@@ -100,6 +103,7 @@ export function parseCanvas(raw: string): CanvasDocument | null {
   const gone: Record<string, number> = {};
   if (isObj(data.gone)) for (const [id, t] of Object.entries(data.gone)) if (typeof t === 'number' && Number.isFinite(t)) gone[id] = t;
   doc.gone = gone;
+  if (data.freeFamilies !== true) delete doc.freeFamilies;
   const v = data.viewport;
   if (isObj(v)) doc.viewport = { x: num(v.x, 80), y: num(v.y, 80), zoom: num(v.zoom, 1, 0.1, 4) };
   else delete doc.viewport;

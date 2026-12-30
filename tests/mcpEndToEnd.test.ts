@@ -166,7 +166,19 @@ describe('Osmium MCP bridge (end-to-end)', () => {
 
   it('lists tools and reads notes with links/backlinks', async () => {
     const client = await connect();
-    const tools = (await client.listTools()).tools.map((t) => t.name);
+    const listed = (await client.listTools()).tools;
+    // Claude's API refuses a tool whose schema has `items: [..]` (what z.tuple() becomes).
+    const tuples: string[] = [];
+    const look = (v: unknown, at: string): void => {
+      if (!v || typeof v !== 'object') return;
+      for (const [k, x] of Object.entries(v)) {
+        if (k === 'items' && Array.isArray(x)) tuples.push(at);
+        look(x, `${at}/${k}`);
+      }
+    };
+    for (const t of listed) look(t.inputSchema, t.name);
+    expect(tuples).toEqual([]);
+    const tools = listed.map((t) => t.name);
     expect(tools).toEqual(expect.arrayContaining(['osmium_read_note', 'osmium_edit_note', 'osmium_kanban', 'osmium_delete']));
     const res = await client.callTool({ name: 'osmium_read_note', arguments: { path: 'Aria' } });
     const out = textOf(res);
@@ -359,6 +371,23 @@ describe('Osmium MCP bridge (end-to-end)', () => {
     r = await call({ path: 'Maps/Broken', op: 'edit', addNodes: [{ type: 'text', text: 'x' }] });
     expect(r.isError).toBe(true);
     expect(await vault.readFile('Maps/Broken.canvas')).toBe('{"nodes": [');
+    // A family tree (0.35): people by name, arranged by generation.
+    r = await client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/House', op: 'create', family: [
+      { name: 'Ada', about: '1102 – 1160', partners: ['Bram'] }, { name: 'Cor', parents: ['Ada', 'Bram'], color: 'teal' }, { name: 'Dov', parents: ['ada', 'Bram'] },
+    ] } });
+    expect(r.isError, JSON.stringify(r.content)).toBeFalsy();
+    const house = async () => JSON.parse(await vault.readFile('Maps/House.canvas')) as { nodes: Array<{ id: string; text?: string; y: number; person?: boolean }>; edges: Array<{ kin?: string }> };
+    let fam = await house();
+    expect(fam.nodes.map((n) => n.text?.split('\n')[0]).sort()).toEqual(['Ada', 'Bram', 'Cor', 'Dov']);
+    expect(fam.edges.filter((e) => e.kin === 'child')).toHaveLength(4);
+    const yOf = (n: string) => fam.nodes.find((x) => x.text?.startsWith(n))!.y;
+    expect([yOf('Ada') === yOf('Bram'), yOf('Cor') === yOf('Dov'), yOf('Cor') > yOf('Ada')]).toEqual([true, true, true]);
+    r = await client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/House', op: 'edit', family: [{ name: 'Eli', parents: ['Cor'] }] } });
+    fam = await house();
+    expect([fam.nodes.length, yOf('Eli') > yOf('Cor')]).toEqual([5, true]);
+    r = await client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/House', op: 'edit', family: [{ name: 'Ada', parents: ['Eli'] }] } });
+    expect(r.isError).toBe(true);
+
     r = await client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/Mind2', op: 'create', template: 'mindmap' } });
     expect(JSON.parse(await vault.readFile('Maps/Mind2.canvas')).nodes.length).toBe(7);
     await client.close();

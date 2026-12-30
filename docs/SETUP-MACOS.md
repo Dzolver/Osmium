@@ -9,12 +9,12 @@ This guide covers building, running, and troubleshooting **Osmium** on **macOS (
 *Note:* Packaging signed `.dmg` / `.app` bundles requires building directly on macOS.
 
 ### Prerequisites
-- **macOS 12+**
+- **macOS 13+**
 - **Xcode Command Line Tools:**
   ```bash
   xcode-select --install
   ```
-- **Node.js 20 LTS+** (`brew install node@20`)
+- **Node.js 22 LTS+** (`brew install node@22`)
 - *(Optional for Internet SSS Tunnels)* **Cloudflare Tunnel CLI:**
   ```bash
   brew install cloudflared

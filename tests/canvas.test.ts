@@ -194,7 +194,8 @@ describe('arranging and templates', () => {
 
   it('every template makes a valid board', () => {
     let i = 0;
-    for (const t of CANVAS_TEMPLATES) {
+    // The one from notes first asks whose family it is.
+    for (const t of CANVAS_TEMPLATES.filter((t) => t.id !== 'family-notes')) {
       const b = buildTemplate(t.id, () => `id${i++}`);
       expect(b.nodes.length).toBeGreaterThan(2);
       const back = parseCanvas(JSON.stringify(b))!;

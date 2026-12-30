@@ -4,7 +4,7 @@
 // PATH, and a display (xvfb-run on Linux). OSM_EXE=<packaged binary> captures a packaged build;
 // OSM_ARGS=<more switches> helps on computers without a graphics card (maps need WebGL 2).
 // `node capture.mjs maps` makes only the pictures of sheets and maps, `export` only the one of the export window,
-// `years` those of maps over time, and `news` those of the update window (into src/renderer/whatsnew/shots).
+// `family` those of family trees, `years` those of maps over time, and `news` those of the update window (into src/renderer/whatsnew/shots).
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -113,6 +113,7 @@ const part = process.argv[2];
 if (part === 'export') await exportWindow();
 else if (part === 'books') await books();
 else if (part === 'window') await updateWindow();
+else if (part === 'family') await family();
 else if (part === 'years' || part === 'news') await years(part === 'years');
 else {
   if (part !== 'maps') {
@@ -122,6 +123,7 @@ else {
   }
   await sheetsAndMaps();
   if (part !== 'maps') await years(true);
+  if (part !== 'maps') await family();
 }
 if (errors.length) console.log('page errors:', errors);
 await fs.rm(home, { recursive: true, force: true });
@@ -555,5 +557,83 @@ async function updateWindow() {
   await win.waitForSelector('.whatsnew', { timeout: 120000 });
   await win.waitForTimeout(6000);
   await picture(app, `${version}-news`, news);
+  await app.close();
+}
+
+/** Family trees: one that grows, the one of the example world, and who is alive. */
+async function family() {
+  const { app, win, wait, open, command, world } = await openWorld();
+  await fs.writeFile(path.join(world, '05 - Moodboards', 'A new house.canvas'), '{"nodes":[],"edges":[]}');
+  await command('Show or hide the right');
+  await wait(1500);
+  const shot1 = (name) => picture(app, name, news);
+  await open('A new house.canvas');
+  await wait(1200);
+  const b = await win.locator('.bd-stage').boundingBox();
+  await win.mouse.move(b.x + b.width * 0.42, b.y + b.height * 0.24);
+  await win.locator('.bd-stage').focus();
+  await win.keyboard.press('p');
+  await wait(500);
+  const write = async (text) => {
+    await win.keyboard.type(text);
+    await win.keyboard.press('Escape');
+    await wait(700);
+  };
+  const add = async (as, text) => {
+    await win.click(`.bd-tools .tool-text:text-is("${as}")`);
+    await wait(700);
+    await write(text);
+  };
+  const choose = async (name) => {
+    await win.click(`.bd-card:has-text("${name}")`);
+    await wait(500);
+  };
+  await write('Ada Marrow\n1102 – 1160');
+  await shot1('0.35.0-tree-1');
+  await add('Partner', 'Joss Marrow\n1099 – 1149');
+  await add('Child', 'Cora Marrow\n1125 – 1180');
+  await shot1('0.35.0-tree-2');
+  await add('Sibling', 'Dell Marrow\n1128 –');
+  await add('Partner', 'Una Fairweather\n1130 –');
+  await add('Child', 'Finn Marrow\n1151 –');
+  await add('Sibling', 'Greta Marrow\n1154 –');
+  await win.click('[title="Show everything"]');
+  await wait(1200);
+  await choose('Dell Marrow');
+  await shot1('0.35.0-tree-3');
+  // A line, dashed and with a label.
+  await win.keyboard.press('Escape');
+  const at = await win.$$eval('.bd-edge.kin .grab', (l) => l.map((p) => { const q = p.getPointAtLength(p.getTotalLength() * 0.5); const m = p.getScreenCTM(); return [q.x * m.a + m.e, q.y * m.d + m.f, p.getBBox().height]; }));
+  const flat = at.filter((x) => x[2] < 2).pop();
+  await win.mouse.click(flat[0], flat[1]);
+  await wait(500);
+  await win.fill('.bd-label-input', 'married 1149');
+  await wait(600);
+  await shot1('0.35.0-line');
+  await win.keyboard.press('Escape');
+  await wait(300);
+  await open('House Vance.canvas');
+  await wait(1500);
+  await win.click('[title="Show everything"]');
+  await wait(1500);
+  await win.keyboard.press('Escape');
+  await picture(app, 'family');
+  await win.click('.view-bar button:has-text("Year")');
+  await wait(900);
+  for (const [i, y] of [[1, 1080], [2, 1130], [3, 1160]]) {
+    await win.fill('.time-year input', String(y));
+    await win.keyboard.press('Enter');
+    await win.evaluate(() => document.activeElement?.blur());
+    await wait(1200);
+    await shot1(`0.35.0-year-${i}`);
+  }
+  await win.click('.view-bar button:has-text("Year")');
+  await wait(500);
+  // Choosing whose family to build.
+  await win.click('.bd-card:has-text("Lyra Vance")');
+  await wait(400);
+  await win.click('.bd-tools [title="More"]');
+  await wait(600);
+  await shot1('0.35.0-notes');
   await app.close();
 }

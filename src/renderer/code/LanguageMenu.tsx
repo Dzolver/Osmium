@@ -22,7 +22,10 @@ export const LanguageMenu: React.FC<{ x: number; y: number; onPick: (info: strin
     window.addEventListener('pointerdown', away, true);
     return () => window.removeEventListener('pointerdown', away, true);
   }, []);
-  useEffect(() => list.current?.querySelector('.is-on')?.scrollIntoView({ block: 'nearest' }), [on, shown]);
+  useEffect(() => {
+    // In braces: scrolling returns a promise since Chromium 14x, which React would call as a clean-up.
+    list.current?.querySelector('.is-on')?.scrollIntoView({ block: 'nearest' });
+  }, [on, shown]);
 
   return (
     <div ref={box} className="context-menu code-menu" role="dialog" aria-label="Language of the code" style={{ left: Math.max(8, Math.min(x, window.innerWidth - 248)), top: Math.max(8, Math.min(y, window.innerHeight - 330)) }}>

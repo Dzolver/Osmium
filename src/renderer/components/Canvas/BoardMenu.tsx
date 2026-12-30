@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check, Circle, Diamond, FileText, Frame, ImagePlus, LayoutTemplate, Network, RectangleHorizontal, Square, StickyNote, Type,
+  Check, Circle, Diamond, FileText, Frame, ImagePlus, LayoutTemplate, Network, RectangleHorizontal, Square, StickyNote, Type, UserRound,
 } from 'lucide-react';
 import { CANVAS_TEMPLATES, findElements, type CanvasElementId } from '../../../shared/canvas/canvasElements';
+import { namesRelatives } from '../../../shared/canvas/family';
 import type { ParsedNote, VaultEntry } from '../../../shared/types';
 import { linkName } from '../Kanban/kanbanParts';
 
@@ -12,12 +13,13 @@ const PillIcon: React.FC<{ size?: number }> = ({ size = 16 }) => (
   </svg>
 );
 const ICONS: Record<CanvasElementId, React.ComponentType<{ size?: number }>> = {
-  card: Square, step: RectangleHorizontal, decision: Diamond, pill: PillIcon, ellipse: Circle, sticky: StickyNote,
+  person: UserRound, card: Square, step: RectangleHorizontal, decision: Diamond, pill: PillIcon, ellipse: Circle, sticky: StickyNote,
   plain: Type, group: Frame, file: FileText, map: Network, image: ImagePlus,
 };
 
 export interface BoardMenuState {
-  mode: 'elements' | 'file' | 'map';
+  /** `person`: the note of someone; `family`: whose family to build. */
+  mode: 'elements' | 'file' | 'map' | 'person' | 'family';
   /** Where it opens, in the stage. */
   x: number;
   y: number;
@@ -44,6 +46,7 @@ export const BoardMenu: React.FC<Props> = ({ state, stage, entries, notes, onEle
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const many = state.mode === 'map';
+  const people = state.mode === 'person' || state.mode === 'family';
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -59,15 +62,15 @@ export const BoardMenu: React.FC<Props> = ({ state, stage, entries, notes, onEle
     const words = q.split(/\s+/).filter(Boolean);
     const out: Array<{ id: string; name: string; note: string; keyName: string; template: boolean; rank: number }> = [];
     for (const e of entries) {
-      if (e.kind !== 'markdown' && (many || (e.kind !== 'canvas' && e.kind !== 'kanban'))) continue;
+      if (e.kind !== 'markdown' && (many || people || (e.kind !== 'canvas' && e.kind !== 'kanban'))) continue;
       const name = notes[e.path]?.title || linkName(e.path);
       const lower = name.toLowerCase();
       if (!words.every((w) => lower.includes(w) || e.path.toLowerCase().includes(w))) continue;
       const folder = e.path.includes('/') ? e.path.slice(0, e.path.lastIndexOf('/')) : '';
-      out.push({ id: e.path, name, note: folder, keyName: '', template: false, rank: lower === q ? 0 : lower.startsWith(q) ? 1 : lower.includes(q) ? 2 : 3 });
+      out.push({ id: e.path, name, note: folder, keyName: '', template: false, rank: (lower === q ? 0 : lower.startsWith(q) ? 1 : lower.includes(q) ? 2 : 3) + (state.mode === 'family' && !namesRelatives(notes[e.path]?.frontmatter) ? 4 : 0) });
     }
     return out.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name)).slice(0, 60);
-  }, [state.mode, state.connect, query, entries, notes, many]);
+  }, [state.mode, state.connect, query, entries, notes, many, people]);
 
   useEffect(() => setAt(0), [query, state.mode]);
   useEffect(() => input.current?.focus({ preventScroll: true }), [state]);
@@ -112,7 +115,7 @@ export const BoardMenu: React.FC<Props> = ({ state, stage, entries, notes, onEle
         aria-expanded="true"
         aria-controls="bd-menu-list"
         value={query}
-        placeholder={state.mode === 'elements' ? (state.connect ? 'Add and connect…' : 'Add…') : many ? 'Choose one or more notes…' : 'Choose a note…'}
+        placeholder={state.mode === 'elements' ? (state.connect ? 'Add and connect…' : 'Add…') : many ? 'Choose one or more notes…' : state.mode === 'family' ? 'Whose family?' : 'Choose a note…'}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
           e.stopPropagation();

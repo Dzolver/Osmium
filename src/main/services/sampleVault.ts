@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { CanvasDocument } from '../../shared/types';
+import { serializeCanvas } from '../../shared/canvas/canvasDoc';
+import { kinEdge, layoutFamily, newPerson } from '../../shared/canvas/family';
+import type { CanvasDocument, CanvasEdge, CanvasNode } from '../../shared/types';
 import { sampleMaps } from './sampleMaps';
 
 const CREST_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" width="320" height="220">
@@ -277,6 +279,40 @@ Mentions Keeper Corvus and Ashen Bastion in plain prose so you can test **Unlink
 `,
 };
 
+/** The Vances, down to Lyra (0.35). */
+function sampleFamily(): CanvasDocument {
+  const doc: CanvasDocument = { nodes: [], edges: [] };
+  let n = 0;
+  const who = (text: string, color?: string, more: Partial<CanvasNode> = {}) => {
+    const p = newPerson(`vance${doc.nodes.length}`, doc.nodes.length * 240, 0, { text, ...(color ? { color } : {}), ...more });
+    doc.nodes.push(p);
+    return p.id;
+  };
+  const kin = (k: 'partner' | 'child', a: string, b: string, more: Partial<CanvasEdge> = {}) => doc.edges.push({ ...kinEdge(`kin${n++}`, k, a, b), ...more });
+  const couple = (a: string, b: string, children: string[], more?: Partial<CanvasEdge>) => {
+    kin('partner', a, b, more);
+    for (const c of children) kin('child', a, c), kin('child', b, c);
+  };
+  const [osric, maelin] = [who('Osric Vance\n1041 – 1098', 'amber'), who('Maelin Thorne\n1046 – 1111')];
+  const [edda, corin, tamsin] = [who('Edda Vance\n1068 – 1131', 'amber'), who('Corin Vance\n1071 – 1119', 'amber'), who('Tamsin Vance\n1077 – 1140', 'amber')];
+  const [ilse, bram] = [who('Ilse of Calford\n1074 – 1138'), who('Bram Hollis\n1070 – 1129')];
+  const [seren, aldous, wyn] = [who('Seren Vance\n1099 – 1171', 'amber'), who('Aldous Vance\n1103 –', 'amber'), who('Wyn Hollis\n1101 – 1166')];
+  const [dain, mira] = [who('Dain Orrel\n1095 – 1158'), who('Mira Sorn\n1108 – 1190')];
+  const [teodor, junia, rook] = [who('Teodor Vance\n1126 – 1185', 'amber'), who('Junia Orrel\n1128 –'), who('Rook\n1131 –')];
+  const hale = who('Hale Ashdown\n1130 –');
+  const [lyra, nessa] = [who('', 'teal', { type: 'file', file: '01 - Characters/Lyra Vance.md', text: undefined }), who('Nessa Vance\n1156 –', 'teal')];
+  couple(osric, maelin, [edda, corin, tamsin]);
+  couple(corin, ilse, [seren, aldous]);
+  couple(tamsin, bram, [wyn]);
+  couple(seren, dain, [junia]);
+  couple(aldous, mira, [teodor]);
+  kin('child', aldous, rook, { dash: true });
+  kin('child', mira, rook, { dash: true });
+  couple(teodor, hale, [lyra, nessa], { label: '1150' });
+  void edda;
+  return layoutFamily(doc, osric);
+}
+
 const SAMPLE_CANVAS: CanvasDocument = {
   nodes: [
     {
@@ -381,6 +417,7 @@ export async function createSampleWorldbuildingVault(targetDir: string): Promise
     'Northern Reach Moodboard.canvas'
   );
   await fs.writeFile(canvasAbs, JSON.stringify(SAMPLE_CANVAS, null, 2), 'utf-8');
+  await fs.writeFile(path.join(path.dirname(canvasAbs), 'House Vance.canvas'), serializeCanvas(sampleFamily()), 'utf-8');
 
   // The world's calendar, so that Chronology opens with its table. An existing vault keeps its own.
   await fs.mkdir(path.join(targetDir, '.osmium'), { recursive: true });

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, nativeImage, net, protocol, shell, screen } from 'electron';
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, net, protocol, shell, screen } from 'electron';
 import {
   confirmUpdateFeedChange,
   installWebContentsGuards,
@@ -1036,9 +1036,9 @@ function registerIpcHandlers(): void {
   secureHandle('osmium:printPdf', (_e, html: unknown, name: unknown) => printPdf(html, name));
   secureHandle('osmium:stopPrinting', (_e, name: unknown) => stopPrinting(name));
   secureHandle('osmium:exportFonts', (_e, families: unknown) => fontCss(path.join(process.env.OSMIUM_APP_ROOT || path.resolve(__dirname, '..'), 'dist', 'assets'), families));
-  secureHandle('osmium:copyPicture', (_e, png: unknown): void => {
+  secureHandle('osmium:copyPicture', async (_e, png: unknown): Promise<void> => {
     if (!(png instanceof Uint8Array) || png.length > MAX_EXPORT_BYTES || !startsWith(png, PNG_SIGNATURE)) throw new Error('No picture to copy.');
-    clipboard.writeImage(nativeImage.createFromBuffer(Buffer.from(png)));
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })]);
   });
 
   /**
