@@ -40,6 +40,11 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.37.1
+
+- **New: licenses.** About, Licenses lists all the open-source software Osmium is made of, with its license texts. Type a name to find it. The file THIRD-PARTY-NOTICES.txt is installed next to the app too.
+- **Changed: a theme has a new name.** The theme Obsidian Midnight is now called Midnight. If you use it, it stays chosen and looks the same.
+
 ## What's new in 0.37.0
 
 - **New: old paper for notes.** Press the feather above a note and choose a paper: old, parchment, linen, laid, kraft, white or dark. Pick one of five inks. Only that note changes. You see it while writing, reading and in the book view.
@@ -219,7 +224,7 @@ Guide: [docs/MAPS.md](docs/MAPS.md).
 - **Lists like in a word processor:** Enter continues, Tab nests (1. → a. → i.), and numbers fix themselves.
 - **Checkboxes you can click,** made by typing `[]` and a space.
 - **Text styles:** font, size, weight and slant for normal text, each heading level, quotes and code.
-- **Adjustable margins and line width,** with defaults close to Obsidian's. Guide: [docs/NOTES.md](docs/NOTES.md).
+- **Adjustable margins and line width,** with comfortable defaults. Guide: [docs/NOTES.md](docs/NOTES.md).
 
 ### 0.14.0
 
@@ -352,6 +357,8 @@ Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Please rep
 ## License
 
 Osmium is © Soul Render Studios and free software under the **GNU Affero General Public License v3.0** ([LICENSE](LICENSE)). If you distribute a modified version — or let people use one over a network — you must make your source code available under the same license.
+
+The open-source software Osmium is made of is listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). How AI was used: [docs/AI-DISCLOSURE.md](docs/AI-DISCLOSURE.md). Terms for contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 

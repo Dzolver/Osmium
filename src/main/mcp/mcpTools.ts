@@ -2306,7 +2306,7 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
 }
 
 export const OSMIUM_MCP_INSTRUCTIONS = [
-  'You are connected to Osmium, a local-first Markdown world-building app (similar to Obsidian).',
+  'You are connected to Osmium, a local-first Markdown app for notes and world-building.',
   'Start with osmium_vault_info, then osmium_search / osmium_read_note. Notes link with [[Title]]; keep links',
   'consistent with existing note titles so the relationship graph stays connected, and reuse existing frontmatter',
   'property names and tags. Prefer small targeted edits (osmium_edit_note, osmium_insert_text, osmium_replace_section)',

@@ -116,6 +116,7 @@ else if (part === 'window') await updateWindow();
 else if (part === 'family') await family();
 else if (part === 'looks') await looks();
 else if (part === 'paper') await paper();
+else if (part === 'licenses') await licenses();
 else if (part === 'years' || part === 'news') await years(part === 'years');
 else {
   if (part !== 'maps') {
@@ -640,6 +641,29 @@ async function family() {
   await win.click('.bd-tools [title="More"]');
   await wait(600);
   await shot1('0.35.0-notes');
+  await app.close();
+}
+
+/** The list of licenses and the theme Midnight (0.37.1). */
+async function licenses() {
+  const { app, win, wait, open } = await openWorld();
+  await open('Lyra Vance');
+  await wait(1200);
+  await win.click('.about-trigger');
+  await wait(400);
+  await win.click('.about-item:has-text("Licenses")');
+  await wait(1800);
+  await win.click('.licenses summary >> nth=1');
+  await wait(700);
+  await picture(app, '0.37.1-licenses', news);
+  await win.keyboard.press('Escape');
+  await wait(400);
+  await win.keyboard.press('Control+,');
+  await wait(1200);
+  await win.locator('text=Midnight (Dark)').first().scrollIntoViewIfNeeded();
+  await win.locator('text=Midnight (Dark)').first().click();
+  await wait(1200);
+  await picture(app, '0.37.1-theme', news);
   await app.close();
 }
 

@@ -2,6 +2,11 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.37.1 — Licenses, and a new theme name (2026-12-30)
+
+- **New: licenses:** About, Licenses lists all the open-source software Osmium is made of, with its license texts. Type a name to find it. The file THIRD-PARTY-NOTICES.txt is installed next to the app too.
+- **Changed: a theme has a new name:** The theme Obsidian Midnight is now called Midnight. If you use it, it stays chosen and looks the same.
+
 ## 0.37.0 — Old paper and a quill (2026-12-30)
 
 - **New: old paper for notes:** Press the feather above a note and choose a paper: old, parchment, linen, laid, kraft, white or dark. Pick one of five inks. Only that note changes. You see it while writing, reading and in the book view.
@@ -163,7 +168,7 @@ All notable changes to Osmium. The in-app "What's New" dialog is generated from 
 - **Numbered Lists Like in Word:** Press Enter for the next number and Tab to nest: 1. becomes a. and then i. Shift+Tab moves an item back, and Enter on an empty item leaves the list. Numbers stay right when you add, delete, move or paste items.
 - **Checkboxes You Can Click:** Type [] and a space to make a checkbox and click it to check it, or press Ctrl+Enter. Enter adds the next one, and Backspace removes it step by step.
 - **A Style for Each Kind of Text:** Settings → Notes sets the font, size, weight and slant of normal text, each heading level, quotes and code separately. The new Style button turns a line into a heading. You can also use fonts installed on your computer.
-- **Room Around Your Notes:** Notes have more space around the text and a comfortable line width, close to Obsidian's. Set the left, right, top and bottom space and the line width in Settings → Notes, or use the full width.
+- **Room Around Your Notes:** Notes have more space around the text and a comfortable line width. Set the left, right, top and bottom space and the line width in Settings → Notes, or use the full width.
 
 ## 0.14.0 — A Bigger Interface, a Details Form and Note Templates (2026-12-25)
 

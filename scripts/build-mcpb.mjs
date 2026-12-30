@@ -30,6 +30,7 @@ await fs.mkdir(outDir, { recursive: true });
 const out = await buildMcpb({
   shimSourcePath: shim,
   iconPath: path.join(rootDir, 'build', 'icon.png'),
+  noticesPath: path.join(rootDir, 'THIRD-PARTY-NOTICES.txt'),
   version: pkg.version,
   outPath: path.join(outDir, `Osmium-${pkg.version}.mcpb`),
 });

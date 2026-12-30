@@ -92,7 +92,7 @@ export interface NoteMargins {
   bottom: number;
   width: number;
 }
-/** Close to Obsidian: 32px around, lines of up to 700px, and room to scroll past the end. */
+/** 32px around, lines of up to 700px, and room to scroll past the end. */
 export const DEFAULT_NOTE_MARGINS: NoteMargins = { left: 32, right: 32, top: 32, bottom: 240, width: 700 };
 export const NOTE_MARGIN_LIMITS: Record<keyof NoteMargins, [number, number, number]> = {
   left: [0, 200, 4], right: [0, 200, 4], top: [0, 200, 4], bottom: [0, 800, 20], width: [400, 1400, 20],

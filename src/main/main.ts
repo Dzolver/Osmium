@@ -30,7 +30,7 @@ import { cleanNoteMargins, cleanTextStyles } from '../shared/textStyles';
 import { isSpeechModelId } from '../shared/speechModels';
 import { cleanupOf } from '../shared/speechCleanup';
 import { clampUiScale } from '../shared/uiScale';
-import { DEFAULT_THEME_SETTINGS, isColorSafeTheme, resolveTheme } from '../shared/themes';
+import { currentTheme, DEFAULT_THEME_SETTINGS, isColorSafeTheme, resolveTheme } from '../shared/themes';
 import { createSampleWorldbuildingVault } from './services/sampleVault';
 import { fontCss, printPdf, stopPrinting } from './services/exportService';
 import { DictationService } from './services/dictationService';
@@ -259,7 +259,7 @@ async function readAppConfig(): Promise<AppConfig> {
     const cfg: AppConfig = {
       recentVaults: Array.isArray(parsed.recentVaults) ? parsed.recentVaults : [],
       lastVaultPath: parsed.lastVaultPath ?? null,
-      theme: parsed.theme ?? DEFAULT_THEME_SETTINGS,
+      theme: parsed.theme ? currentTheme(parsed.theme) : DEFAULT_THEME_SETTINGS,
       editorZoom: typeof parsed.editorZoom === 'number' ? parsed.editorZoom : 1,
       uiScale: clampUiScale(parsed.uiScale),
       graphNodeHoverPreview:

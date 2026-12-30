@@ -43,7 +43,7 @@ Lists can also fill themselves in from your notes: see [LISTS.md](LISTS.md).
 
 **Settings → Notes** sets, for every note:
 
-- **Space around the text:** left, right, top and bottom, and the longest line. The defaults are 32 px around and lines of up to 700 px, close to Obsidian's, with extra space at the bottom so you can scroll past the end.
+- **Space around the text:** left, right, top and bottom, and the longest line. The defaults are 32 px around and lines of up to 700 px, with extra space at the bottom so you can scroll past the end.
 - **Text styles:** font, size, weight and slant for normal text, headings 1–6, quotes and code. Pick a bundled font or type the name of one installed on your computer. **Style** in a note's toolbar turns the current line into a heading or back.
 
 A note can still have its own font for normal text (the font's name in its toolbar), and selected words can have their own (right-click). E-ink uses one font for everything.

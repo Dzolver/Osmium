@@ -9,6 +9,8 @@ import AdmZip from 'adm-zip';
 export interface McpbOptions {
   shimSourcePath: string;
   iconPath?: string;
+  /** Licenses of what the plugin is made of. */
+  noticesPath?: string;
   version: string;
   outPath: string;
 }
@@ -41,7 +43,7 @@ export function buildMcpbManifest(version: string, hasIcon: boolean): Record<str
       },
     },
     tools_generated: true,
-    keywords: ['osmium', 'notes', 'markdown', 'worldbuilding', 'knowledge-graph', 'obsidian'],
+    keywords: ['osmium', 'notes', 'markdown', 'worldbuilding', 'knowledge-graph'],
     license: 'AGPL-3.0-only',
     compatibility: { platforms: ['win32', 'darwin', 'linux'], runtimes: { node: '>=18.0.0' } },
   };
@@ -59,6 +61,7 @@ export async function buildMcpb(opts: McpbOptions): Promise<string> {
     }
   }
   zip.addFile('server/osmium-mcp-shim.js', await fs.readFile(opts.shimSourcePath));
+  if (opts.noticesPath) zip.addFile('THIRD-PARTY-NOTICES.txt', await fs.readFile(opts.noticesPath));
   zip.addFile(
     'manifest.json',
     Buffer.from(JSON.stringify(buildMcpbManifest(opts.version, hasIcon), null, 2), 'utf-8')

@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, Bot, Bug, Command as CommandIcon, ExternalLink, Github, Globe, GraduationCap, Info, Sparkles } from 'lucide-react';
+import { BookOpen, Bot, Bug, Command as CommandIcon, ExternalLink, Github, Globe, GraduationCap, Info, Scale, Sparkles } from 'lucide-react';
 import { isMac } from '../../commands/commands';
+import { LicensesModal } from '../Modals/LicensesModal';
 
 interface Props {
   version: string;
@@ -22,6 +23,7 @@ const LINKS = {
 /** Header "About" menu: version, documentation and Soul Render Studios links. */
 export const AboutMenu: React.FC<Props> = ({ version, onShowWhatsNew, onShowTour, onShowPalette }) => {
   const [open, setOpen] = useState(false);
+  const [licenses, setLicenses] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
@@ -139,9 +141,20 @@ export const AboutMenu: React.FC<Props> = ({ version, onShowWhatsNew, onShowTour
             {link(LINKS.website, <Globe size={14} />, 'Soul Render Studios')}
             {link(LINKS.source, <Github size={14} />, 'Source code')}
             {link(LINKS.issues, <Bug size={14} />, 'Report a problem')}
+            <button
+              className="about-item"
+              onClick={() => {
+                setOpen(false);
+                setLicenses(true);
+              }}
+            >
+              <Scale size={14} />
+              <span>Licenses</span>
+            </button>
           </div>,
           document.body
         )}
+      {licenses && createPortal(<LicensesModal onClose={() => setLicenses(false)} />, document.body)}
     </div>
   );
 };

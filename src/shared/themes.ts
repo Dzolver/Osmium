@@ -79,8 +79,8 @@ export const THEME_PRESETS: ThemePreset[] = [
     },
   },
   {
-    id: 'obsidian-midnight',
-    name: 'Obsidian Midnight (Dark)',
+    id: 'midnight',
+    name: 'Midnight (Dark)',
     mode: 'dark',
     colors: {
       bgPrimary: '#14161B',
@@ -453,6 +453,14 @@ export function resolveAppearance(raw?: Partial<AppearanceSettings>): Appearance
   };
 }
 
+/** Names that themes had before, so that a chosen theme stays chosen (0.37.1). */
+const RENAMED: Record<string, string> = { 'obsidian-midnight': 'midnight' };
+export const currentPresetId = (id: string): string => (Object.hasOwn(RENAMED, id) ? RENAMED[id] : id);
+export function currentTheme(theme: ThemeSettings): ThemeSettings {
+  const presetId = typeof theme.presetId === 'string' ? currentPresetId(theme.presetId) : theme.presetId;
+  return presetId === theme.presetId ? theme : { ...theme, presetId };
+}
+
 export function resolveTheme(settings?: ThemeSettings): {
   preset: ThemePreset;
   mode: 'dark' | 'light';
@@ -460,7 +468,7 @@ export function resolveTheme(settings?: ThemeSettings): {
   appearance: AppearanceSettings;
 } {
   const preset =
-    THEME_PRESETS.find((p) => p.id === settings?.presetId) ?? THEME_PRESETS[0];
+    THEME_PRESETS.find((p) => settings?.presetId && p.id === currentPresetId(settings.presetId)) ?? THEME_PRESETS[0];
   const appearance = resolveAppearance(settings?.appearance);
   if (appearance.style === 'eink') {
     return { preset, mode: 'light', colors: einkColors(appearance.einkBrightness), appearance };

@@ -2,6 +2,10 @@
 
 Releases are built by GitHub Actions when a version tag is pushed. Clients update from this repository's **GitHub Releases**.
 
+## Licenses
+
+`npm run build` writes `THIRD-PARTY-NOTICES.txt` from the packages the app uses, and every installer contains it. Run `npm run licenses` and commit the file after adding or removing a package; a test checks this. Check the license of a new package first: MIT, BSD, ISC, Apache-2.0 and OFL are fine, GPL, AGPL and LGPL are not.
+
 ## One-time setup
 
 1. **Patch-signing key** — the maintainer's machine holds `.secrets/osmium-patch-signing.key` (git-ignored). Add its full contents as a repository secret:

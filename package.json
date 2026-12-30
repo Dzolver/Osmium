@@ -1,6 +1,6 @@
 {
   "name": "osmium",
-  "version": "0.37.0",
+  "version": "0.37.1",
   "description": "Local-first desktop Markdown knowledge and world-building workspace",
   "license": "AGPL-3.0-only",
   "author": {
@@ -22,7 +22,7 @@
     "dev": "node scripts/dev.mjs",
     "build:electron": "node scripts/build-electron.mjs",
     "build:renderer": "vite build",
-    "build": "node scripts/generate-icon.mjs && npm run speech && npm run build:renderer && npm run build:electron",
+    "build": "node scripts/generate-icon.mjs && npm run licenses && npm run speech && npm run build:renderer && npm run build:electron",
     "package:win": "npm run build && electron-builder --win nsis portable dir && node scripts/create-live-patch.mjs && npm run build:mcpb",
     "package:linux": "npm run build && electron-builder --linux AppImage deb dir && node scripts/create-live-patch.mjs && npm run build:mcpb",
     "package:linux:dir": "npm run build && electron-builder --linux dir && node scripts/create-live-patch.mjs",
@@ -33,6 +33,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "build:mcpb": "node scripts/build-mcpb.mjs",
+    "licenses": "node scripts/third-party.mjs",
     "secrets:scan": "node scripts/scan-secrets.mjs",
     "bench:strata": "esbuild scripts/bench/strataBench.ts --bundle --platform=node --format=esm --outfile=.bench/strataBench.mjs --log-level=warning && node --max-old-space-size=8000 .bench/strataBench.mjs",
     "speech": "node scripts/fetch-speech.mjs",
@@ -71,6 +72,14 @@
       {
         "from": "build/speech",
         "to": "speech"
+      },
+      {
+        "from": "THIRD-PARTY-NOTICES.txt",
+        "to": "THIRD-PARTY-NOTICES.txt"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
       }
     ],
     "win": {
@@ -190,6 +199,10 @@
             "*.so*",
             "*.dylib"
           ]
+        },
+        {
+          "from": "node_modules/electron/dist/LICENSES.chromium.html",
+          "to": "LICENSES.chromium.html"
         }
       ],
       "extendInfo": {

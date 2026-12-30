@@ -19,6 +19,25 @@ export interface ReleaseNoteEntry {
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.37.1',
+    date: '2026-12-30',
+    title: 'Licenses, and a new theme name',
+    highlights: [
+      {
+        category: 'New: licenses',
+        description:
+          'About, Licenses lists all the open-source software Osmium is made of, with its license texts. Type a name to find it. The file THIRD-PARTY-NOTICES.txt is installed next to the app too.',
+        shots: ['0.37.1-licenses'],
+      },
+      {
+        category: 'Changed: a theme has a new name',
+        description:
+          'The theme Obsidian Midnight is now called Midnight. If you use it, it stays chosen and looks the same.',
+        shots: ['0.37.1-theme'],
+      },
+    ],
+  },
+  {
     version: '0.37.0',
     date: '2026-12-30',
     title: 'Old paper and a quill',
@@ -715,7 +734,7 @@ export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
       {
         category: 'Room Around Your Notes',
         description:
-          'Notes have more space around the text and a comfortable line width, close to Obsidian\'s. Set the left, right, top and bottom space and the line width in Settings → Notes, or use the full width.',
+          'Notes have more space around the text and a comfortable line width. Set the left, right, top and bottom space and the line width in Settings → Notes, or use the full width.',
       },
     ],
   },

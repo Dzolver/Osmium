@@ -4018,3 +4018,59 @@ html[data-appearance='eink'] .gg-maps-menu {
   font-size: 13px;
   color: var(--text-secondary);
 }
+
+/* The licenses of what Osmium is made of (0.37.1) */
+.modal-card.licenses {
+  width: min(680px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 20px 20px;
+  overflow: hidden;
+}
+.licenses > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.licenses h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.licenses p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.licenses-list {
+  min-height: 0;
+  height: 56vh;
+  overflow-y: auto;
+}
+.licenses summary {
+  padding: 7px 8px;
+  cursor: pointer;
+  border-radius: 8px;
+}
+.licenses summary:hover {
+  background: var(--fill-1);
+}
+.licenses summary > span {
+  margin-left: 8px;
+  color: var(--text-muted);
+}
+.licenses details > p {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.licenses pre {
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  background: var(--fill-1);
+  border-radius: 8px;
+}
