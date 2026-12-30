@@ -10,6 +10,7 @@ import { parse as parseYaml } from 'yaml';
 import { DATE_RE, lifespanTags } from './chronology/chronology';
 import { extractFrontmatter, inlineTagRegex, isTagLikeColor, maskCodeRegions } from './parser/markdownParser';
 import { setFrontmatter } from './parser/frontmatterEdit';
+import { isLookProperty } from './paper';
 
 export type TagField = 'tag' | 'location' | 'group';
 const PREFIX: Record<TagField, string> = { tag: '', location: 'location/', group: 'group/' };
@@ -98,7 +99,7 @@ export function readNoteDetails(content: string): NoteDetails {
   const life = body.includes('#') ? lifespanTags(body) : {};
   const place = typeof fm.location === 'string' ? fm.location.trim().replace(/^\[\[(.+?)(?:\|.*)?\]\]$/, '$1') : '';
   const properties = Object.entries(fm)
-    .filter(([k]) => !HANDLED.has(k.toLowerCase()) && !(k === 'location' && place))
+    .filter(([k, v]) => !HANDLED.has(k.toLowerCase()) && !isLookProperty(k, v) && !(k === 'location' && place))
     .map(([key, v]): NoteProperty => {
       if (Array.isArray(v) && v.every((x) => x === null || typeof x !== 'object'))
         return { key, text: v.map(scalarText).join(', '), editable: !v.some((x) => scalarText(x).includes(',')) };

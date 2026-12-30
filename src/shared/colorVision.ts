@@ -24,9 +24,11 @@ export const SAFE_SWATCHES: Record<Vision, Record<'dark' | 'light', readonly str
 };
 
 let active: ReadonlyMap<string, string> | null = null;
+let kind: Vision | null = null;
 
 /** Called whenever the theme is applied. */
 export function setColorVision(vision: ThemePreset['colorVision'] | null, mode: 'dark' | 'light'): void {
+  kind = vision ?? null;
   active = vision
     ? new Map(GRAPH_MUTED_SWATCHES.map((hex, i) => [hex.toLowerCase(), SAFE_SWATCHES[vision][mode][i]]))
     : null;
@@ -40,6 +42,13 @@ export function safeCardColor(name: string): string | null {
   const i = CARD_SWATCH[name];
   return (i !== undefined && active?.get(GRAPH_MUTED_SWATCHES[i].toLowerCase())) || null;
 }
+
+/** The same for a light and for a dark page, whatever the theme is: a sheet of paper can be either. */
+export function safeCardPair(name: string): { light: string; dark: string } | null {
+  const i = CARD_SWATCH[name];
+  return i === undefined || !kind ? null : { light: SAFE_SWATCHES[kind].light[i], dark: SAFE_SWATCHES[kind].dark[i] };
+}
+export const activeVision = (): Vision | undefined => kind ?? undefined;
 
 /** The color to draw for a saved color. */
 export function shownColor(hex: string): string {

@@ -8,6 +8,8 @@ import { GRAPH_MUTED_SWATCHES } from '../../../shared/constants';
 import type { FontOption } from '../../../shared/fonts';
 import { FontPicker } from '../Common/FontPicker';
 import { MenuButton, MenuItem } from '../Common/MenuButton';
+import type { PageLook } from '../../../shared/paper';
+import { PaperButton } from '../../paper/PaperMenu';
 import { StyleMenu } from './StyleMenu';
 import type { MarkdownEditorHandle } from './MarkdownEditor';
 
@@ -19,6 +21,9 @@ interface Props {
   noteFont: FontOption | null;
   defaultFont?: FontOption;
   onNoteFont: (font: FontOption | null) => void;
+  /** Paper and quill of this note. */
+  look: PageLook;
+  onLook: (look: PageLook) => void;
   onEditStyles: () => void;
   dictating: boolean;
   onToggleDictation: () => void;
@@ -107,6 +112,7 @@ export const NoteToolbar: React.FC<Props> = (p) => {
           onChange={p.onNoteFont}
         />
       )}
+      {!p.readOnly && <PaperButton look={p.look} onChange={p.onLook} what="note" />}
       {tools && lists && (
         <>
           <span className="tool-gap" />

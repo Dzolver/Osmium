@@ -400,6 +400,13 @@ describe('Osmium MCP bridge (end-to-end)', () => {
     expect(r.isError).toBe(true);
     expect(await vault.readFile('Maps/Broken.canvas')).toBe('{"nodes": [');
     // A family tree (0.35): people by name, arranged by generation.
+    r = await client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/Sketch', op: 'create', look: { paper: 'old', quill: 'book' }, drawings: [{ strokes: [[[0, 0], [40, 30]], [[10, 60]]], color: 'rose' }] } });
+    expect(r.isError).toBeFalsy();
+    r = await client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/Sketch', op: 'edit', look: { paper: 'none', ink: 'blue' } } });
+    r = await client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/Sketch', op: 'read' } });
+    const sketch = JSON.parse((r.content as Array<{ text: string }>)[0].text);
+    expect(sketch.look).toEqual({ ink: 'blue', quill: 'book' });
+    expect(sketch.nodes[0].ink).toBe('a drawing of 2 strokes');
     r = await client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/House', op: 'create', family: [
       { name: 'Ada', about: '1102 – 1160', partners: ['Bram'] }, { name: 'Cor', parents: ['Ada', 'Bram'], color: 'teal' }, { name: 'Dov', parents: ['ada', 'Bram'] },
     ] } });

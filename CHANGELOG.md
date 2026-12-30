@@ -2,6 +2,15 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.37.0 — Old paper and a quill (2026-12-30)
+
+- **New: old paper for notes:** Press the feather above a note and choose a paper: old, parchment, linen, laid, kraft, white or dark. Pick one of five inks. Only that note changes. You see it while writing, reading and in the book view.
+- **New: write with a quill:** In the same menu, choose Book hand or Letter hand. The text of that note looks written by hand, and its title is underlined with the pen.
+- **New: paper and quill for moodboards:** Press Paper at the top of a board. With a quill, outlines and arrows are drawn by hand and cards are written by hand. Pictures and PDFs of the board look the same.
+- **New: draw on moodboards:** Press Q, or the feather next to Add, and draw. There are three nibs and seven colors. Click a line to move, resize, color or delete the drawing.
+- **Changed: moodboards move faster:** Moving around a moodboard takes much less work, most of all on large boards. The look is the same.
+- **New: Claude and paper:** osmium_set_properties can set the paper, ink and quill of a note. osmium_canvas can set them for a board and add drawings.
+
 ## 0.36.0 — Lists that build themselves, and map styles (2026-12-30)
 
 - **New: lists that build themselves:** For example “every living member of this guild”. A note joins the list when its details fit, and leaves when they don’t. Press the List button above a note, or Ctrl+P and type “list”.

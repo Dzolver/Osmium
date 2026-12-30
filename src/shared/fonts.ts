@@ -37,6 +37,8 @@ export const FONT_CATALOG: FontOption[] = [
   f('playfair-display', 'Playfair Display', 'display', SERIF),
   f('im-fell-english', 'IM Fell English', 'display', SERIF),
   f('uncial-antiqua', 'Uncial Antiqua', 'display', SERIF),
+  f('almendra', 'Almendra', 'handwriting', SERIF),
+  f('la-belle-aurore', 'La Belle Aurore', 'handwriting', "'Segoe Print', cursive"),
   f('caveat', 'Caveat', 'handwriting', "'Segoe Print', cursive"),
   f('jetbrains-mono', 'JetBrains Mono', 'mono', MONO),
   f('ibm-plex-mono', 'IBM Plex Mono', 'mono', MONO),

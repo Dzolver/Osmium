@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Clock, Download, Grid3x3, Maximize, Minus, MonitorPlay, Plus, Redo2, Undo2, X } from 'lucide-react';
-import { classifyAttachment, getPosixBasename } from '../../../shared/constants';
+import { ChevronLeft, ChevronRight, Clock, Download, Feather, Grid3x3, Maximize, Minus, MonitorPlay, Plus, Redo2, Undo2, X } from 'lucide-react';
+import { CANVAS_CARD_COLORS, classifyAttachment, getPosixBasename } from '../../../shared/constants';
 import {
   applyCanvasPatch, boundsOf, canvasPatch, CANVAS_GRID, cleanCanvasEdge, cleanCanvasNode, commitCanvas, copyItems, emptyCanvas, framesInOrder,
-  isInside, mergeCanvas, parseCanvas, patchIsEmpty, sameCanvas, serializeCanvas, snapTo, tidyCanvas, type Box, type CanvasPatch,
+  isInside, isSolid, mergeCanvas, parseCanvas, patchIsEmpty, sameCanvas, serializeCanvas, snapTo, tidyCanvas, type Box, type CanvasPatch,
 } from '../../../shared/canvas/canvasDoc';
 import { dist, EdgeRouter, facingSide, nearestSide, OPPOSITE, portOf, routeElbow, SIDE_DIR, type Pt } from '../../../shared/canvas/canvasRoute';
+import { addStroke, inkNode, isNextTo, NIBS, penStroke } from '../../../shared/canvas/canvasInk';
+import { cleanLook, type PageLook } from '../../../shared/paper';
+import { quillLine, type QPt } from '../../../shared/quill';
 import { addRelative, connectPeople, familyFromNotes, isPerson, kinLines, layoutFamilies, layoutFamily, personText, yearsIn, type Added, type Relative } from '../../../shared/canvas/family';
 import { buildTemplate, CANVAS_ELEMENTS, CANVAS_TEMPLATES, canvasElement, newElement, type CanvasElementId } from '../../../shared/canvas/canvasElements';
 import type {
@@ -20,7 +23,11 @@ import { personLook, pictureFinder, yearsOfPeople } from './people';
 import { TimeBar, useWorldTime } from '../../map/TimeBar';
 import { worldTime } from '../../map/worldTime';
 import { motionAllowed } from '../../theme/motion';
-import { boardTint, newId } from './boardLook';
+import { PaperButton } from '../../paper/PaperMenu';
+import { TILE } from '../../paper/texture';
+import { usePage } from '../../paper/usePage';
+import '../../paper/paper.css';
+import { boardTint, BOARD_COLORS, newId } from './boardLook';
 import { BoardMenu, type BoardMenuState } from './BoardMenu';
 import { BoardToolbar, type ArrangeKind } from './BoardToolbar';
 import { useBoardPeers } from './boardPeers';
@@ -57,6 +64,8 @@ const SAVE_AFTER = 300;
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 3;
 const CLIP_TYPE = 'application/x-osmium-board';
+/** The nib that was used last, for every board until the window closes. */
+let lastNib = { w: NIBS[1].w as number, color: 'default' };
 const NO_IDS: ReadonlySet<string> = new Set();
 /** Whom a dot of a person stands for. */
 const BY_SIDE: Record<CanvasSide, Relative> = { top: 'parent', bottom: 'child', left: 'partner', right: 'partner' };
@@ -90,6 +99,15 @@ function track(onMove: (e: PointerEvent) => void, onUp?: (e: PointerEvent) => vo
   window.addEventListener('pointercancel', up);
 }
 
+const InkDraft: React.FC<{ pts: QPt[]; nib: { w: number; color: string } }> = ({ pts, nib }) => {
+  const l = quillLine(pts, nib.w, pts.length > 1 ? 13 : 1);
+  return (
+    <svg className="bd-edges bd-ink-draft" style={boardTint(nib.color)}>
+      <path d={l.d} strokeWidth={l.w} />
+    </svg>
+  );
+};
+
 export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
   const { canvasPath, rawContent, entries, notes, backlinks, live, readOnly, profile } = props;
   const propsRef = useRef(props);
@@ -106,6 +124,11 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
   const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [snapOn, setSnapOn] = useState(true);
+  const [quillOn, setQuillOn] = useState(false);
+  const [nib, setNibState] = useState(lastNib);
+  const setNib = (n: Partial<typeof lastNib>) => setNibState((lastNib = { ...lastNib, ...n }));
+  /** The stroke that is being drawn. */
+  const [stroke, setStroke] = useState<QPt[] | null>(null);
   const [openMap, setOpenMap] = useState<string[] | null>(null);
   const [slide, setSlide] = useState<number | null>(null);
   const [glide, setGlide] = useState(false);
@@ -391,7 +414,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
   const startEdit = useCallback(
     (id: string) => {
       const n = docRef.current.nodes.find((x) => x.id === id);
-      if (!n || propsRef.current.readOnly || (n.type !== 'text' && n.type !== 'group')) return;
+      if (!n || propsRef.current.readOnly || (n.type !== 'text' && n.type !== 'group') || n.ink) return;
       typing.current = { before: docRef.current, id };
       editRef.current = id;
       setEditingState(id);
@@ -501,6 +524,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
 
   const add = async (kind: CanvasElementId, at: Pt, from?: { node: string; side: CanvasSide }) => {
     if (readOnly) return;
+    setQuillOn(false);
     const e = canvasElement(kind);
     const box = { x: grid(at.x - e.width / 2), y: grid(at.y - e.height / 2) };
     if (kind === 'file' || kind === 'map') {
@@ -620,7 +644,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
   const styleText = (style: Partial<CanvasTextStyle>) => {
     apply(
       mapNodes(selRef.current, (n) => {
-        if (n.type !== 'text') return n;
+        if (n.type !== 'text' || n.ink) return n;
         const next = Object.fromEntries(Object.entries({ ...n.style, ...style }).filter(([, v]) => v !== undefined && v !== false)) as CanvasTextStyle;
         return { ...n, style: Object.keys(next).length ? next : undefined };
       })
@@ -725,7 +749,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
     let x = n.x + n.width / 2 - w / 2 + dx * (n.width / 2 + 96 + w / 2);
     let y = n.y + n.height / 2 - h / 2 + dy * (n.height / 2 + 96 + h / 2);
     for (let i = 0; i < 40; i++) {
-      const hit = docRef.current.nodes.find((o) => o.type !== 'group' && o.x < x + w + 12 && o.x + o.width + 12 > x && o.y < y + h + 12 && o.y + o.height + 12 > y);
+      const hit = docRef.current.nodes.find((o) => isSolid(o) && o.x < x + w + 12 && o.x + o.width + 12 > x && o.y < y + h + 12 && o.y + o.height + 12 > y);
       if (!hit) break;
       if (dx) y = hit.y + hit.height + 36;
       else x = hit.x + hit.width + 36;
@@ -746,7 +770,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
   const held = useRef<{ used: boolean; moved: boolean } | null>(null);
   const space = useRef(false);
   const router = useRef(new EdgeRouter());
-  const solidBoxes = () => docRef.current.nodes.filter((n) => n.type !== 'group');
+  const solidBoxes = () => docRef.current.nodes.filter(isSolid);
   const peersApi = useBoardPeers(canvasPath, live, profile, selected);
 
   const pan = (e: React.PointerEvent, onEnd?: (moved: boolean, u: PointerEvent) => void, stopped?: () => boolean) => {
@@ -805,6 +829,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
       return;
     }
     if (e.button !== 0) return;
+    if (quillOn && !readOnly) return drawInk(e);
 
     const node = id ? docRef.current.nodes.find((n) => n.id === id) : undefined;
     const dot = t.closest<HTMLElement>('[data-side]');
@@ -823,6 +848,45 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
     // Inside an empty part of a frame a drag selects, unless the frame itself is selected.
     if (node && !(node.type === 'group' && !t.closest('.bd-text') && !selRef.current.has(node.id))) return moveNodes(e, node, t);
     selectBox(e);
+  };
+
+  /** The drawing a stroke is added to while someone goes on writing. */
+  const sketch = useRef<{ id: string; at: number } | null>(null);
+  const drawInk = (e: React.PointerEvent) => {
+    setSelected([]);
+    const begun = Date.now();
+    const p = toWorld(e);
+    const pts: QPt[] = [[p.x, p.y]];
+    let [x, y] = pts[0];
+    setStroke([...pts]);
+    track(
+      (m) => {
+        const zoom = viewRef.current.zoom;
+        const all = m.getCoalescedEvents?.() ?? [];
+        for (const c of all.length ? all : [m]) {
+          const q = toWorld(c);
+          // The hand trembles more than the line should.
+          x += (q.x - x) * 0.62;
+          y += (q.y - y) * 0.62;
+          const l = pts[pts.length - 1];
+          if (Math.hypot(x - l[0], y - l[1]) * zoom >= 1.2) pts.push([x, y]);
+        }
+        setStroke([...pts]);
+      },
+      (u) => {
+        setStroke(null);
+        if (u.type === 'pointercancel') return;
+        const q = toWorld(u);
+        if (pts.length > 1) pts.push([q.x, q.y]);
+        const s = penStroke(pts, lastNib.w);
+        const color = lastNib.color === 'default' ? undefined : lastNib.color;
+        const on = sketch.current && begun - sketch.current.at < 3000 ? docRef.current.nodes.find((n) => n.id === sketch.current!.id) : undefined;
+        const more = on && on.color === color && isNextTo(on, s) ? addStroke(on, s) : null;
+        const node = more ?? inkNode(newId(), [s], color);
+        apply({ ...docRef.current, nodes: more ? docRef.current.nodes.map((n) => (n === on ? node : n)) : [...docRef.current.nodes, node] });
+        sketch.current = { id: node.id, at: Date.now() };
+      }
+    );
   };
 
   const selectBox = (e: React.PointerEvent) => {
@@ -889,7 +953,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
           base = boundsOf(moving);
           const v = viewRef.current;
           const seen: Box = { x: -v.x / zoom, y: -v.y / zoom, width: stageRef.current!.clientWidth / zoom, height: stageRef.current!.clientHeight / zoom };
-          others = nodes.filter((n) => !ids.has(n.id) && n.type !== 'group' && n.x < seen.x + seen.width && n.x + n.width > seen.x && n.y < seen.y + seen.height && n.y + n.height > seen.y);
+          others = nodes.filter((n) => !ids.has(n.id) && isSolid(n) && n.x < seen.x + seen.width && n.x + n.width > seen.x && n.y < seen.y + seen.height && n.y + n.height > seen.y);
         }
         if (!base) return;
         let dx = (m.clientX - e.clientX) / zoom;
@@ -945,16 +1009,16 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
 
   const resize = (e: React.PointerEvent, node: CanvasNode) => {
     const before = docRef.current;
-    const ratio = node.type === 'image' ? node.width / node.height : 0;
+    const ratio = node.type === 'image' || node.ink ? node.width / node.height : 0;
     setBusy(true);
     track(
       (m) => {
         const zoom = viewRef.current.zoom;
         const round = (v: number) => (mod(m) ? Math.round(v) : grid(v));
-        const width = Math.max(48, round(node.width + (m.clientX - e.clientX) / zoom));
+        const width = Math.max(node.ink ? 24 : 48, round(node.width + (m.clientX - e.clientX) / zoom));
         let height = Math.max(36, round(node.height + (m.clientY - e.clientY) / zoom));
         // Images keep their proportions; Shift lets them go.
-        if (ratio && !m.shiftKey) height = Math.max(36, Math.round(width / ratio));
+        if (ratio && !m.shiftKey) height = Math.max(node.ink ? 24 : 36, Math.round(width / ratio));
         show(mapNodes(new Set([node.id]), (n) => ({ ...n, width, height })));
       },
       () => {
@@ -976,7 +1040,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
         const w = toWorld(m);
         const near = 20 / Math.max(0.5, viewRef.current.zoom);
         const over = (n: CanvasNode, r: number) => w.x > n.x - r && w.x < n.x + n.width + r && w.y > n.y - r && w.y < n.y + n.height + r;
-        const hit = [...docRef.current.nodes].reverse().find((n) => n.id !== node.id && n.type !== 'group' && over(n, near));
+        const hit = [...docRef.current.nodes].reverse().find((n) => n.id !== node.id && isSolid(n) && over(n, near));
         end = hit ? { node: hit, side: nearestSide(hit, w) } : null;
         const points = end
           ? routeElbow(p, side, { x: portOf(end.node, end.side).x + SIDE_DIR[end.side][0] * 5, y: portOf(end.node, end.side).y + SIDE_DIR[end.side][1] * 5 }, end.side, solidBoxes().slice(0, 60))
@@ -1009,14 +1073,14 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
-    if (slide !== null || (e.target as Element).closest('.bd-over, button')) return;
+    if (slide !== null || quillOn || (e.target as Element).closest('.bd-over, button')) return;
     const hit = document.elementFromPoint(e.clientX, e.clientY);
     const id = hit?.closest<HTMLElement>('[data-node]')?.dataset.node;
     const n = id ? docRef.current.nodes.find((x) => x.id === id) : undefined;
     if (editRef.current && editRef.current === id) return;
     if (hit?.closest('[data-edge]')) root.current?.querySelector<HTMLInputElement>('.bd-label-input')?.focus();
     else if (n?.type === 'file' && n.file) props.onOpenNote(n.file);
-    else if (n?.type === 'image' && n.file) return;
+    else if (n && ((n.type === 'image' && n.file) || n.ink)) return;
     else if (n && !(n.type === 'group' && !hit?.closest('.bd-text'))) startEdit(n.id);
     else if (!n || n.type === 'group') void add('plain', toWorld(e));
   };
@@ -1030,6 +1094,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
     if (e.key === 'Escape') {
       if (openMap) setOpenMap(null);
       else if (menuRef.current) setMenu(null);
+      else if (quillOn) setQuillOn(false);
       else setSelected([]);
       return;
     }
@@ -1079,6 +1144,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
       return;
     }
     if (e.repeat || e.altKey) return;
+    if (key === 'q') return stop(), setQuillOn((v) => !v);
     const kind = CANVAS_ELEMENTS.find((x) => x.key.toLowerCase() === key);
     if (kind) {
       stop();
@@ -1179,6 +1245,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
     viewBefore.current = viewRef.current;
     setSelected([]);
     setMenu(null);
+    setQuillOn(false);
     slideRef.current = 0;
     setSlide(0);
     root.current?.requestFullscreen?.().catch(() => {});
@@ -1259,7 +1326,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
     () => doc.nodes.filter((n) => near(n) || n.id === editing),
     [doc.nodes, near, editing]
   );
-  const solid = useMemo(() => doc.nodes.filter((n) => n.type !== 'group'), [doc.nodes]);
+  const solid = useMemo(() => doc.nodes.filter(isSolid), [doc.nodes]);
   useEffect(() => router.current.keep(new Set(doc.edges.map((e) => e.id))), [doc.edges]);
   // Couples on top: a click on the dot chooses them, not one of their children.
   const kin = useMemo(() => kinLines(doc).sort((a, b) => Number(a.edges[0].kin === 'partner') - Number(b.edges[0].kin === 'partner')), [doc]);
@@ -1306,11 +1373,40 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
       notes={notes}
       backlinks={backlinks}
       actions={cardActions}
+      quill={drawn}
     />
     );
   };
   const spacing = CANVAS_GRID * 2 * view.zoom * (view.zoom < 0.3 ? 4 : view.zoom < 0.6 ? 2 : 1);
   const title = linkName(getPosixBasename(canvasPath));
+  const look = useMemo(() => cleanLook(doc.look), [doc.look]);
+  const page = usePage(look);
+  // From far away the strokes can't be seen, only paid for.
+  const drawn = Boolean(page.look.quill) && view.zoom >= 0.3;
+  // Strokes are slow to paint, so the board is kept as one picture while it moves. After zooming it is painted again, sharp.
+  const [sharp, setSharp] = useState(false);
+  useEffect(() => {
+    if (!drawn) return;
+    const t = setTimeout(() => {
+      setSharp(true);
+      requestAnimationFrame(() => requestAnimationFrame(() => setSharp(false)));
+    }, 260);
+    return () => clearTimeout(t);
+  }, [drawn, view.zoom]);
+  const changeLook = (next: PageLook) => show({ ...docRef.current, look: { ...next } });
+  // The sheet moves and grows with the board, within sizes at which its grain still looks like paper.
+  let sheet = TILE * view.zoom;
+  while (sheet < 380) sheet *= 2;
+  while (sheet > 1500) sheet /= 2;
+  /** A pattern that moves with the board on a layer of its own, so that moving the board paints nothing again. */
+  const pattern = (step: number, image?: string): React.CSSProperties => ({
+    width: size.w + step,
+    height: size.h + step,
+    backgroundImage: image,
+    backgroundSize: `${step}px ${step}px`,
+    transform: `translate(${(((view.x % step) + step) % step) - step}px, ${(((view.y % step) + step) % step) - step}px)`,
+  });
+  const backdrop = page.colors ? ({ backgroundColor: page.colors['--bg-editor'], '--page-age': (page.style as Record<string, unknown>)['--page-age'] } as React.CSSProperties) : undefined;
 
   return (
     <div
@@ -1368,6 +1464,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
             ))
           }
         </MenuButton>
+        {!readOnly && <PaperButton label look={look} onChange={changeLook} what="board" />}
         <button className="tool-text" title={frames.length ? 'Show the frames one by one' : 'Show the whole board. Add frames to step through it'} disabled={!doc.nodes.length} onClick={present}>
           <MonitorPlay size={15} />
           <span>Present</span>
@@ -1376,15 +1473,11 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
 
       <div
         ref={setStage}
-        className={`bd-stage${busy ? ' busy' : ''}`}
+        className={`bd-stage${busy ? ' busy' : ''}${quillOn ? ' drawing' : ''}${page.colors ? ` sheet${page.look.paper === 'night' ? ' night' : ''}` : ''}`}
         tabIndex={0}
         role="application"
         aria-label={`${title}, moodboard`}
-        style={
-          slide === null
-            ? { backgroundSize: `${spacing}px ${spacing}px`, backgroundPosition: `${view.x}px ${view.y}px` }
-            : { backgroundImage: 'none' }
-        }
+        style={backdrop}
         onPointerDown={onPointerDown}
         onPointerMove={(e) => {
           pointer.current = { clientX: e.clientX, clientY: e.clientY };
@@ -1399,14 +1492,16 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => void onDrop(e)}
       >
-        <div className={`bd-world${glide ? ' glide' : ''}${settling ? ' settle' : ''}${view.zoom < 0.22 ? ' far' : ''}`} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
+        {page.tile && <div className="bd-paper" style={pattern(sheet, `url("${page.tile}")`)} />}
+        {slide === null && <div className="bd-paper bd-grid" style={pattern(spacing, page.colors ? `radial-gradient(${page.colors['--border-strong']} 1px, transparent 1.2px)` : undefined)} />}
+        <div className={`bd-world${glide ? ' glide' : ''}${settling ? ' settle' : ''}${view.zoom < 0.22 ? ' far' : ''}${page.className}${drawn ? ' drawn' : ''}${drawn && !sharp ? ' moving' : ''}`} style={{ ...page.style, transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
           {visible.filter((n) => n.type === 'group').map(card)}
           <svg className="bd-edges">
             {visiblePaths.map(({ edge, points }) => (
-              <BoardEdge key={edge.id} edge={edge} points={points} selected={selected.has(edge.id)} />
+              <BoardEdge key={edge.id} edge={edge} points={points} quill={drawn} selected={selected.has(edge.id)} />
             ))}
             {kin.map((l) => (
-              <FamilyLine key={l.id} line={l} selected={selected.has(l.id)} />
+              <FamilyLine key={l.id} line={l} quill={drawn} selected={selected.has(l.id)} />
             ))}
             {draft && <DraftEdge points={draft.points} />}
           </svg>
@@ -1420,6 +1515,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
                 </div>
               )
           )}
+          {stroke && <InkDraft pts={stroke} nib={nib} />}
           {guides.map((g, i) => (
             <div
               key={i}
@@ -1454,7 +1550,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
         {box && <div className="bd-box" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />}
 
         {doc.nodes.length === 0 && !menu && slide === null && (
-          <div className="bd-empty bd-over">
+          <div className={`bd-empty bd-over${page.className}`} style={page.style}>
             {damaged ? (
               <>
                 <h3>This board’s file can’t be read</h3>
@@ -1513,7 +1609,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
                 apply({ ...mapNodes(selRef.current, (n) => ({ ...n, color: c })), edges: mapEdges((x) => ({ ...x, color: c })).edges });
               }}
               onStyle={styleText}
-              onShape={(shape) => apply(mapNodes(selRef.current, (n) => (n.type === 'text' ? { ...n, shape: shape === 'card' ? undefined : shape } : n)))}
+              onShape={(shape) => apply(mapNodes(selRef.current, (n) => (n.type === 'text' && !n.ink ? { ...n, shape: shape === 'card' ? undefined : shape } : n)))}
               onEdge={(change, typingLabel) => {
                 const before = docRef.current;
                 const next = mapEdges((x) =>
@@ -1562,7 +1658,7 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
                 apply({
                   ...mapNodes(selRef.current, (n) => {
                     if (!on) return (({ person: _p, portrait: _q, ...x }) => x)(n);
-                    if (n.type !== 'text' && n.type !== 'file') return n;
+                    if ((n.type !== 'text' && n.type !== 'file') || n.ink) return n;
                     const e = canvasElement('person');
                     return (({ shape: _s, style: _y, ...x }) => ({ ...x, person: true, width: e.width, height: e.height }))(n);
                   }),
@@ -1580,6 +1676,28 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
           </div>
         )}
 
+        {quillOn && slide === null && !openMap && (
+          <div className="bd-dock bd-nibs bd-over" role="toolbar" aria-label="Quill" onPointerDown={(e) => e.stopPropagation()}>
+            {NIBS.map((n) => (
+              <button key={n.w} className={`icon-btn${nib.w === n.w ? ' active' : ''}`} title={`${n.name} nib`} aria-label={`${n.name} nib`} aria-pressed={nib.w === n.w} onClick={() => setNib({ w: n.w })}>
+                <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M3 14C7 4 11 18 17 6" fill="none" stroke="currentColor" strokeWidth={n.w * 0.75} strokeLinecap="round" />
+                </svg>
+              </button>
+            ))}
+            <i className="bd-sep" />
+            <div className="kb-dots" role="radiogroup" aria-label="Color of the ink">
+              {BOARD_COLORS.map((c) => (
+                <button key={c} role="radio" aria-checked={nib.color === c} title={c === 'default' ? 'The ink of the board' : CANVAS_CARD_COLORS[c].label} aria-label={c === 'default' ? 'The ink of the board' : CANVAS_CARD_COLORS[c].label} style={boardTint(c)} onClick={() => setNib({ color: c })} />
+              ))}
+            </div>
+            <i className="bd-sep" />
+            <button className="low-btn" title="Stop drawing (Esc)" onClick={() => setQuillOn(false)}>
+              Done
+            </button>
+          </div>
+        )}
+
         {slide === null && !openMap && (
           <div className="bd-dock bd-over" onPointerDown={(e) => e.stopPropagation()}>
             {!readOnly && (
@@ -1594,6 +1712,19 @@ export const MoodboardCanvas: React.FC<MoodboardCanvasProps> = (props) => {
                   }}
                 >
                   <Plus size={14} /> Add
+                </button>
+                <button
+                  className={`icon-btn${quillOn ? ' active' : ''}`}
+                  title="Draw with the quill (Q)"
+                  aria-label="Draw with the quill"
+                  aria-pressed={quillOn}
+                  onClick={() => {
+                    setMenu(null);
+                    setSelected([]);
+                    setQuillOn((v) => !v);
+                  }}
+                >
+                  <Feather size={15} />
                 </button>
                 <button className="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!canUndo.undo} onClick={undo}>
                   <Undo2 size={15} />

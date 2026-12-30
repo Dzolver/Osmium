@@ -3,6 +3,10 @@
  * regular/bold/italic where available).
  * Generated list — see FONT_CATALOG in src/shared/fonts.ts.
  */
+import '@fontsource/almendra/latin-400.css';
+import '@fontsource/almendra/latin-ext-400.css';
+import '@fontsource/almendra/latin-700.css';
+import '@fontsource/almendra/latin-400-italic.css';
 import '@fontsource/atkinson-hyperlegible/latin-400.css';
 import '@fontsource/atkinson-hyperlegible/latin-ext-400.css';
 import '@fontsource/atkinson-hyperlegible/latin-700.css';
@@ -46,6 +50,8 @@ import '@fontsource/jetbrains-mono/latin-400.css';
 import '@fontsource/jetbrains-mono/latin-ext-400.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
 import '@fontsource/jetbrains-mono/latin-400-italic.css';
+import '@fontsource/la-belle-aurore/latin-400.css';
+import '@fontsource/la-belle-aurore/latin-ext-400.css';
 import '@fontsource/lexend/latin-400.css';
 import '@fontsource/lexend/latin-ext-400.css';
 import '@fontsource/lexend/latin-700.css';

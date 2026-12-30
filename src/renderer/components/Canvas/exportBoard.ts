@@ -1,8 +1,14 @@
 /** Draws a moodboard as a picture or a PDF, without the screen: any size, nothing cut off. */
-import { boundsOf, framesInOrder, isInside, textStyleOf, type Box } from '../../../shared/canvas/canvasDoc';
+import { boundsOf, framesInOrder, isInside, isSolid, textStyleOf, type Box } from '../../../shared/canvas/canvasDoc';
 import { kinLines } from '../../../shared/canvas/family';
 import { drawEdge, EdgeRouter } from '../../../shared/canvas/canvasRoute';
+import { inkLines } from '../../../shared/canvas/canvasInk';
+import { activeVision } from '../../../shared/colorVision';
 import { resolveFont } from '../../../shared/fonts';
+import { cleanLook, handFont, isDarkPaper, pageColors } from '../../../shared/paper';
+import type { QuillLine } from '../../../shared/quill';
+import { drawTile } from '../../paper/texture';
+import { frameLine, quillHead, quillPath } from './QuillFrame';
 import type { CanvasDocument, CanvasNode, ParsedNote, VaultSnapshot } from '../../../shared/types';
 import { linkName } from '../Kanban/kanbanParts';
 import { boardHex, paperHex } from './boardLook';
@@ -98,16 +104,21 @@ export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook
   const ctx = canvas.getContext('2d')!;
   const p = probe();
   const root = getComputedStyle(document.documentElement);
-  const token = (name: string) => toRgb(p, root.getPropertyValue(name).trim() || '#888');
+  const eink = document.documentElement.dataset.appearance === 'eink';
+  const page = eink ? {} : cleanLook(doc.look);
+  const colors = pageColors(page, activeVision());
+  const side = page.paper ? (isDarkPaper(page.paper) ? 'dark' : 'light') : undefined;
+  const token = (name: string) => toRgb(p, colors?.[name] ?? (root.getPropertyValue(name).trim() || '#888'));
   const bg = token('--bg-editor');
   const up = token('--bg-elevated');
   const ink = token('--text-primary');
   const soft = token('--text-secondary');
   const accent = token('--accent-teal');
-  const eink = document.documentElement.dataset.appearance === 'eink';
-  const uiFont = getComputedStyle(document.body).fontFamily;
+  const uiFont = page.quill ? resolveFont(handFont(page.quill))!.stack : getComputedStyle(document.body).fontFamily;
+  /** The letter hand is small for its size. */
+  const grow = page.quill === 'letter' ? 1.3 : 1;
   const tint = (n: { color?: string }): Rgb | null => {
-    const hex = eink ? null : boardHex(n.color);
+    const hex = eink ? null : boardHex(n.color, side);
     return hex ? toRgb(p, hex) : null;
   };
 
@@ -116,16 +127,39 @@ export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook
   const who = new Map(nodes.filter((n) => n.person).map((n) => [n.id, personLook(n, look.notes, look.picture ?? (() => undefined))]));
   const images = await loadImages([...nodes.filter((n) => n.type === 'image' && n.file).map((n) => n.file!), ...[...who.values()].flatMap((w) => w.picture ?? [])]);
   const fonts = new Set(nodes.map((n) => resolveFont(n.style?.font)?.stack).filter((f): f is string => Boolean(f)));
+  if (page.quill) fonts.add(uiFont);
   await Promise.all([...fonts].flatMap((f) => [`400 16px ${f}`, `700 16px ${f}`].map((s) => document.fonts.load(s).catch(() => []))));
 
   ctx.scale(scale, scale);
   ctx.translate(-area.x, -area.y);
   ctx.fillStyle = css(bg);
   ctx.fillRect(area.x, area.y, area.width, area.height);
+  if (page.paper) {
+    ctx.fillStyle = ctx.createPattern(drawTile(page.paper), 'repeat')!;
+    ctx.fillRect(area.x, area.y, area.width, area.height);
+  }
   ctx.lineJoin = 'round';
+  const strokeLine = (l: QuillLine, color: string) => {
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = l.w;
+    ctx.strokeStyle = color;
+    ctx.stroke(new Path2D(l.d));
+    ctx.restore();
+  };
+  /** The outline of a card, by hand when the board has a quill. */
+  const outline = (n: CanvasNode, color: string, width: number) => {
+    const l = page.quill ? frameLine(n, n.x, n.y) : null;
+    if (l) return void framesLater.push(() => strokeLine(l, color));
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  };
+  let framesLater: Array<() => void> = [];
 
   const line = (s: string, x: number, y: number, size: number, width: number, color: Rgb, weight = 400) => {
-    ctx.font = `${weight} ${size}px ${uiFont}`;
+    ctx.font = `${weight} ${size * grow}px ${uiFont}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = css(color);
@@ -153,27 +187,35 @@ export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook
 
   const drawNode = (n: CanvasNode) => {
     const c = tint(n);
+    if (n.ink) {
+      ctx.save();
+      ctx.translate(n.x, n.y);
+      ctx.scale(n.width / n.ink.w, n.height / n.ink.h);
+      for (const l of inkLines(n.ink)) strokeLine(l, css(c ?? ink));
+      ctx.restore();
+      return;
+    }
+    framesLater = [];
     ctx.save();
     const kind = shape(n);
     if (kind === 'group') {
       ctx.fillStyle = css(c ?? ink, eink ? 0 : 0.035);
       ctx.fill();
-      ctx.strokeStyle = css(c ?? ink, eink ? 1 : c ? 0.6 : 0.24);
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+      outline(n, css(c ?? (page.quill ? soft : ink), eink || page.quill ? 1 : c ? 0.6 : 0.24), 1.5);
       if (n.label) line(n.label, n.x + 2, n.y - 9, n.style?.size ?? 14, n.width - 4, c ?? soft, 600);
       ctx.restore();
+      framesLater.forEach((f) => f());
       return;
     }
     const paper = kind === 'sticky' && !eink;
     const white: Rgb = [255, 255, 255];
     if (kind !== 'plain') {
+      ctx.globalAlpha = page.quill && !paper ? 0.62 : 1;
       ctx.fillStyle = css(eink ? bg : paper ? mix(n.color && paperHex(n.color) ? toRgb(p, paperHex(n.color)!) : soft, white, 0.62) : mix(c ?? up, up, 0.15));
       ctx.fill();
+      ctx.globalAlpha = 1;
       if (!paper) {
-        ctx.strokeStyle = css(eink ? ink : c ?? ink, eink ? 1 : c ? 0.6 : 0.2);
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
+        outline(n, css(eink ? ink : c ?? ink, eink || page.quill ? 1 : c ? 0.6 : 0.2), 1.5);
       }
     }
     const textColor: Rgb = paper ? [26, 26, 26] : ink;
@@ -205,7 +247,7 @@ export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook
       }
       ctx.restore();
       const w = n.width - 94;
-      ctx.font = `600 15px ${uiFont}`;
+      ctx.font = `600 ${15 * grow}px ${uiFont}`;
       const rows = wrapText(person.name || 'Unknown', w, (t) => ctx.measureText(t).width).slice(0, 2);
       let y = cy - (rows.length * 19 + (person.about ? 18 : 0)) / 2 + 14.5;
       for (const row of rows) line(row.text, n.x + 82, y, 15, w, ink, 600), (y += 19);
@@ -219,7 +261,7 @@ export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook
     } else if (n.type === 'text' && n.text) {
       const s = textStyleOf(n);
       const family = resolveFont(s.font)?.stack ?? uiFont;
-      ctx.font = `${s.italic ? 'italic ' : ''}${s.bold ? 700 : kind === 'plain' ? 600 : 400} ${s.size}px ${family}`;
+      ctx.font = `${s.italic ? 'italic ' : ''}${s.bold ? 700 : kind === 'plain' ? 600 : 400} ${s.size * (family === uiFont ? grow : 1)}px ${family}`;
       const px = kind === 'decision' ? n.width * 0.22 : kind === 'ellipse' ? n.width * 0.13 : kind === 'plain' ? 6 : 14;
       const py = kind === 'plain' ? 4 : 12;
       const w = n.width - px * 2;
@@ -243,7 +285,7 @@ export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook
     } else if (n.type === 'file' && n.file) {
       const note = look.notes[n.file];
       line(note?.title || linkName(n.file), n.x + 14, n.y + 27, 14, n.width - 28, ink, 600);
-      ctx.font = `400 13px ${uiFont}`;
+      ctx.font = `400 ${13 * grow}px ${uiFont}`;
       const rows = wrapText(note?.excerpt ?? '', n.width - 28, (t) => ctx.measureText(t).width);
       ctx.fillStyle = css(soft);
       rows.slice(0, Math.max(0, Math.floor((n.height - 44) / 19))).forEach((r, i) => ctx.fillText(r.text, n.x + 14, n.y + 50 + i * 19));
@@ -279,15 +321,16 @@ export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook
       });
     }
     ctx.restore();
+    framesLater.forEach((f) => f());
   };
 
   nodes.filter((n) => n.type === 'group').forEach(drawNode);
   const all = new Map(doc.nodes.map((n) => [n.id, n]));
-  const solid = doc.nodes.filter((n) => n.type !== 'group');
+  const solid = doc.nodes.filter(isSolid);
   const router = new EdgeRouter();
   const labels: Array<() => void> = [];
   const tag = (text: string, x: number, y: number, color: Rgb) => {
-    ctx.font = `500 12.5px ${uiFont}`;
+    ctx.font = `500 ${12.5 * grow}px ${uiFont}`;
     const w = ctx.measureText(text).width + 16;
     ctx.fillStyle = css(bg);
     ctx.beginPath();
@@ -304,6 +347,12 @@ export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook
     if (!points) continue;
     const d = drawEdge(e, points);
     const c = tint(e) ?? (eink ? ink : soft);
+    if (page.quill) {
+      strokeLine(quillPath(d.line, d.width, e.id, e.dash), css(c));
+      for (const h of d.heads) strokeLine(quillHead(h, d.width, e.id), css(c));
+      if (e.label) labels.push(() => tag(e.label!, d.label.x, d.label.y, tint(e) ?? ink));
+      continue;
+    }
     ctx.strokeStyle = ctx.fillStyle = css(c);
     ctx.lineWidth = d.width;
     ctx.setLineDash(e.dash ? [d.width * 3, d.width * 2.6] : []);
@@ -326,7 +375,8 @@ export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook
     ctx.lineWidth = e.thick ? 4 : 2.25;
     ctx.setLineDash(e.dash ? [ctx.lineWidth * 3, ctx.lineWidth * 2.6] : []);
     ctx.lineCap = 'round';
-    ctx.stroke(new Path2D(l.path));
+    if (page.quill) strokeLine(quillPath(l.path, ctx.lineWidth, l.id, e.dash), css(c));
+    else ctx.stroke(new Path2D(l.path));
     ctx.setLineDash([]);
     if (l.dot) {
       ctx.beginPath();

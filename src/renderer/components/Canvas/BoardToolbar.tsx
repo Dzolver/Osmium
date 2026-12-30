@@ -80,7 +80,7 @@ const Tool: React.FC<{ title: string; on?: boolean; onClick: () => void; childre
 export const BoardToolbar: React.FC<Props> = (p) => {
   const box = useRef<HTMLDivElement>(null);
   const { nodes, edges, anchor, stage } = p;
-  const texts = nodes.filter((n) => n.type === 'text' && !n.person);
+  const texts = nodes.filter((n) => n.type === 'text' && !n.person && !n.ink);
   const person = nodes.length === 1 && nodes[0].person ? nodes[0] : undefined;
   const people = nodes.filter((n) => n.person);
   const lines = nodes.length === 0;
@@ -349,9 +349,9 @@ export const BoardToolbar: React.FC<Props> = (p) => {
                 {person && item(person.type === 'file' ? 'Choose another note…' : 'Choose their note…', FileText, p.onPersonNote)}
                 {person?.type === 'file' && item('Add relatives from their note', UserRoundPlus, p.onRelativesFromNote)}
                 {person?.portrait && item('Remove the picture', ImageOff, () => p.onPortrait(true))}
-                {!people.length && nodes.every((n) => n.type === 'text' || n.type === 'file') && item(nodes.length > 1 ? 'Turn into people' : 'Turn into a person', UserRound, () => p.onPerson(true))}
+                {!people.length && nodes.every((n) => (n.type === 'text' && !n.ink) || n.type === 'file') && item(nodes.length > 1 ? 'Turn into people' : 'Turn into a person', UserRound, () => p.onPerson(true))}
                 {people.length > 0 && item(people.length > 1 ? 'Turn into cards' : 'Turn into a card', Square, () => p.onPerson(false))}
-                {nodes.length === 1 && nodes[0].type === 'text' && item('Turn into a note', FilePlus2, p.onMakeNote)}
+                {nodes.length === 1 && nodes[0].type === 'text' && !nodes[0].ink && item('Turn into a note', FilePlus2, p.onMakeNote)}
                 {nodes.length === 1 && nodes[0].type === 'map' && item('Choose other notes…', Network, p.onEditMap)}
                 {item('Put in a frame', Frame, p.onFrame)}
                 {item('Duplicate', Copy, p.onDuplicate)}

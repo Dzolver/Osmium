@@ -15,7 +15,7 @@ A moodboard is a `.canvas` file in your vault. Create one with **New moodboard**
 | Drag a dot to empty space | The list; what you choose is connected |
 | Drop or paste | Notes from the file list, images, text |
 
-Keys: **C** card, **R** step, **D** decision, **E** start or end, **O** ellipse, **S** sticky note, **T** text, **F** frame, **N** note, **P** person, **M** note map, **I** image.
+Keys: **C** card, **R** step, **D** decision, **E** start or end, **O** ellipse, **S** sticky note, **T** text, **F** frame, **N** note, **P** person, **M** note map, **I** image. **Q** draws with the [quill](#paper-and-quill).
 
 ## Move around
 
@@ -31,6 +31,12 @@ Drag with the right or middle mouse button, or hold Space and drag. The mouse wh
 - With several cards selected, **Arrange** lines them up, spaces them evenly or tidies them along their arrows.
 
 On a Mac, use ⌘ for Ctrl.
+
+## Paper and quill
+
+*Paper* at the top of a board opens its paper, ink and quill, the same ones as for [notes](NOTES.md#paper-and-quill). They are only for this board, and everyone in a live session sees them. With a quill, outlines and arrows are drawn by hand and cards are written in a book hand or a letter hand. A font you chose for a card is kept. Pictures and PDFs of the board look the same.
+
+Press `Q`, or the feather next to *Add*, to draw. Choose a fine, medium or broad nib and a color; `Esc` stops. Strokes drawn soon after each other become one drawing. Click a line of a drawing to select it: move, resize, color, copy or delete it like a card. Arrows go straight past drawings, and *Tidy* leaves them where they are. Drawing works on any board, also without old paper.
 
 ## Family trees
 
@@ -70,4 +76,4 @@ In a live session you see where others point and what they selected. Every item 
 
 ## File format
 
-[JSON Canvas](https://jsoncanvas.org) with additions: text items can have a `shape` and a `style`; `type: "map"` with `files` is a note map and `type: "image"` an image; arrows can have `path`, `dash` and `thick`. A person is a text or file item with `person: true` and maybe a `portrait`; the lines of a family are arrows with `kin`: `partner`, or `child` from a parent to a child. Versions before 0.35 show them as cards and arrows and keep these fields. Fields that Osmium doesn't know are kept. Other apps show the shapes as plain cards.
+[JSON Canvas](https://jsoncanvas.org) with additions: text items can have a `shape` and a `style`; `type: "map"` with `files` is a note map and `type: "image"` an image; arrows can have `path`, `dash` and `thick`. A person is a text or file item with `person: true` and maybe a `portrait`; the lines of a family are arrows with `kin`: `partner`, or `child` from a parent to a child. Versions before 0.35 show them as cards and arrows and keep these fields. A drawing is a text item with `ink` (the size it was drawn at and its strokes); versions before 0.37 keep it and show an empty card. The paper, ink and quill of the board are in `look`. Fields that Osmium doesn't know are kept. Other apps show the shapes as plain cards.

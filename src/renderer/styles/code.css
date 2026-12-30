@@ -18,6 +18,7 @@
   --code-prop: #a5d8f3;
   --code-op: color-mix(in srgb, var(--text-primary) 78%, var(--bg-editor));
 }
+.light-paper,
 html[data-mode='light'] {
   --code-num: color-mix(in srgb, var(--text-primary) 84%, var(--bg-editor));
   --code-op: color-mix(in srgb, var(--text-primary) 90%, var(--bg-editor));
@@ -33,6 +34,7 @@ html[data-mode='light'] {
   --code-attr: #3f4da8;
   --code-prop: #17557c;
 }
+html[data-color-vision] .on-paper,
 html[data-color-vision] {
   --code-key: var(--accent-plum);
   --code-type: var(--accent-teal);

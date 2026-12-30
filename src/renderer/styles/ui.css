@@ -2645,6 +2645,16 @@ html[data-appearance='eink'] .gg-resize::after {
   user-select: none;
   touch-action: none;
   background-color: var(--bg-editor);
+}
+/* What moves with the board, on layers of their own. */
+.bd-paper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.bd-grid {
   background-image: radial-gradient(color-mix(in srgb, var(--text-primary) 17%, transparent) 1px, transparent 1.2px);
 }
 .bd-world {
@@ -3211,7 +3221,11 @@ html[data-motion='on'] .bd-world.settle .bd-edge.kin {
 .bd-dock {
   bottom: 14px;
   left: 50%;
+  width: max-content;
+  max-width: calc(100% - 12px);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 2px;
   padding: 5px;
@@ -3454,7 +3468,7 @@ html[data-motion='on'] .bd-peer {
 }
 
 /* E-ink: ink lines on paper, no shades or shadows */
-html[data-appearance='eink'] .bd-stage {
+html[data-appearance='eink'] .bd-grid {
   background-image: none;
 }
 html[data-appearance='eink'] .bd-card:not(.plain, .decision, .group) > .bd-body {

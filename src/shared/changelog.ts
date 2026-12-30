@@ -19,6 +19,49 @@ export interface ReleaseNoteEntry {
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.37.0',
+    date: '2026-12-30',
+    title: 'Old paper and a quill',
+    highlights: [
+      {
+        category: 'New: old paper for notes',
+        description:
+          'Press the feather above a note and choose a paper: old, parchment, linen, laid, kraft, white or dark. Pick one of five inks. Only that note changes. You see it while writing, reading and in the book view.',
+        shots: ['0.37.0-paper-1', '0.37.0-paper-2', '0.37.0-paper-3', '0.37.0-paper-4'],
+      },
+      {
+        category: 'New: write with a quill',
+        description:
+          'In the same menu, choose Book hand or Letter hand. The text of that note looks written by hand, and its title is underlined with the pen.',
+        shots: ['0.37.0-quill-1', '0.37.0-quill-2'],
+      },
+      {
+        category: 'New: paper and quill for moodboards',
+        description:
+          'Press Paper at the top of a board. With a quill, outlines and arrows are drawn by hand and cards are written by hand. Pictures and PDFs of the board look the same.',
+        shots: ['0.37.0-board-1', '0.37.0-board-2', '0.37.0-board-3'],
+      },
+      {
+        category: 'New: draw on moodboards',
+        description:
+          'Press Q, or the feather next to Add, and draw. There are three nibs and seven colors. Click a line to move, resize, color or delete the drawing.',
+        shots: ['0.37.0-draw-1', '0.37.0-draw-2'],
+      },
+      {
+        category: 'Changed: moodboards move faster',
+        description:
+          'Moving around a moodboard takes much less work, most of all on large boards. The look is the same.',
+        shots: ['0.37.0-board-3'],
+      },
+      {
+        category: 'New: Claude and paper',
+        description:
+          'osmium_set_properties can set the paper, ink and quill of a note. osmium_canvas can set them for a board and add drawings.',
+        shots: ['0.37.0-draw-2'],
+      },
+    ],
+  },
+  {
     version: '0.36.0',
     date: '2026-12-30',
     title: 'Lists that build themselves, and map styles',

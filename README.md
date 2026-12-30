@@ -40,6 +40,19 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.37.0
+
+- **New: old paper for notes.** Press the feather above a note and choose a paper: old, parchment, linen, laid, kraft, white or dark. Pick one of five inks. Only that note changes. You see it while writing, reading and in the book view.
+- **New: write with a quill.** In the same menu, choose Book hand or Letter hand. The text of that note looks written by hand, and its title is underlined with the pen.
+- **New: paper and quill for moodboards.** Press Paper at the top of a board. With a quill, outlines and arrows are drawn by hand and cards are written by hand. Pictures and PDFs of the board look the same.
+- **New: draw on moodboards.** Press Q, or the feather next to Add, and draw. There are three nibs and seven colors. Click a line to move, resize, color or delete the drawing.
+- **Changed: moodboards move faster.** Moving around a moodboard takes much less work, most of all on large boards. The look is the same.
+- **New: Claude and paper.** osmium_set_properties can set the paper, ink and quill of a note. osmium_canvas can set them for a board and add drawings.
+
+![A letter on old paper, written with a quill](src/renderer/tour/shots/paper.webp)
+
+Guides: [docs/NOTES.md](docs/NOTES.md#paper-and-quill), [docs/MOODBOARD.md](docs/MOODBOARD.md#paper-and-quill).
+
 ## What's new in 0.36.0
 
 - **New: lists that build themselves.** For example “every living member of this guild”. A note joins the list when its details fit, and leaves when they don’t. Press the List button above a note, or Ctrl+P and type “list”.
@@ -282,9 +295,9 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 - **Lists that build themselves** — every living member of a guild, everyone in a town, all children of a queen; as bullets, table or cards. See [docs/LISTS.md](docs/LISTS.md).
 - **Maps** (`.osmap`) — draw your world in one of eight styles with 351 stamps or your own, put notes on it, write names on it, get location tags by themselves and travel from a world into its towns. See [docs/MAPS.md](docs/MAPS.md).
 - **Sheets** (`.xlsx`, `.csv`) — show a spreadsheet inside a note, search it and edit it with formulas. See [docs/SHEETS.md](docs/SHEETS.md).
-- **Moodboard** (`.canvas`) — cards, flowchart shapes, sticky notes, frames, images, notes and note maps, joined by arrows. Right-click to add; templates to start from; present the frames or save a PNG or PDF. See [docs/MOODBOARD.md](docs/MOODBOARD.md).
+- **Moodboard** (`.canvas`) — cards, flowchart shapes, sticky notes, frames, images, notes and note maps, joined by arrows, and freehand drawings. Right-click to add; templates to start from; old paper and hand-drawn lines for each board; present the frames or save a PNG or PDF. See [docs/MOODBOARD.md](docs/MOODBOARD.md).
 - **Images & Gallery** — paste, drop or pick images for notes (compressed automatically); lay them out full width, centred, inline or floated with text beside them; browse them all in a snapped, resizable, reorderable grid with a focus view, magnifier and the note beside each image.
-- **Typography** — 22 bundled fonts per note, and any selected text can have its own font.
+- **Typography** — 24 bundled fonts per note, old paper, colored ink and a quill for each note, and any selected text can have its own font.
 - **Vault cleanup** — find and trash accidental empty notes.
 - **Kanban boards** (`.kanban`) — multiple boards, custom columns, simple/detailed cards, comments, linked notes and an archive.
 - **Command palette** (**Ctrl+P**) — every command, searchable, with its shortcut; a welcome tour you can replay from **About**.

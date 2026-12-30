@@ -336,10 +336,14 @@ Translucent slate-blue mineral mined around the [[Rift of Cinders]]. Used by the
   '04 - Lore & Magic/Field Journal Draft.md': `---
 type: note
 status: draft
+paper: old
+quill: letter
 tags:
   - lore/fragment
 ---
 # Field Journal Draft
+
+*Written on old paper, with a quill. The feather above a note changes both, for that note alone.*
 
 Unconnected scratchpad note (orphan in the graph until linked!).
 

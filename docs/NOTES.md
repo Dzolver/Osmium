@@ -48,6 +48,24 @@ Lists can also fill themselves in from your notes: see [LISTS.md](LISTS.md).
 
 A note can still have its own font for normal text (the font's name in its toolbar), and selected words can have their own (right-click). E-ink uses one font for everything.
 
+## Paper and quill
+
+The feather above a note opens its paper, ink and quill. They are only for this note.
+
+- **Paper:** old paper, parchment, linen, laid, kraft, white or dark. *Theme* goes back to the colors of the app.
+- **Ink:** black, brown, blue, red or green. On dark paper the inks are light.
+- **Quill:** *Book hand* writes in the even letters of a scribe, *Letter hand* in someone's handwriting. The title is underlined with the pen. A font you chose for the note is kept.
+
+The choice shows while writing, in the reading view and in the book view. It is saved in the note's properties and leaves the Details form alone:
+
+```yaml
+paper: old
+ink: brown
+quill: letter
+```
+
+`paper` is one of `old`, `parchment`, `linen`, `laid`, `kraft`, `white`, `night`; `ink` one of `black`, `brown`, `blue`, `red`, `green`; `quill` one of `book`, `letter`. Anything else, such as `paper: A4`, is an ordinary detail. Every ink can be read on every paper (tested), and with a color-blind safe theme links and tags use its colors. E-ink keeps its plain page. Exported PDFs, documents and books keep white pages.
+
 ## Code blocks
 
 Write three backticks and a language on a line of their own, then the code, then three backticks again. **Code block** in a note's toolbar does it for you, also around selected lines.

@@ -101,7 +101,7 @@ export const ListBuilder: React.FC<ListBuilderProps> = ({ text, notePath, onClos
       for (const t of n.tags) tags.set(t, (tags.get(t) ?? 0) + 1);
       for (const k of Object.keys(n.frontmatter ?? {})) {
         const p = plainKey(k);
-        if (['tags', 'tag', 'aliases', 'alias', 'font', 'start', 'end', 'cssclass', 'position'].includes(p)) continue;
+        if (['tags', 'tag', 'aliases', 'alias', 'font', 'paper', 'ink', 'quill', 'start', 'end', 'cssclass', 'position'].includes(p)) continue;
         const was = keys.get(p);
         if (was) was.n++;
         else keys.set(p, { name: k.replace(/[_-]+/g, ' '), n: 1 });

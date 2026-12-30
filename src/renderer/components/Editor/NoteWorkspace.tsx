@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NOTE_FONT_PROPERTY, resolveFont, type FontOption } from '../../../shared/fonts';
+import { cleanLook, handFont, isLookProperty, LOOK_KEYS, type PageLook } from '../../../shared/paper';
+import { usePage } from '../../paper/usePage';
+import '../../paper/paper.css';
 import { extractFrontmatter } from '../../../shared/parser/markdownParser';
 import { setFrontmatter } from '../../../shared/parser/frontmatterEdit';
 import { AlertTriangle, FileDown, ListOrdered, Maximize2, Minimize2, Quote, Scissors, SlidersHorizontal } from 'lucide-react';
@@ -236,14 +239,27 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   };
 
   const folder = getPosixDirname(notePath);
-  // Per-note font: the note's `font` property (falls back to the default editor font).
-  const noteFont = useMemo(() => {
+  // Per-note font, paper and quill: properties of the note (the font falls back to the default editor font).
+  const { noteFont, noteLook } = useMemo(() => {
     try {
-      return resolveFont(extractFrontmatter(content).frontmatter[NOTE_FONT_PROPERTY]);
+      const fm = extractFrontmatter(content).frontmatter;
+      return { noteFont: resolveFont(fm[NOTE_FONT_PROPERTY]), noteLook: cleanLook(fm) };
     } catch {
-      return null;
+      return { noteFont: null, noteLook: {} };
     }
   }, [content]);
+  const sheet = usePage(noteLook);
+  const changeLook = (look: PageLook) => {
+    try {
+      const fm = extractFrontmatter(content).frontmatter;
+      const next = setFrontmatter(content, Object.fromEntries(Object.entries(look).filter(([, v]) => v)), LOOK_KEYS.filter((k) => !look[k] && isLookProperty(k, fm[k])));
+      if (next === content) return;
+      if (editorHandleRef.current) editorHandleRef.current.editText(() => next);
+      else onChangeContent(next);
+    } catch {
+      // Invalid YAML frontmatter: leave the note untouched.
+    }
+  };
 
   const changeNoteFont = (font: FontOption | null) => {
     try {
@@ -321,8 +337,10 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
         onViewModeChange={onViewModeChange}
         readOnly={readOnly}
         noteFont={noteFont}
-        defaultFont={chapter ? (resolveFont('literata') ?? defaultFont) : defaultFont}
+        defaultFont={sheet.look.quill ? (resolveFont(handFont(sheet.look.quill)) ?? defaultFont) : chapter ? (resolveFont('literata') ?? defaultFont) : defaultFont}
         onNoteFont={changeNoteFont}
+        look={noteLook}
+        onLook={changeLook}
         onEditStyles={onOpenNoteSettings}
         dictating={dictating}
         onToggleDictation={toggleDictation}
@@ -381,7 +399,10 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
       )}
 
       {/* Main Editor, Reading View, or Dual Page Book Mode */}
-      <div className="note-body">
+      <div
+        className={`note-body${sheet.className}${viewMode === 'book' ? ' booked' : ''}`}
+        style={{ ...sheet.style, ...(sheet.look.quill && !noteFont ? { '--note-font': 'var(--hand-font)' } : {}) } as React.CSSProperties}
+      >
       {viewMode === 'book' ? (
         <BookReadingView
           notePath={notePath}

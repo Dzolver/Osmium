@@ -41,6 +41,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
 
   return (
     <div
+      className="note-page"
       onWheel={(e) => {
         if ((e.ctrlKey || e.metaKey) && onZoomDelta) {
           e.preventDefault();

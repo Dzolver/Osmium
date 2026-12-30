@@ -655,8 +655,20 @@ export interface CanvasNode {
   person?: boolean;
   /** Picture of a person: a path in the vault. */
   portrait?: string;
+  /**
+   * Drawn with the quill (0.37), on an item of type `text`: older versions keep it and show an empty card.
+   */
+  ink?: CanvasInk;
   /** When this item last changed; the newer copy wins when two people edit at once. */
   mod?: number;
+}
+
+export interface CanvasInk {
+  /** The size it was drawn at; the points are within it. A resized drawing is stretched. */
+  w: number;
+  h: number;
+  /** Strokes: the width of the nib, and x and y of each point one after the other. */
+  s: Array<{ w: number; p: number[] }>;
 }
 
 export interface CanvasEdge {
@@ -710,6 +722,8 @@ export interface CanvasDocument {
   gone?: Record<string, number>;
   /** Families stay where people put them, also when someone is added (0.35). */
   freeFamilies?: boolean;
+  /** Paper, ink and quill of this board (0.37), read with `cleanLook`; the newer one wins. */
+  look?: { paper?: string; ink?: string; quill?: string | boolean; mod?: number };
   /** Written by versions before 0.19; the view is now kept per person. */
   viewport?: {
     x: number;

@@ -4,7 +4,7 @@
 // PATH, and a display (xvfb-run on Linux). OSM_EXE=<packaged binary> captures a packaged build;
 // OSM_ARGS=<more switches> helps on computers without a graphics card (maps need WebGL 2).
 // `node capture.mjs maps` makes only the pictures of sheets and maps, `export` only the one of the export window,
-// `looks` those of map styles, stamps and lists, `family` those of family trees, `years` those of maps over time, and `news` those of the update window (into src/renderer/whatsnew/shots).
+// `paper` those of paper and quill, `looks` those of map styles, stamps and lists, `family` those of family trees, `years` those of maps over time, and `news` those of the update window (into src/renderer/whatsnew/shots).
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -115,6 +115,7 @@ else if (part === 'books') await books();
 else if (part === 'window') await updateWindow();
 else if (part === 'family') await family();
 else if (part === 'looks') await looks();
+else if (part === 'paper') await paper();
 else if (part === 'years' || part === 'news') await years(part === 'years');
 else {
   if (part !== 'maps') {
@@ -126,6 +127,7 @@ else {
   if (part !== 'maps') await years(true);
   if (part !== 'maps') await family();
   if (part !== 'maps') await looks();
+  if (part !== 'maps') await paper();
 }
 if (errors.length) console.log('page errors:', errors);
 await fs.rm(home, { recursive: true, force: true });
@@ -638,6 +640,113 @@ async function family() {
   await win.click('.bd-tools [title="More"]');
   await wait(600);
   await shot1('0.35.0-notes');
+  await app.close();
+}
+
+/** Paper and quill for notes and boards (0.37). */
+async function paper() {
+  const letter = (look, title) => `---\\n${look}\\n---\\n# ${title}\\n\\nTo the keepers of the northern lights, in the year **1152**.\\n\\nThe harbour has been dark for nine nights. Three ships wait beyond the reef, and [[Lyra Vance]] is aboard the last of them. Send oil, send rope, and send someone who does not sleep.\\n\\n## What we still have\\n\\n- Two lanterns, one of them cracked\\n- [x] The old charts of [[Northern Reach]]\\n- [ ] A bell that carries to the reef\\n\\n> Keep the flame, and the flame keeps you.\\n\\nIf the bell is late, light the hill. We will steer by whatever burns.\\n\\n*Mira, keeper of the ninth light*\\n`;
+  const { app, win, wait, open, command } = await openWorld(`
+    const note = (n, t) => fs.writeFileSync(dir + '/04 - Lore & Magic/' + n + '.md', t);
+    note('Letter from the Ninth Light', '${letter('paper: old\\nquill: letter', 'Letter from the Ninth Light')}');
+    note('The Harbour Oath', '${letter('paper: parchment\\nink: red\\nquill: book', 'The Harbour Oath')}');
+    note('Notes on the Reef', '${letter('paper: kraft\\nink: blue', 'Notes on the Reef')}');
+    note('Night Watch', '${letter('paper: night\\nink: brown\\nquill: book', 'Night Watch')}');
+    const N = (id, x, y, m) => ({ id, type: 'text', x, y, width: 228, height: 96, text: id, ...m });
+    const nodes = [
+      N('How the light came home', -10, -110, { shape: 'plain', width: 620, height: 60, style: { size: 38 } }),
+      N('The harbour goes dark', 0, 20, { color: 'rose' }), N('Is the reef bell heard?', 340, 0, { shape: 'decision', width: 260, height: 136 }), N('Three ships turn back', 740, 24, { color: 'blue' }),
+      N('Mira climbs the hill', 356, 250, { shape: 'ellipse', width: 228, height: 104, color: 'amber' }), N('She burns her own boat', 740, 254, { color: 'rose' }), N('The fleet comes home', 1090, 140, { shape: 'pill', height: 64, color: 'teal' }), N('Who cracked the lantern?', 20, 240, { shape: 'sticky', color: 'amber', width: 176, height: 140 }),
+    ];
+    const E = (a, b, m) => ({ id: a + b, fromNode: a, toNode: b, fromSide: 'right', toSide: 'left', toEnd: 'arrow', ...m });
+    const edges = [E('The harbour goes dark', 'Is the reef bell heard?'), E('Is the reef bell heard?', 'Three ships turn back', { label: 'yes' }), E('Is the reef bell heard?', 'Mira climbs the hill', { fromSide: 'bottom', toSide: 'top', label: 'no', dash: true }), E('Mira climbs the hill', 'She burns her own boat'), E('She burns her own boat', 'The fleet comes home', { path: 'curve' }), E('Three ships turn back', 'The fleet comes home', { path: 'curve' })];
+    fs.writeFileSync(dir + '/05 - Moodboards/The Ninth Light.canvas', JSON.stringify({ nodes, edges }));
+  `);
+  const news1 = (name) => picture(app, name, news);
+  await command('Show or hide the right');
+  await wait(800);
+  const look = async (name) => {
+    await open(name);
+    await wait(1600);
+    await win.mouse.move(5, 300);
+  };
+  await look('Letter from the Ninth Light');
+  await win.click('button[title^="Paper and quill"]');
+  await wait(900);
+  await news1('0.37.0-paper-1');
+  await win.keyboard.press('Escape');
+  await win.click('button[aria-label^="Reading View"]');
+  await wait(1500);
+  await news1('0.37.0-quill-1');
+  await picture(app, 'paper');
+  await win.click('button[aria-label^="Dual Page"]');
+  await wait(1500);
+  await news1('0.37.0-paper-4');
+  await win.click('button[aria-label="Live Preview"]');
+  await look('Notes on the Reef');
+  await news1('0.37.0-paper-2');
+  await look('Night Watch');
+  await news1('0.37.0-paper-3');
+  await look('The Harbour Oath');
+  await news1('0.37.0-quill-2');
+  await look('The Ninth Light.canvas');
+  await win.click('[title="Show everything"]');
+  await wait(1200);
+  await news1('0.37.0-board-1');
+  const choose = async (...names) => {
+    await win.click('button[title="Paper and quill for this board"]');
+    await wait(500);
+    for (const n of names) {
+      await win.locator('.paper-menu button', { hasText: n }).first().click();
+      await wait(900);
+    }
+  };
+  await choose('Old paper', 'Letter hand');
+  await news1('0.37.0-board-2');
+  await win.keyboard.press('Escape');
+  await win.mouse.move(5, 300);
+  await wait(900);
+  await news1('0.37.0-board-3');
+  // A small lighthouse, waves and a circle, by hand.
+  await win.locator('.bd-stage').focus();
+  await win.keyboard.press('q');
+  await wait(500);
+  const at = await win.evaluate(() => {
+    const m = document.querySelector('.bd-world').getBoundingClientRect();
+    return { x: m.x, y: m.y, z: new DOMMatrix(getComputedStyle(document.querySelector('.bd-world')).transform).a };
+  });
+  const draw = async (points) => {
+    const p = points.map(([x, y]) => [at.x + x * at.z, at.y + y * at.z]);
+    await win.mouse.move(...p[0]);
+    await win.mouse.down();
+    for (let i = 1; i < p.length; i++) {
+      const k = Math.max(2, Math.ceil(Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]) / 5));
+      await win.mouse.move(...p[i], { steps: k });
+    }
+    await win.mouse.up();
+  };
+  const curve = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
+  await draw([[1160, 480], [1176, 330], [1218, 330], [1236, 480]]);
+  await draw([[1166, 330], [1230, 328]]);
+  await draw([[1178, 328], [1180, 296], [1216, 296], [1217, 328]]);
+  await draw([[1172, 297], [1197, 268], [1224, 297]]);
+  await draw([[1170, 380], [1224, 376]]);
+  await draw([[1166, 426], [1230, 422]]);
+  await draw(curve(60, (k) => [1050 + 300 * k, 492 + 9 * Math.sin(k * 26)]));
+  await draw(curve(40, (k) => [1090 + 220 * k, 518 + 8 * Math.sin(k * 20)]));
+  await win.locator('.bd-nibs .kb-dots button').nth(3).click();
+  await draw([[1236, 306], [1310, 290]]);
+  await draw([[1236, 316], [1318, 320]]);
+  await draw([[1160, 306], [1092, 288]]);
+  await draw([[1160, 316], [1084, 322]]);
+  await wait(900);
+  await news1('0.37.0-draw-1');
+  await picture(app, 'paper-board');
+  await win.keyboard.press('Escape');
+  await wait(300);
+  await win.mouse.click(at.x + 1168 * at.z, at.y + 405 * at.z);
+  await wait(800);
+  await news1('0.37.0-draw-2');
   await app.close();
 }
 

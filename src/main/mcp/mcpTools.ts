@@ -58,6 +58,8 @@ import {
   resolveGraphSettings,
 } from '../../shared/graph/graphSettings';
 import { parseList } from '../../shared/autolist/query';
+import { inkNode } from '../../shared/canvas/canvasInk';
+import { cleanLook, PAGE_INKS, PAGE_PAPERS, QUILL_HANDS } from '../../shared/paper';
 import { runList } from '../../shared/autolist/run';
 import { isMapPath } from '../../shared/map/mapTypes';
 import { registerBookTool } from './bookTool';
@@ -758,7 +760,9 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
     'osmium_set_properties',
     {
       title: 'Set frontmatter properties',
-      description: 'Set or remove YAML frontmatter properties (e.g. type, aliases, tags, status, born, faction).',
+      description: 'Set or remove YAML frontmatter properties (e.g. type, aliases, tags, status, born, faction). ' +
+        `The look of a note is in properties too: \`paper\` (${PAGE_PAPERS.map((p) => p.id).join(', ')}; night is dark), \`ink\` (${PAGE_INKS.map((i) => i.id).join(', ')}), ` +
+        `\`quill\` (${QUILL_HANDS.map((h) => h.id).join(', ')}: written by hand) and \`font\`. Remove them for the ordinary look.`,
       inputSchema: {
         path: z.string(),
         set: z.record(z.any()).optional().default({}),
@@ -933,7 +937,8 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
         'Leave x/y out and Osmium finds a free spot (next to `connectFrom`/`near`, or inside `inFrame`), so cards never stack; ' +
         '`connectFrom` also draws the arrow. For a flowchart or diagram, add everything with connectFrom/addEdges and set `tidy` to ' +
         'arrange it. `template` starts from a ready-made layout. For a family tree use `family` instead of nodes and arrows: people ' +
-        'with their parents and partners, or `familyOf` to build it from the details of notes; Osmium arranges it. Frames are the pages when the board is presented or saved as a PDF.',
+        'with their parents and partners, or `familyOf` to build it from the details of notes; Osmium arranges it. Frames are the pages when the board is presented or saved as a PDF. ' +
+        '`look` gives the board old paper, colored ink and lines drawn with a quill; `drawings` adds freehand strokes.',
       inputSchema: {
         path: z.string(),
         op: z.enum(['read', 'create', 'edit']),
@@ -975,6 +980,23 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
           .describe('Only the given fields change; style fields are added to the style there is.'),
         updateEdges: z.array(z.object({ id: z.string(), ...arrowLook })).optional(),
         removeIds: z.array(z.string()).optional().describe('Items or arrows. Arrows of a removed item go too.'),
+        look: z
+          .object({
+            paper: z.enum(['none', ...PAGE_PAPERS.map((p) => p.id)] as [string, ...string[]]).optional().describe('night is dark paper; none is the color of the theme.'),
+            ink: z.enum(PAGE_INKS.map((i) => i.id) as [string, ...string[]]).optional(),
+            quill: z.enum(['none', ...QUILL_HANDS.map((h) => h.id)] as [string, ...string[]]).optional().describe('Draws outlines and arrows by hand, and writes in a book hand or a letter hand.'),
+          })
+          .optional()
+          .describe('Paper, ink and quill of this board. Only the given fields change.'),
+        drawings: z
+          .array(z.object({
+            strokes: z.array(z.array(z.array(z.number()).length(2)).min(1).max(5000)).min(1).max(500).describe('Each stroke: [x, y] points on the board, in the order the pen goes.'),
+            width: z.number().min(0.5).max(80).optional().describe('Of the nib; 1.8 fine, 3.4 medium (unless set), 6.5 broad.'),
+            color: boardColor.optional(),
+          }))
+          .max(200)
+          .optional()
+          .describe('Freehand drawings, each kept as one item.'),
         tidy: z
           .object({ direction: z.enum(['right', 'down']).default('right'), ids: z.array(z.string()).optional() })
           .optional()
@@ -986,6 +1008,7 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
       family?: Array<{ name: string; note?: string; about?: string; portrait?: string; parents?: string[]; partners?: string[]; color?: string }>;
       addNodes?: BoardNodeInput[]; addEdges?: BoardEdgeInput[];
       updateNodes?: Array<Partial<CanvasNode> & { id: string }>; updateEdges?: Array<BoardEdgeInput & { id: string }>;
+      look?: { paper?: string; ink?: string; quill?: string }; drawings?: Array<{ strokes: number[][][]; width?: number; color?: string }>;
       removeIds?: string[]; tidy?: { direction?: 'right' | 'down'; ids?: string[] };
     }) => {
       const p = /\.canvas$/i.test(a.path) ? normPath(a.path) : `${normPath(a.path)}.canvas`;
@@ -995,7 +1018,7 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
         const doc = parseCanvas(await reader.readFile(resolveNotePath(p)));
         if (!doc) return fail(`${p} can't be read as a moodboard.`);
         const bare = <T extends { mod?: number }>({ mod: _mod, ...i }: T) => i;
-        return text({ nodes: doc.nodes.map(bare), edges: doc.edges.map(bare), frames: framesInOrder(doc.nodes).map((f) => ({ id: f.id, label: f.label ?? '' })) });
+        return text({ nodes: doc.nodes.map((n) => (n.ink ? { ...bare(n), ink: `a drawing of ${n.ink.s.length} strokes` } : bare(n))), ...(doc.look ? { look: cleanLook(doc.look) } : {}), edges: doc.edges.map(bare), frames: framesInOrder(doc.nodes).map((f) => ({ id: f.id, label: f.label ?? '' })) });
       }
       if (a.op === 'create' && exists) return fail(`${p} already exists; use op=edit.`);
       if (a.op === 'edit' && !exists) return fail(`${p} doesn't exist; use op=create.`);
@@ -1105,6 +1128,15 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
         const i = board.edges.findIndex((e) => e.id === u.id);
         if (i < 0) throw new McpPolicyError(`updateEdges: no arrow with id ${u.id} on this board.`);
         board.edges[i] = { ...board.edges[i], ...arrow(u) };
+      }
+      for (const d of a.drawings ?? []) {
+        const n = inkNode(rid(), d.strokes.map((s) => ({ w: d.width ?? 3.4, pts: s.map(([x, y]) => [x, y] as const) })), d.color);
+        board.nodes.push(n);
+        made.push(n.id);
+      }
+      if (a.look) {
+        const { mod: _mod, ...was } = board.look ?? {};
+        board.look = cleanLook({ ...was, ...a.look });
       }
       if (a.removeIds?.length) {
         const rm = new Set(a.removeIds);

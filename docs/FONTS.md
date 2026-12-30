@@ -9,6 +9,7 @@ Osmium ships these fonts inside the app, so they work offline and look the same 
 | Literata, Lora, Merriweather, Source Serif 4, Crimson Pro, EB Garamond, Cormorant Garamond, Playfair Display | Serif |
 | JetBrains Mono, Fira Code, IBM Plex Mono, Share Tech Mono | Monospace (Share Tech Mono is also the E-ink interface and note font) |
 | Caveat | Handwriting |
+| Almendra, La Belle Aurore | Handwriting; the two hands of the quill |
 | Cinzel, IM Fell English, Uncial Antiqua | Display |
 
 ## Choosing a font

@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import { CANVAS_CARD_COLORS } from '../../../shared/constants';
-import { safeCardColor } from '../../../shared/colorVision';
+import { safeCardPair } from '../../../shared/colorVision';
 import { resolveFont } from '../../../shared/fonts';
 import { textStyleOf } from '../../../shared/canvas/canvasDoc';
 import type { CanvasNode } from '../../../shared/types';
@@ -20,14 +20,15 @@ function shades(color: string | undefined): { light: string; dark: string } | nu
   const hex = Object.hasOwn(CANVAS_CARD_COLORS, key) ? CANVAS_CARD_COLORS[key].border : undefined;
   if (!hex) return null;
   // A color-blind safe theme has its own set.
-  const safe = safeCardColor(key);
-  return safe ? { light: safe, dark: safe } : { light: hex, dark: BRIGHT[key] ?? hex };
+  const safe = safeCardPair(key);
+  return safe ? safe : { light: hex, dark: BRIGHT[key] ?? hex };
 }
 
 export const paperHex = (color: string | undefined): string | null => shades(color)?.dark ?? null;
 
-export function boardHex(color: string | undefined): string | null {
-  return shades(color)?.[document.documentElement.dataset.mode === 'light' ? 'light' : 'dark'] ?? null;
+/** `page` when the board has a paper of its own. */
+export function boardHex(color: string | undefined, page?: 'light' | 'dark'): string | null {
+  return shades(color)?.[page ?? (document.documentElement.dataset.mode === 'light' ? 'light' : 'dark')] ?? null;
 }
 
 /** `--card` for the styles; reset without a color, so nothing is taken over from around it. */

@@ -381,6 +381,17 @@ export const WORLD_STEPS: TourStep[] = [
     shot: shot('family'),
   },
   {
+    id: 'world-paper',
+    part: 'Your world',
+    title: 'Write it on old paper',
+    body: [
+      'The feather above a note gives that note its own paper, ink and quill: a letter, a treaty, a page from a journal.',
+      'Moodboards have the same under Paper. Press `Q` on a board to draw on it by hand.',
+    ],
+    shot: shot('paper'),
+    more: [shot('paper-board')],
+  },
+  {
     id: 'world-eras',
     part: 'Its time',
     title: 'Give it a history',

@@ -1,0 +1,278 @@
+/* Paper and quill (0.37): one note or one board on its own sheet. The colors come from usePage.ts. */
+.on-paper {
+  color: var(--text-primary);
+}
+.on-paper.light-paper {
+  color-scheme: light;
+}
+.on-paper.dark-paper {
+  color-scheme: dark;
+}
+
+/* The sheet moves along with the text. */
+.note-body.on-paper {
+  margin: 10px 14px 0;
+  background: var(--bg-editor);
+  border-radius: 8px 8px 0 0;
+}
+.note-body.on-paper::after,
+.note-body.on-paper :is(.cm-scroller, .note-page) {
+  border-radius: inherit;
+}
+.note-body.on-paper .cm-editor {
+  border-radius: inherit;
+}
+.note-body.on-paper .markdown-reading a.wikilink.unresolved {
+  opacity: 1;
+}
+.note-body.on-paper :is(.cm-editor > .cm-scroller, .note-page, .osmium-book-page) {
+  background: var(--bg-editor) var(--page-tile) 0 0 / var(--page-size) local !important;
+}
+.note-body.on-paper .cm-editor {
+  background: transparent !important;
+}
+.note-body.on-paper .cm-gutters {
+  background: transparent !important;
+}
+/* Darker toward the edges, where hands and damp have been. */
+.note-body.on-paper:not(.booked)::after,
+.note-body.on-paper .osmium-book-page::after,
+.bd-stage.sheet::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  will-change: transform;
+  box-shadow:
+    inset 0 0 110px color-mix(in srgb, #6b3f12 calc(var(--page-age) * 26%), transparent),
+    inset 0 0 22px color-mix(in srgb, #5a330c calc(var(--page-age) * 18%), transparent);
+}
+.note-body.dark-paper:not(.booked)::after,
+.bd-stage.sheet.night::after,
+.on-paper.dark-paper .osmium-book-page::after {
+  box-shadow: inset 0 0 120px rgba(0, 0, 0, 0.42);
+}
+.on-paper .osmium-book-page {
+  position: relative;
+}
+.on-paper ::selection {
+  background: color-mix(in srgb, var(--accent-teal) 26%, transparent);
+}
+
+/* Written with a quill */
+.quilled {
+  --ts-h1-font: inherit;
+  --ts-h2-font: inherit;
+  --ts-h3-font: inherit;
+  --ts-h4-font: inherit;
+}
+.note-body.hand-letter :is(.cm-scroller, .markdown-reading) {
+  font-size-adjust: 0.41;
+}
+.note-body.hand-letter :is(code, pre, kbd, .cm-code, .cm-code-line, .math, svg, button, input) {
+  font-size-adjust: none;
+}
+.note-body.quilled :is(.markdown-reading :is(h1, h2), .cm-live-h1, .cm-live-h2) {
+  letter-spacing: 0;
+}
+.note-body.quilled .markdown-reading h1 {
+  width: fit-content;
+}
+.note-body.quilled :is(.markdown-reading h1, .cm-line:has(> .cm-live-h1)) {
+  padding-bottom: 12px;
+  background: var(--quill-under) left bottom / min(100%, 440px) 11px no-repeat;
+}
+.note-body.quilled .markdown-reading hr {
+  height: 12px;
+  background: var(--quill-rule) center / 100% 100% no-repeat;
+  border: 0;
+}
+
+/* The menu */
+.paper-menu {
+  width: 272px;
+  padding: 6px 8px 8px;
+}
+.paper-menu > b {
+  display: block;
+  margin: 8px 2px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.paper-menu > b:first-child {
+  margin-top: 0;
+}
+.paper-menu > small {
+  display: block;
+  margin: 10px 2px 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.paper-sheets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.paper-sheets > button {
+  padding: 3px 3px 5px;
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--text-secondary);
+  background: none;
+  border-radius: 9px;
+}
+.paper-sheets i {
+  display: block;
+  height: 44px;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--fill-2);
+}
+.paper-inks {
+  display: flex;
+  gap: 9px;
+  padding: 2px 4px;
+}
+.paper-inks > button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--fill-2);
+}
+.paper-hands {
+  display: grid;
+  grid-template-columns: 0.6fr 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  background: var(--fill-1);
+  border-radius: 10px;
+}
+.paper-hands > button {
+  height: 32px;
+  padding: 0 4px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  background: none;
+  border-radius: 8px;
+}
+.paper-hands > .hand-letter {
+  font-size: 16px;
+}
+.paper-hands > button[aria-checked='true'] {
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  box-shadow: 0 0 0 1px var(--hairline), 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+.paper-sheets > button:hover,
+.paper-hands > button:hover {
+  color: var(--text-primary);
+}
+.paper-sheets > button[aria-checked='true'] {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.paper-sheets > button[aria-checked='true'] i,
+.paper-inks > button[aria-checked='true'] {
+  box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 4px var(--accent-teal);
+}
+
+/* Boards */
+.bd-world.on-paper .bd-body {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--card, transparent) 55%, var(--border-strong)), 0 2px 7px rgba(50, 28, 6, 0.16);
+}
+.bd-world.on-paper .bd-card:is(.plain, .decision) > .bd-body {
+  box-shadow: none;
+}
+.bd-world.on-paper .bd-card.group > .bd-body {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--card, transparent) 60%, var(--border-strong));
+}
+.bd-world.quilled .bd-text:not([style*='font-family']),
+.bd-world.quilled :is(.bd-body > header > b, .bd-body > p, .bd-body > small, .bd-who, .bd-label) {
+  font-family: var(--hand-font);
+}
+.bd-world.hand-letter :is(.bd-text:not([style*='font-family']), .bd-body > header > b, .bd-body > p, .bd-body > small, .bd-who, .bd-label) {
+  font-size-adjust: 0.41;
+}
+.bd-world.drawn .bd-card:not(.sticky, .sel, .target, .away) > .bd-body {
+  box-shadow: none;
+}
+.bd-world.drawn .bd-card:not(.sticky, .plain, .decision, .group) > .bd-body {
+  background: color-mix(in srgb, color-mix(in srgb, var(--card, var(--bg-elevated)) 15%, var(--bg-elevated)) 62%, transparent);
+}
+.bd-world.drawn .bd-diamond path {
+  stroke: none;
+}
+.bd-quill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.bd-quill path,
+.bd-card.ink path,
+.bd-ink-draft path {
+  fill: none;
+  stroke: var(--card, var(--text-primary));
+  stroke-linecap: butt;
+  stroke-linejoin: bevel;
+}
+.bd-card.group > .bd-quill path {
+  stroke: var(--card, var(--text-secondary));
+}
+.bd-card.sel > .bd-quill {
+  display: none;
+}
+.bd-card.ink {
+  pointer-events: none;
+}
+.bd-card.ink > svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.bd-card.ink path.grab {
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+}
+.bd-card.ink.sel {
+  outline: 1.5px solid var(--accent-teal);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+.bd-card.ink.single > .bd-resize {
+  pointer-events: auto;
+}
+.bd-stage.drawing,
+.bd-stage.drawing .bd-world * {
+  cursor: crosshair;
+}
+.bd-stage.drawing .bd-world .bd-dot {
+  display: none;
+}
+.bd-nibs {
+  bottom: 66px;
+  z-index: 11;
+}
+.bd-nibs .kb-dots {
+  display: flex;
+  flex-wrap: nowrap;
+}
+.bd-world.quilled .bd-edge .line {
+  stroke-linecap: butt;
+  stroke-linejoin: bevel;
+}
+.bd-card.ink path:not(.grab),
+.bd-ink-draft path {
+  stroke-linecap: round;
+}
+/* While it moves, a board full of strokes is one picture. */
+.bd-world.drawn.moving {
+  will-change: transform;
+}

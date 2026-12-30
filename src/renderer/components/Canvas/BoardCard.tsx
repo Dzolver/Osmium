@@ -1,10 +1,12 @@
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { ExternalLink, FileText, Network, UserRound } from 'lucide-react';
 import { SIDES } from '../../../shared/canvas/canvasRoute';
 import type { CanvasNode, ParsedNote, VaultSnapshot } from '../../../shared/types';
 import { linkName } from '../Kanban/kanbanParts';
 import { boardTint, textCss } from './boardLook';
+import { inkLines } from '../../../shared/canvas/canvasInk';
 import { NoteMap } from './NoteMap';
+import { QuillFrame } from './QuillFrame';
 import { initials } from './people';
 
 export interface CardActions {
@@ -32,6 +34,8 @@ interface Props {
   picture?: string;
   /** Not alive in the year that is shown. */
   away?: boolean;
+  /** Outlines drawn with a quill. */
+  quill?: boolean;
 }
 
 const DOTS = { top: 'Add a parent, or drag to one', bottom: 'Add a child, or drag to one', left: 'Add a partner, or drag to one', right: 'Add a partner, or drag to one' };
@@ -91,7 +95,30 @@ const EditableText: React.FC<{ node: CanvasNode; value: string; hint: string; ed
 };
 const InitialText = React.memo<{ text: string }>(({ text }) => <>{text}</>, () => true);
 
-export const BoardCard: React.FC<Props> = React.memo(({ node, selected, single, editing, target, hints, notes, backlinks, actions, name, about, picture, away }) => {
+/** A drawing. Only its lines can be clicked, so what lies under it stays within reach. */
+const InkCard: React.FC<{ node: CanvasNode; selected: boolean; single: boolean }> = ({ node, selected, single }) => {
+  const lines = useMemo(() => inkLines(node.ink!), [node.ink]);
+  return (
+    <div
+      className={`bd-card ink${selected ? ' sel' : ''}${single ? ' single' : ''}`}
+      data-node={node.id}
+      style={{ left: node.x, top: node.y, width: node.width, height: node.height, ...boardTint(node.color) }}
+    >
+      <svg viewBox={`0 0 ${node.ink!.w} ${node.ink!.h}`} preserveAspectRatio="none" role="img" aria-label="Drawing">
+        {lines.map((l, i) => (
+          <React.Fragment key={i}>
+            <path d={l.d} strokeWidth={l.w} />
+            <path className="grab" d={l.track} />
+          </React.Fragment>
+        ))}
+      </svg>
+      <div className="bd-resize" />
+    </div>
+  );
+};
+
+export const BoardCard: React.FC<Props> = React.memo(({ node, selected, single, editing, target, hints, notes, backlinks, actions, name, about, picture, away, quill }) => {
+  if (node.ink) return <InkCard node={node} selected={selected} single={single} />;
   const shape = node.person ? 'person' : node.type === 'text' ? node.shape ?? 'card' : node.type;
   const note = node.file ? notes[node.file] : undefined;
   const hub = node.files?.[0];
@@ -169,6 +196,7 @@ export const BoardCard: React.FC<Props> = React.memo(({ node, selected, single, 
           </>
         )}
       </div>
+      {quill && <QuillFrame node={node} />}
       {SIDES.map((side) => (
         <div key={side} className={`bd-dot ${side}`} data-side={side} title={node.person ? DOTS[side] : hints ? 'Click to add the next one, drag to connect' : undefined} />
       ))}

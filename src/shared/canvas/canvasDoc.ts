@@ -1,5 +1,5 @@
 /** The moodboard file (`.canvas`): reading it safely, merging copies, undo and layout. Pure. */
-import type { CanvasDocument, CanvasEdge, CanvasNode, CanvasShape, CanvasSide, CanvasTextStyle } from '../types';
+import type { CanvasDocument, CanvasEdge, CanvasInk, CanvasNode, CanvasShape, CanvasSide, CanvasTextStyle } from '../types';
 
 export const CANVAS_GRID = 12;
 export const CANVAS_FONT_SIZES = [11, 12, 13, 14, 16, 18, 20, 24, 30, 36, 48, 64, 96];
@@ -27,6 +27,26 @@ function cleanStyle(raw: unknown): CanvasTextStyle | undefined {
   if (['top', 'middle', 'bottom'].includes(raw.valign as string)) s.valign = raw.valign as CanvasTextStyle['valign'];
   return Object.keys(s).length ? s : undefined;
 }
+
+const MAX_STROKES = 4000;
+const MAX_INK = 200_000;
+function cleanInk(raw: unknown): CanvasInk | undefined {
+  if (!isObj(raw) || !Array.isArray(raw.s)) return undefined;
+  let left = MAX_INK;
+  const s: CanvasInk['s'] = [];
+  for (const k of raw.s.slice(0, MAX_STROKES)) {
+    if (!isObj(k) || !Array.isArray(k.p) || left <= 0) continue;
+    const p = k.p.slice(0, left).map((v) => num(v, 0));
+    if (p.length % 2) p.pop();
+    if (!p.length) continue;
+    left -= p.length;
+    s.push({ w: num(k.w, 3, 0.5, 80), p });
+  }
+  return s.length ? { w: num(raw.w, 100, 1, 20_000), h: num(raw.h, 100, 1, 20_000), s } : undefined;
+}
+
+/** Something arrows go around and cards line up with: not a frame and not a drawing. */
+export const isSolid = (n: CanvasNode) => n.type !== 'group' && !n.ink;
 
 /** Keep fields this version doesn't know, drop those that don't make sense. */
 function tidyObject<T extends object>(o: T): T {
@@ -56,6 +76,7 @@ export function cleanCanvasNode(raw: unknown): CanvasNode | null {
     files: Array.isArray(raw.files) ? raw.files.filter((f): f is string => typeof f === 'string' && f.length < 1000).slice(0, 50) : undefined,
     person: raw.person === true && (type === 'text' || type === 'file') ? true : undefined,
     portrait: str(raw.portrait, 1000),
+    ink: type === 'text' ? cleanInk(raw.ink) : undefined,
     mod: typeof raw.mod === 'number' ? num(raw.mod, 0, 0, Number.MAX_SAFE_INTEGER) : undefined,
   }) as CanvasNode;
 }
@@ -104,6 +125,14 @@ export function parseCanvas(raw: string): CanvasDocument | null {
   if (isObj(data.gone)) for (const [id, t] of Object.entries(data.gone)) if (typeof t === 'number' && Number.isFinite(t)) gone[id] = t;
   doc.gone = gone;
   if (data.freeFamilies !== true) delete doc.freeFamilies;
+  delete doc.look;
+  if (isObj(data.look)) {
+    const { paper, ink, quill, mod } = data.look;
+    doc.look = tidyObject({
+      paper: str(paper, 40), ink: str(ink, 40), quill: quill === true ? true : str(quill, 40),
+      mod: typeof mod === 'number' ? num(mod, 0, 0, Number.MAX_SAFE_INTEGER) : undefined,
+    });
+  }
   const v = data.viewport;
   if (isObj(v)) doc.viewport = { x: num(v.x, 80), y: num(v.y, 80), zoom: num(v.zoom, 1, 0.1, 4) };
   else delete doc.viewport;
@@ -126,6 +155,7 @@ export function nextStamp(doc: CanvasDocument, now = Date.now()): number {
   for (const i of doc.nodes) max = Math.max(max, i.mod ?? 0);
   for (const i of doc.edges) max = Math.max(max, i.mod ?? 0);
   for (const t of Object.values(doc.gone ?? {})) max = Math.max(max, t);
+  max = Math.max(max, doc.look?.mod ?? 0);
   return Math.max(now, max + 1);
 }
 
@@ -151,7 +181,10 @@ export function commitCanvas(before: CanvasDocument, after: CanvasDocument, now 
   const edges = after.edges.every((e) => ids.has(e.fromNode) && ids.has(e.toNode))
     ? after.edges
     : after.edges.filter((e) => ids.has(e.fromNode) && ids.has(e.toNode));
-  return { ...after, nodes, edges: edges === before.edges ? edges : stampList(before.edges, edges, at, gone), gone };
+  return {
+    ...after, nodes, edges: edges === before.edges ? edges : stampList(before.edges, edges, at, gone), gone,
+    ...(after.look && after.look !== before.look ? { look: { ...after.look, mod: at } } : {}),
+  };
 }
 
 function mergeList<T extends { id: string; mod?: number }>(mine: T[], theirs: T[], gone: Record<string, number>): T[] {
@@ -204,7 +237,13 @@ export function mergeCanvas(mine: CanvasDocument, theirs: CanvasDocument, known?
   const nodes = mergeList(mine.nodes, other.nodes, gone);
   const ids = new Set(nodes.map((n) => n.id));
   const edges = mergeList(mine.edges, other.edges, gone).filter((e) => ids.has(e.fromNode) && ids.has(e.toNode));
-  return { ...theirs, ...mine, nodes, edges, gone };
+  const look = !mine.look ? theirs.look : !theirs.look ? mine.look : newerLook(mine.look, theirs.look);
+  return { ...theirs, ...mine, nodes, edges, gone, ...(look ? { look } : {}) };
+}
+type Look = NonNullable<CanvasDocument['look']>;
+function newerLook(a: Look, b: Look): Look {
+  const d = (a.mod ?? 0) - (b.mod ?? 0);
+  return d ? (d > 0 ? a : b) : plain(a) >= plain(b) ? a : b;
 }
 /** Content without its time, whatever order the fields are in. */
 function plain(i: object): string {
@@ -214,6 +253,7 @@ function plain(i: object): string {
 /** Same items, ignoring their order and when they changed. */
 export function sameCanvas(a: CanvasDocument, b: CanvasDocument): boolean {
   if (a.nodes.length !== b.nodes.length || a.edges.length !== b.edges.length) return false;
+  if (a.look !== b.look && (a.look?.mod !== b.look?.mod || plain(a.look ?? {}) !== plain(b.look ?? {}))) return false;
   const all = new Map<string, unknown>([...b.nodes, ...b.edges].map((i) => [i.id, i]));
   return [...a.nodes, ...a.edges].every((i) => {
     const o = all.get(i.id) as { mod?: number } | undefined;
@@ -329,7 +369,7 @@ export function textStyleOf(node: CanvasNode): Required<Omit<CanvasTextStyle, 'f
  * when nothing connects them. Returns the changed board; the group's top left corner stays put.
  */
 export function tidyCanvas(doc: CanvasDocument, ids: ReadonlySet<string>, direction: 'right' | 'down' = 'right'): CanvasDocument {
-  const items = doc.nodes.filter((n) => ids.has(n.id) && n.type !== 'group');
+  const items = doc.nodes.filter((n) => ids.has(n.id) && isSolid(n));
   if (items.length < 2) return doc;
   const own = new Set(items.map((n) => n.id));
   const links = doc.edges.filter((e) => own.has(e.fromNode) && own.has(e.toNode) && e.fromNode !== e.toNode);
