@@ -1931,6 +1931,57 @@ export const App: React.FC = () => {
       )}
 
       {/* Titlebar */}
+      {/* Menus stay outside the title bar: on Windows, everything inside it drags the window instead of taking clicks. */}
+      {tagPopover && snapshot && (
+        <TagNotesPopover
+          tag={tagPopover.tag}
+          x={tagPopover.x}
+          y={tagPopover.y}
+          notes={snapshot.notes}
+          onOpen={(p) => void openFileTab(p)}
+          onSearch={(tag) => {
+            setLeftOpen(true);
+            setLeftTab('search');
+            setSearchQuery(`tag:#${tag}`);
+          }}
+          onClose={() => setTagPopover(null)}
+        />
+      )}
+
+      {tabMenu &&
+        (() => {
+          const col = columns.find((c) => c.id === tabMenu.colId);
+          const idx = col ? col.tabs.findIndex((t) => t.id === tabMenu.tabId) : -1;
+          if (!col || idx < 0) return null;
+          const run = (mode: CloseMode | 'this') => {
+            setTabMenu(null);
+            if (mode === 'this') closeTab(col.id, tabMenu.tabId);
+            else setColumns((prev) => prev.map((c) => (c.id === col.id ? closeTabsInColumn(c, tabMenu.tabId, mode) : c)));
+          };
+          return (
+            <>
+              <div className="tab-menu-backdrop" onMouseDown={() => setTabMenu(null)} onContextMenu={(e) => { e.preventDefault(); setTabMenu(null); }} />
+              <div
+                className="context-menu"
+                role="menu"
+                style={{ left: Math.min(tabMenu.x, window.innerWidth - 210), top: Math.min(tabMenu.y, window.innerHeight - 180) }}
+              >
+                <button className="context-menu-item" role="menuitem" onClick={() => run('this')}>Close</button>
+                {col.tabs.length > 1 && (
+                  <button className="context-menu-item" role="menuitem" onClick={() => run('others')}>Close other tabs</button>
+                )}
+                {idx > 0 && (
+                  <button className="context-menu-item" role="menuitem" onClick={() => run('left')}>Close tabs on the left</button>
+                )}
+                {idx < col.tabs.length - 1 && (
+                  <button className="context-menu-item" role="menuitem" onClick={() => run('right')}>Close tabs on the right</button>
+                )}
+                <button className="context-menu-item" role="menuitem" onClick={() => run('all')}>Close all tabs</button>
+              </div>
+            </>
+          );
+        })()}
+
       <div className="titlebar">
         <div className="titlebar-side">
           <button
@@ -1962,56 +2013,6 @@ export const App: React.FC = () => {
             <kbd>{shortcutKeys('Mod+P').join(' ')}</kbd>
           </button>
         )}
-
-        {tagPopover && snapshot && (
-          <TagNotesPopover
-            tag={tagPopover.tag}
-            x={tagPopover.x}
-            y={tagPopover.y}
-            notes={snapshot.notes}
-            onOpen={(p) => void openFileTab(p)}
-            onSearch={(tag) => {
-              setLeftOpen(true);
-              setLeftTab('search');
-              setSearchQuery(`tag:#${tag}`);
-            }}
-            onClose={() => setTagPopover(null)}
-          />
-        )}
-
-        {tabMenu &&
-          (() => {
-            const col = columns.find((c) => c.id === tabMenu.colId);
-            const idx = col ? col.tabs.findIndex((t) => t.id === tabMenu.tabId) : -1;
-            if (!col || idx < 0) return null;
-            const run = (mode: CloseMode | 'this') => {
-              setTabMenu(null);
-              if (mode === 'this') closeTab(col.id, tabMenu.tabId);
-              else setColumns((prev) => prev.map((c) => (c.id === col.id ? closeTabsInColumn(c, tabMenu.tabId, mode) : c)));
-            };
-            return (
-              <>
-                <div className="tab-menu-backdrop" onMouseDown={() => setTabMenu(null)} onContextMenu={(e) => { e.preventDefault(); setTabMenu(null); }} />
-                <div
-                  className="context-menu"
-                  role="menu"
-                  style={{ left: Math.min(tabMenu.x, window.innerWidth - 210), top: Math.min(tabMenu.y, window.innerHeight - 180) }}
-                >
-                  <button className="context-menu-item" role="menuitem" onClick={() => run('this')}>Close</button>
-                  {col.tabs.length > 1 && (
-                    <button className="context-menu-item" role="menuitem" onClick={() => run('others')}>Close other tabs</button>
-                  )}
-                  {idx > 0 && (
-                    <button className="context-menu-item" role="menuitem" onClick={() => run('left')}>Close tabs on the left</button>
-                  )}
-                  {idx < col.tabs.length - 1 && (
-                    <button className="context-menu-item" role="menuitem" onClick={() => run('right')}>Close tabs on the right</button>
-                  )}
-                  <button className="context-menu-item" role="menuitem" onClick={() => run('all')}>Close all tabs</button>
-                </div>
-              </>
-            );
-          })()}
 
         <div className="titlebar-side end">
         <UpdatePill status={updaterStatus} onOpenDetails={() => setShowSettings(true)} />

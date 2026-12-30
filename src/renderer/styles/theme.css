@@ -112,7 +112,10 @@ input[type='range'] {
   gap: 10px;
 }
 
-.titlebar-interactive {
+.titlebar-interactive,
+.context-menu,
+.tab-menu-backdrop,
+.osm-popover {
   -webkit-app-region: no-drag;
 }
 
