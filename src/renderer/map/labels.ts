@@ -1,10 +1,10 @@
 /** The names on a map: places, borders, and the signs beside them (0.30). */
 import { spotOf } from '../../shared/map/locations';
 import { clamp, polygonArea, polygonMiddle, type Pt } from '../../shared/map/mapMath';
-import { BORDER_COLORS, type MapBorder, type MapDoc, type MapPaper, type MapPin, type MapPlace } from '../../shared/map/mapTypes';
+import { type MapBorder, type MapDoc, type MapPin, type MapPlace } from '../../shared/map/mapTypes';
 import type { MapView2D } from './paint';
 import { drawTexts } from './drawText';
-import { paperOf } from './papers';
+import { groundOf, styleOf, STYLES, type StyleLook } from './styles';
 
 export type Hit = { kind: 'place'; place: MapPlace } | { kind: 'badge'; place: MapPlace } | { kind: 'border'; border: MapBorder } | { kind: 'pins'; pins: MapPin[] };
 export type Box = [number, number, number, number];
@@ -19,7 +19,6 @@ export interface NamesInput {
   H: number;
   /** Scale at which the whole map is in view. */
   fit: number;
-  paper: MapPaper | undefined;
   picked: { id: string } | null;
   /** Mark where each place is. */
   spots: boolean;
@@ -27,15 +26,16 @@ export interface NamesInput {
   /** Set when drawing a picture file. */
   scale?: number;
 }
-const RED = '#a2382b';
 const FELL = '"IM Fell English", Georgia, serif';
 
 /** Draws the names that have room and returns where they are. */
 export function drawNames(c: CanvasRenderingContext2D, o: NamesInput): Label[] {
   const { doc, view, W, H, scale, picked: pick } = o;
-  drawTexts(c, doc.texts, view, W, H);
+  const look = styleOf(doc.settings);
+  const RED = look.red;
+  drawTexts(c, doc.texts, view, W, H, look);
   const labels: Label[] = [];
-  const halo = paperOf(o.paper).halo;
+  const halo = groundOf(doc.settings).halo;
   const toScreen = (x: number, y: number): Pt => [(x - view.x) * view.z, (y - view.y) * view.z];
   const chosen = (id: string) => pick?.id === id;
   const free = (b: Box) => !labels.some((l) => l.b[0] < b[0] + b[2] && l.b[0] + l.b[2] > b[0] && l.b[1] < b[1] + b[3] && l.b[1] + l.b[3] > b[1]);
@@ -47,7 +47,7 @@ export function drawNames(c: CanvasRenderingContext2D, o: NamesInput): Label[] {
       const room = Math.sqrt(polygonArea(b.p)) * view.z;
       const on = chosen(b.id);
       if (on) {
-        c.strokeStyle = BORDER_COLORS[b.c].ink;
+        c.strokeStyle = (look.borders[b.c] ?? look.borders[0]);
         c.globalAlpha = 0.85;
         c.lineWidth = 3;
         c.beginPath();
@@ -74,7 +74,7 @@ export function drawNames(c: CanvasRenderingContext2D, o: NamesInput): Label[] {
         c.strokeStyle = `rgba(${halo},.7)`;
         c.lineWidth = Math.max(3, s * 0.2);
         c.strokeText(b.name, x, box[1] + s);
-        c.fillStyle = BORDER_COLORS[b.c].ink;
+        c.fillStyle = (look.borders[b.c] ?? look.borders[0]);
         c.fillText(b.name, x, box[1] + s);
       }
       c.letterSpacing = '0px';
@@ -122,12 +122,12 @@ export function drawNames(c: CanvasRenderingContext2D, o: NamesInput): Label[] {
     if (badge) labels.push({ b: [x + w / 2 + 2, y - s * 0.85, badge + 4, Math.max(20, s)], hit: { kind: 'badge', place: p } });
     labels.push({ b: box, hit: { kind: 'place', place: p } });
     const tx = x + (p.map ? s * 0.57 : 0);
-    c.strokeStyle = `rgba(${halo},.82)`;
+    c.strokeStyle = `rgba(${halo},${look.haloA})`;
     c.lineWidth = Math.max(3, s * 0.24);
     c.strokeText(p.name, tx, y);
-    c.fillStyle = p.map ? '#7d2a1f' : on ? RED : '#33221a';
+    c.fillStyle = p.map ? (look === STYLES.ink ? '#7d2a1f' : RED) : on ? RED : look.name;
     c.fillText(p.name, tx, y);
-    if (p.map) sign(c, x - w / 2 + s * 0.45, y - s * 0.32, s * 0.86);
+    if (p.map) sign(c, x - w / 2 + s * 0.45, y - s * 0.32, s * 0.86, look);
     if (badge) tag(c, x + w / 2 + 14, y - s * 0.32, count);
   }
   if (!borders) borderNames();
@@ -135,12 +135,12 @@ export function drawNames(c: CanvasRenderingContext2D, o: NamesInput): Label[] {
 }
 
 /** A small folded map: there is another map behind this place. */
-function sign(c: CanvasRenderingContext2D, x: number, y: number, s: number): void {
+function sign(c: CanvasRenderingContext2D, x: number, y: number, s: number, look: StyleLook): void {
   const u = s / 2;
   c.save();
   c.translate(x, y);
-  c.fillStyle = '#f3e6c8';
-  c.strokeStyle = '#7d2a1f';
+  c.fillStyle = look.pale;
+  c.strokeStyle = look === STYLES.ink ? '#7d2a1f' : look.red;
   c.lineWidth = Math.max(1.3, s * 0.08);
   c.lineJoin = 'round';
   c.beginPath();

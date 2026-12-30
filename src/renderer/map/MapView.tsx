@@ -14,6 +14,7 @@ import { MapSetup } from './MapSetup';
 import { NewMapDialog } from './NewMapDialog';
 import { useStamps } from './PackList';
 import type { MapView2D } from './paint';
+import { prepareImage } from '../images/compressImage';
 import { stamps } from './stampStore';
 import { TimeBar, useWorldTime } from './TimeBar';
 import { worldTime } from './worldTime';
@@ -147,6 +148,20 @@ export const MapView: React.FC<Props> = (props) => {
     return res.path;
   }, [engine, path]);
 
+  const addStamps = async (files: File[]): Promise<string[]> => {
+    const paths: string[] = [];
+    for (const file of files) {
+      try {
+        const { bytes } = await prepareImage(file);
+        const res = await window.osmium.saveStampPicture(bytes, file.name);
+        latest.current.onSnapshot(res.snapshot);
+        paths.push(res.path);
+      } catch (err) {
+        latest.current.onToast(err instanceof Error ? err.message : 'The picture could not be added.');
+      }
+    }
+    return paths;
+  };
   const createNote = async (title: string): Promise<string | null> => {
     try {
       return await props.onCreateNote(title || 'New note', folderOf(here));
@@ -204,6 +219,7 @@ export const MapView: React.FC<Props> = (props) => {
           onOpenNote={props.onOpenNote}
           onNewMap={setLinking}
           onCreateNote={createNote}
+          onAddStamps={addStamps}
         >
           {peers.map((p) => p.x !== null && p.y !== null && <Peer key={p.id} engine={engine} x={p.x} y={p.y} name={p.name} color={p.color} />)}
         </Overlay>
@@ -257,6 +273,7 @@ interface OverlayProps {
   onOpenNote: (path: string) => void;
   onNewMap: (place: MapPlace) => void;
   onCreateNote: (title: string) => Promise<string | null>;
+  onAddStamps: (files: File[]) => Promise<string[]>;
   children: React.ReactNode;
 }
 
@@ -325,7 +342,7 @@ const Overlay: React.FC<OverlayProps> = (p) => {
       )}
       {!engine.busy && engine.tool !== 'look' && (
         <aside className="map-panel" aria-label="Tool settings" data-tool={engine.tool}>
-          <MapPanel engine={engine} notes={notes} maps={other} onOpenNote={p.onOpenNote} onNewMap={p.onNewMap} onCreateNote={p.onCreateNote} />
+          <MapPanel engine={engine} notes={notes} maps={other} onOpenNote={p.onOpenNote} onNewMap={p.onNewMap} onCreateNote={p.onCreateNote} onAddStamps={p.onAddStamps} />
         </aside>
       )}
       {engine.card && !engine.busy && <MapCard key={cardKey(engine.card)} {...{ engine, readOnly, notes, onOpenNote: p.onOpenNote }} card={engine.card} />}

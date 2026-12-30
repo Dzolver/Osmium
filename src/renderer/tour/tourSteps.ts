@@ -335,9 +335,29 @@ export const WORLD_STEPS: TourStep[] = [
     title: 'More stamps, for free',
     body: [
       'Pick Stamps under the map, then Get more stamps. Each pack is one small download and works in every vault.',
-      'There are castles, ships, ruins, deserts, dungeons and more. Village, Town and City put down a whole settlement at once.',
+      'There are castles, ships, ruins, wizards, trains, skyscrapers and more. Your own pictures work too. Village, Town and City put down a whole settlement at once.',
     ],
     shot: shot('map-packs'),
+  },
+  {
+    id: 'world-style',
+    part: 'Your world',
+    title: 'Give the map a style',
+    body: [
+      'Map settings, at the top right of a map, has eight styles: from an old brown map to a painted world, a dark realm or glowing lines.',
+      'Only the look changes. Try them all, and go back whenever you like.',
+    ],
+    shot: shot('map-style'),
+  },
+  {
+    id: 'world-lists',
+    part: 'Your world',
+    title: 'Lists that build themselves',
+    body: [
+      'Press the List button above a note and say what belongs in it, such as every living member of a guild. New notes join by themselves.',
+      'With a year chosen on the map, the list shows who was alive then.',
+    ],
+    shot: shot('list'),
   },
   {
     id: 'world-notes',

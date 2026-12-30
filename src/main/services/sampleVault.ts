@@ -51,6 +51,14 @@ This chronicle tracks the fragile truce following the [[Glass Eclipse]] across t
 
 ![[Aethelgard-Crest.svg]]
 
+\`\`\`list
+title: Who is who
+from: #character
+group by: faction
+show: role, life
+as: cards
+\`\`\`
+
 > [!note] Explorer Tip
 > Open the **Graph View** or **Northern Reach Moodboard** to inspect relationships across characters, locations, and factions.
 > Open the map **Aethelgard** and click **Virelia Spire** to travel into the town.
@@ -61,6 +69,7 @@ This chronicle tracks the fragile truce following the [[Glass Eclipse]] across t
 start: 1152
 type: character
 faction: Iron Lantern Guild
+role: Commander
 region: Ashen Bastion
 status: alive
 aliases:
@@ -88,6 +97,7 @@ During the [[Glass Eclipse]], Lyra recovered an intact shard of [[Aether Quartz]
 start: 1118
 type: character
 faction: Order of Vellum
+role: Archivist
 region: Virelia Spire
 status: alive
 aliases:
@@ -109,6 +119,52 @@ Corvus suspects the [[Glass Eclipse]] was not a natural alignment, and quietly s
 #character/scholar
 `,
 
+  '01 - Characters/Bram Oster.md': `---
+start: 1129
+type: character
+faction: Iron Lantern Guild
+role: Quartermaster
+region: Ashen Bastion
+status: alive
+tags:
+  - character
+---
+# Bram Oster
+
+Counts every lamp in [[Ashen Bastion]] twice, and the [[Aether Quartz]] in them three times.
+`,
+
+  '01 - Characters/Ysolde Marsh.md': `---
+start: 1160
+type: character
+faction: Iron Lantern Guild
+role: Pathfinder
+region: Northern Reach
+status: alive
+tags:
+  - character
+---
+# Ysolde Marsh
+
+The only one who has crossed the [[Rift of Cinders]] and come back the same way.
+`,
+
+  '01 - Characters/Halden Rusk.md': `---
+start: 1098
+end: 1161
+type: character
+faction: Iron Lantern Guild
+role: Commander
+region: Ashen Bastion
+status: dead
+tags:
+  - character
+---
+# Halden Rusk
+
+Led the [[Iron Lantern Guild]] before [[Lyra Vance]]. He is buried under the north tower, as he asked.
+`,
+
   '02 - Factions/Iron Lantern Guild.md': `---
 start: 655
 type: faction
@@ -125,6 +181,18 @@ A chartered expeditionary order guarding the frontier passes of the [[Northern R
 ## Command Structure
 1. **Warden-Commander:** [[Lyra Vance]]
 2. **Quartermaster:** Oversees [[Aether Quartz]] lantern reserves.
+
+## Members
+This list builds itself: everyone alive whose details name this guild. Press the clock on a map and choose an earlier year, and it follows.
+
+\`\`\`list
+title: Living members
+where: member of [[this]]
+where: alive
+sort: start
+show: role, age
+as: table
+\`\`\`
 
 ## Rivalries
 Frequently clashes with the [[Order of Vellum]] over excavation rights near the [[Rift of Cinders]].

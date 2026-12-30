@@ -3,15 +3,15 @@
  * what grows on the paint. Drawn in tiles that are kept, so moving around a full map stays fast.
  */
 import { hash, polygonArea, resample } from '../../shared/map/mapMath';
-import { BORDER_COLORS, type MapBorder, type MapStamp, type RoadKind } from '../../shared/map/mapTypes';
+import { type MapBorder, type MapStamp, type RoadKind } from '../../shared/map/mapTypes';
 import { isNotation, notationReach } from '../../shared/map/notations';
 import { standIn } from '../../shared/map/stamps';
 import type { Growth, World } from '../../shared/map/world';
 import type { MapView2D } from './paint';
 import { stamps } from './stampStore';
+import { styleOf, STYLES, type StyleLook } from './styles';
 
 const TILE = 512;
-export const INK = '#30201a';
 /** x, y, width, number along the line. */
 type P = number[];
 type Ctx = CanvasRenderingContext2D;
@@ -108,7 +108,7 @@ interface Tile {
   used: number;
   old: boolean;
 }
-type Thing = { y: number; x: number; n: string; v: number; z: number } | { y: number; a: P; b: P; i: number };
+type Thing = { y: number; x: number; n: string; v: number; z: number; f?: boolean; c?: number; a?: number } | { y: number; a: P; b: P; i: number };
 
 let blue: HTMLCanvasElement | null = null;
 /** Blue as it dries on paper: uneven, a little paler in places. */
@@ -151,6 +151,7 @@ export class Ink {
   private clock = 0;
   /** Draw the borders. */
   borders = true;
+  private look: StyleLook = STYLES.ink;
   get tileCount(): number {
     return this.tiles.size;
   }
@@ -205,6 +206,7 @@ export class Ink {
   /** Draws the part x0..x1, y0..y1. The context is in map pixels; s = device px and cs = CSS px per map px. */
   draw(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, s: number, cs: number): void {
     const map = this.map;
+    this.look = styleOf(map.settings);
     const m = Ink.lod(cs);
     const y = map.settings.sym;
     const u = 1 / s;
@@ -226,7 +228,7 @@ export class Ink {
 
     const runs: P[][] = [];
     for (const r of map.rivers) if (r.p[r.p.length - 1][2] >= 2.6 * y * m ** 0.45 || r.k !== 'auto') runs.push(...near(this.line(r, r.p, gap)));
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = this.look.ink;
     ctx.globalAlpha = 0.82;
     for (const c of runs)
       for (const side of [-1, 1]) {
@@ -234,7 +236,7 @@ export class Ink {
         pen(ctx, e, 1.9 * one * (side < 0 ? 1.15 : 0.9), side < 0 ? 0.36 : 0.5, 11 + side, one);
       }
     ctx.globalAlpha = 1;
-    if (runs.length) ctx.strokeStyle = water(ctx, s);
+    if (runs.length) ctx.strokeStyle = this.look.river || water(ctx, s);
     for (const c of runs) {
       let out = 0;
       for (let i = 1; i < c.length; i++) {
@@ -262,21 +264,21 @@ export class Ink {
     }
     const rw = (k: RoadKind) => ROAD[k] * y * m ** 0.62;
     const paved = (k: RoadKind) => k === 'highway' || k === 'road' || k === 'street';
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = this.look.ink;
     for (const [k, c] of roads)
       if (paved(k))
         for (const side of [-1, 1])
           pen(ctx, beside(c, () => rw(k) * side), Math.max((k === 'highway' ? 1.9 : 1.35) * wm * y ** 0.5, 0.9 * one), k === 'street' ? 0.4 : 0.26, side + 40, one);
     for (const [k, c] of roads) {
       if (!paved(k)) continue;
-      ctx.strokeStyle = k === 'street' ? '#e3d2ac' : '#eedfbb';
+      ctx.strokeStyle = k === 'street' ? this.look.street : this.look.road;
       ctx.lineWidth = rw(k) * 2 - Math.min(1.2 * one, rw(k) * 0.4);
       ctx.beginPath();
       trace(ctx, c);
       ctx.stroke();
       if (k === 'street' && cs > 0.4) this.cobbles(ctx, c, rw(k), one);
     }
-    ctx.fillStyle = ctx.strokeStyle = INK;
+    ctx.fillStyle = ctx.strokeStyle = this.look.ink;
     for (const [k, c] of roads) {
       const w = rw(k);
       if (k === 'track') {
@@ -303,9 +305,9 @@ export class Ink {
         ctx.save();
         ctx.translate(b.x, b.y);
         ctx.rotate(b.a);
-        ctx.fillStyle = '#d5c8ab';
+        ctx.fillStyle = this.look.bridge;
         ctx.fillRect(-b.l / 2, -w, b.l, w * 2);
-        ctx.strokeStyle = INK;
+        ctx.strokeStyle = this.look.ink;
         ctx.lineWidth = 2.6 * y ** 0.6;
         ctx.beginPath();
         for (const k of [-1, 1]) {
@@ -324,7 +326,7 @@ export class Ink {
         ctx.restore();
       }
 
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = this.look.ink;
     const fine = Math.max(2.4 * one, 2.5);
     for (const k of map.ink) {
       const all = this.line(k, k.p, fine);
@@ -338,7 +340,7 @@ export class Ink {
   private slopes(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, one: number, m: number, y: number): void {
     const g = 11 * m * y;
     const least = 0.0068 / y;
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = this.look.ink;
     ctx.lineCap = 'round';
     const strong: Array<[number, number, number, number]> = [];
     const weak: Array<[number, number, number, number]> = [];
@@ -385,7 +387,7 @@ export class Ink {
   }
 
   private cobbles(ctx: Ctx, c: P[], w: number, one: number): void {
-    ctx.strokeStyle = 'rgba(48,32,26,.6)';
+    ctx.strokeStyle = `${this.look.ink}99`;
     ctx.lineWidth = one;
     ctx.beginPath();
     for (let i = 1; i < c.length - 1; i += 2) {
@@ -416,7 +418,7 @@ export class Ink {
       }
     }
     if (!runs.length) return;
-    const color = BORDER_COLORS[b.c]?.ink ?? BORDER_COLORS[0].ink;
+    const color = this.look.borders[b.c] ?? this.look.borders[0];
     const wide = Math.min(46 * y * m ** 0.7, Math.sqrt(polygonArea(b.p)) * 0.12);
     ctx.save();
     ctx.beginPath();
@@ -509,7 +511,7 @@ export class Ink {
       if (k > 1 && !q.big && hash(q.x, q.y, 9) > 1 / k ** 1.8) continue;
       const z = q.z * Math.min(k, 6);
       if (q.x < x0 - z * 1.2 || q.x > x1 + z * 1.2 || q.y < y0 - z * 0.4 || q.y > y1 + z * 1.7) continue;
-      list.push({ y: q.y, x: q.x, n: q.n, v: q.v, z });
+      list.push({ y: q.y, x: q.x, n: q.n, v: q.v, z, f: q.f, c: q.c, a: q.a });
     }
     for (const r of map.roads) {
       if (r.k !== 'wall') continue;
@@ -523,8 +525,8 @@ export class Ink {
     }
     list.sort((a, b) => a.y - b.y);
     for (const q of list) {
-      if ('a' in q) this.wall(ctx, q.a, q.b, q.i, 1 / cs, y, Math.min(m, 2.2), s);
-      else stamps.draw(ctx, q.n, q.v, q.x, q.y, q.z, s, map.settings.km);
+      if ('b' in q) this.wall(ctx, q.a, q.b, q.i, 1 / cs, y, Math.min(m, 2.2), s);
+      else stamps.draw(ctx, q.n, q.v, q.x, q.y, q.z, s, map.settings.km, this.look, q);
     }
   }
 
@@ -537,9 +539,9 @@ export class Ink {
     ctx.moveTo(a[0], a[1]);
     for (let k = 0; k < n; k++) for (const e of [k / n, (k + 1) / n]) ctx.lineTo(...at(e, h + (k % 2 ? 0 : t)));
     ctx.lineTo(b[0], b[1]);
-    ctx.fillStyle = '#cfc2a6';
+    ctx.fillStyle = this.look.wall;
     ctx.fill();
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = this.look.ink;
     ctx.lineWidth = Math.max(1.4 * y ** 0.7, 0.9 * one);
     ctx.stroke();
     ctx.lineWidth = Math.max(0.9, 0.7 * one);
@@ -553,7 +555,7 @@ export class Ink {
     }
     ctx.stroke();
     ctx.globalAlpha = 1;
-    if (i % 3 === 1) stamps.draw(ctx, 'Stone tower', 0, a[0], a[1] + 4 * y, 36 * y * m ** 0.7, s);
+    if (i % 3 === 1) stamps.draw(ctx, 'Stone tower', 0, a[0], a[1] + 4 * y, 36 * y * m ** 0.7, s, 0, this.look);
   }
 
   /** Puts the needed tiles on the screen canvas. Returns true while some are still missing. */

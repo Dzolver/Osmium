@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ParsedNote, VaultEntry } from '../../../shared/types';
 import { paginateMarkdownNote } from './bookPagination';
 import { sheetLines } from '../../../shared/sheet/links';
+import { mountLists } from '../../autolist/listPanel';
 import { mountCode } from '../../code/mountCode';
 import { mountSheetPanels } from '../../sheet/mountPanels';
 import { createTargetResolver, renderMarkdownToHtml } from './markdownRender';
@@ -71,9 +72,13 @@ export const BookReadingView: React.FC<BookReadingViewProps> = ({
   );
 
   const spread = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => mountCode(spread.current!), [leftHtml, rightHtml]);
   const latest = useRef({ onNavigateLink, entries });
   latest.current = { onNavigateLink, entries };
+  useLayoutEffect(() => {
+    const end = mountLists(spread.current!, notePath, (p) => latest.current.onNavigateLink(p));
+    mountCode(spread.current!);
+    return end;
+  }, [leftHtml, rightHtml, notePath]);
   useLayoutEffect(() => {
     // Sheets on earlier pages count too, so each keeps the place it has in the other views.
     const earlier = sheetLines(pages.slice(0, leftPageIdx).join('\n\n'));

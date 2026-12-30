@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { findPack, STAMP_PACK_SOURCE, STAMP_PACKS, STARTER_PACK, type StampPack } from '../../shared/map/stamps';
+import { findPack, packAddress, STAMP_PACKS, STARTER_PACK, type StampPack } from '../../shared/map/stamps';
 import type { MapPackState } from '../../shared/types';
 
 export type Fetch = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
@@ -40,7 +40,7 @@ export class MapPacks {
     this.errors.delete(p.id);
     this.changed();
     try {
-      const res = await this.fetchFn(`${STAMP_PACK_SOURCE}${p.file}`, { signal: stop.signal });
+      const res = await this.fetchFn(packAddress(p), { signal: stop.signal });
       if (!res.ok || !res.body) throw new Error(res.status === 404 ? 'This pack isn’t available for download yet.' : `Download failed (${res.status}).`);
       const parts: Uint8Array[] = [];
       let got = 0;

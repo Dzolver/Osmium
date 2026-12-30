@@ -52,7 +52,7 @@ Claude can never modify the hidden `.osmium/` folder (vault config, ownership, h
 | `osmium_table` | write | Create tables; add/delete/move rows & columns; set cells |
 | `osmium_canvas` | write | Read/create/edit moodboards: cards, flowchart shapes, sticky notes, frames, notes, note maps, images and arrows (color, path, dash, labels), text styles, templates, `tidy`, family trees (`family`: people with parents and partners; `familyOf`: from the details of notes); items without x/y get a free spot, `connectFrom` draws the arrow, `inFrame` puts them in a frame |
 | `osmium_sheet` | write | Read, create and change spreadsheets (.xlsx, .csv): ranges as values, formulas or text; cells, formulas, formats, merged cells, column widths, new sheets. Formulas are worked out in the window |
-| `osmium_map` | write (`list`, `find`, `read`, `route` need read; `picture`, `show` need ui) | List maps, find where a note, place or border is, see a map or a part of it as a picture, measure routes, open a map for the user at a spot, create and change maps (.osmap): a sketch of the land in letters, places, borders and notes with their location tags; raise or sink land, shape heights, paint, add lakes, springs and rivers, build roads, settlements and stamps, scatter and remove stamps, compass and scales, quill lines, change paper, coast shadow and borders, write texts on the map (font, color, opacity, size, turn, arch), put notes on places, link maps, write the note about a new map; read, show and change a map in one year (`year`), and set from and until which year something is there (`setYears`) |
+| `osmium_map` | write (`list`, `stamps`, `find`, `read`, `route` need read; `picture`, `show` need ui) | List maps, find where a note, place or border is, see a map or a part of it as a picture, measure routes, open a map for the user at a spot, create and change maps (.osmap): a sketch of the land in letters, places, borders and notes with their location tags; raise or sink land, shape heights, paint, add lakes, springs and rivers, build roads, settlements and stamps, scatter and remove stamps, compass and scales, quill lines, set the style, change paper, coast shadow and borders; dye, turn and mirror stamps, and list all stamps (`stamps`), write texts on the map (font, color, opacity, size, turn, arch), put notes on places, link maps, write the note about a new map; read, show and change a map in one year (`year`), and set from and until which year something is there (`setYears`) |
 | `osmium_book` | write (`list` needs read) | List books with their chapters and words, start a book, change its title, author, shelf and goal, add chapters with text, change their order |
 | `osmium_kanban` | write (+ destructive to delete) | Read/create boards; add, rename, color, move and delete columns; add, change, move, archive, restore and delete cards; comments |
 | `osmium_create_folder` | write | New folder |
@@ -75,6 +75,7 @@ Claude can never modify the hidden `.osmium/` folder (vault config, ownership, h
 | `osmium_chronology_summary` | read | Compact timeline overview: calendar, eras, events, metrics, one short line per dated note with filled/hollow era marks |
 | `osmium_find_gaps` | read | Notes alive in an era with no milestone there (e.g. crops in the Second Age), grouped and capped |
 | `osmium_timeline_query` | read | Timeline query language: `tag:` `era:` `event:` `hollow` `population:>3000` `allied:[[Iron Pact]]` `@ 1300..1400` |
+| `osmium_list` | read | Try a list that builds itself, such as every living member of a guild, also in a chosen year. Claude then writes the same lines into a note. See [LISTS.md](LISTS.md) |
 | `osmium_setup_timeline` | write | Set the calendar (with a confirm step that lists dates that would no longer fit) and create/update era notes, nested eras included |
 | `osmium_add_milestone` | write | Add an `@@ date \| title` milestone in date order, with declared metrics and typed relationships |
 | `osmium_set_lifespan` | write | Set a note's `start` / `end` (a date or an era name) |
@@ -84,6 +85,7 @@ Claude can never modify the hidden `.osmium/` folder (vault config, ownership, h
 
 - Image layout: `![[Attachments/map.webp|right 320]]` (also `left`, `center`, `full`, `inline`, a width in px or `%`).
 - A font for part of a note: `<span data-font="cinzel">text</span>` (a bundled font id, or an installed font name).
+- Lists that build themselves: a code block marked `list`. See [LISTS.md](LISTS.md).
 - Milestones: `@@ 1350-03 | The Blight` on its own line, text below it; metrics as `population:: 4000` or `ruler:: [[Queen Asha]]` (only names declared by a note tagged `metric`). See [CHRONOLOGY.md](CHRONOLOGY.md).
 
 ## How it works

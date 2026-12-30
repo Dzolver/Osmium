@@ -30,6 +30,12 @@ export interface MapStamp extends Item {
   v: number;
   /** Stays visible when the whole map is in view. */
   big?: boolean;
+  /** Mirrored (0.36). */
+  f?: boolean;
+  /** One of STAMP_TINTS (0.36). */
+  c?: number;
+  /** Turned, in degrees (0.36). */
+  a?: number;
 }
 export interface MapRoad extends Item {
   k: RoadKind;
@@ -141,7 +147,9 @@ export interface MapSettings {
   water: boolean;
   /** Even coasts, for towns. */
   smooth: boolean;
-  /** What the map is drawn on; old paper when missing. */
+  /** The whole look; ink and wash when missing (0.36). */
+  style?: MapStyle;
+  /** What the map is drawn on; old paper when missing. Some styles have a ground of their own. */
   paper?: MapPaper;
   /** 0 to 100: extra shadow along the coasts; none when missing. */
   coast?: number;
@@ -151,6 +159,19 @@ export interface MapSettings {
   gallery?: boolean;
   mod?: number;
 }
+
+/** Looks for a whole map (0.36). `paper`: it is drawn on the paper someone chose. */
+export const MAP_STYLES = [
+  { id: 'ink', name: 'Ink and wash', about: 'Watercolor and a drying pen', paper: true },
+  { id: 'painted', name: 'Painted world', about: 'Lush ground, deep blue seas, full color', paper: false },
+  { id: 'storybook', name: 'Storybook', about: 'Bright, flat colors and bold outlines', paper: false },
+  { id: 'dark', name: 'Dark realm', about: 'Ash, bone and blood', paper: false },
+  { id: 'arcane', name: 'Arcane', about: 'Glowing lines on midnight blue', paper: false },
+  { id: 'ancient', name: 'Ancient', about: 'One brown ink, faded by time', paper: true },
+  { id: 'engraving', name: 'Engraving', about: 'Black lines and hatching, no color', paper: true },
+  { id: 'atlas', name: 'Atlas', about: 'Clean colors by height, as in a modern atlas', paper: false },
+] as const;
+export type MapStyle = (typeof MAP_STYLES)[number]['id'];
 
 export const MAP_PAPERS = [
   { id: 'old', name: 'Old paper' },
@@ -175,6 +196,19 @@ export interface MapDoc extends MapLists {
   /** Ids of deleted items and when, so a copy that arrives late doesn't bring them back. */
   gone: Record<string, number>;
 }
+
+/** Stamps can be dyed (0.36): the hue of their color, and how strong and light it is. */
+export const STAMP_TINTS = [
+  { id: 1, name: 'Red', hex: '#b0503a' },
+  { id: 2, name: 'Gold', hex: '#cf9a3c' },
+  { id: 3, name: 'Green', hex: '#6f9450' },
+  { id: 4, name: 'Teal', hex: '#4b9490' },
+  { id: 5, name: 'Blue', hex: '#4a78a8' },
+  { id: 6, name: 'Purple', hex: '#85629c' },
+  { id: 7, name: 'Pink', hex: '#d58a9c' },
+  { id: 8, name: 'White', hex: '#ece8de' },
+  { id: 9, name: 'Black', hex: '#4a4644' },
+] as const;
 
 /** Muted inks that differ in brightness as well as in hue; every border also has its own dash. */
 export const BORDER_COLORS = [

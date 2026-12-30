@@ -3,6 +3,8 @@ import { resolveFont } from '../../shared/fonts';
 import { shapeText, toText, type LineMetrics, type TextShape } from '../../shared/map/mapText';
 import type { MapDoc, MapText } from '../../shared/map/mapTypes';
 import type { MapView2D } from './paint';
+import { ownStamps } from './ownStamps';
+import { STYLES, textColors, type StyleLook } from './styles';
 
 const fontOf = (t: MapText, size: number) => `${t.i ? 'italic ' : ''}${t.w ? '700 ' : ''}${size}px ${resolveFont(t.f)?.stack ?? 'Georgia, serif'}`;
 /** Letters are measured at this size. */
@@ -40,7 +42,9 @@ function metrics(t: MapText): LineMetrics[] {
 export const textShape = (t: MapText): TextShape => shapeText(t, metrics(t));
 
 /** Loads the fonts the texts of a map use, before a picture is made of it. */
-export async function mapFontsReady(doc: Pick<MapDoc, 'texts'>): Promise<void> {
+/** Also the pictures of the vault that are used as stamps. */
+export async function mapFontsReady(doc: Pick<MapDoc, 'texts' | 'stamps'>): Promise<void> {
+  await ownStamps.load(doc.stamps.map((s) => s.n));
   const all = new Map<string, string>();
   for (const t of doc.texts) {
     const f = fontOf(t, 40);
@@ -49,7 +53,7 @@ export async function mapFontsReady(doc: Pick<MapDoc, 'texts'>): Promise<void> {
   await Promise.all([...all].map(([f, text]) => document.fonts.load(f, text.slice(0, 2000)).catch(() => [])));
 }
 
-export function drawTexts(c: CanvasRenderingContext2D, texts: readonly MapText[], view: MapView2D, W: number, H: number): void {
+export function drawTexts(c: CanvasRenderingContext2D, texts: readonly MapText[], view: MapView2D, W: number, H: number, look: StyleLook = STYLES.ink): void {
   for (const t of texts) {
     const size = t.z * view.z;
     if (size < 3) continue;
@@ -79,12 +83,13 @@ export function drawTexts(c: CanvasRenderingContext2D, texts: readonly MapText[]
         c.restore();
       }
     };
-    if (t.h) {
-      c.strokeStyle = t.h;
+    const [color, halo] = textColors(look, t.c, t.h);
+    if (halo) {
+      c.strokeStyle = halo;
       c.lineWidth = Math.max(1.5, size * 0.14);
       each((s) => c.strokeText(s, 0, 0));
     }
-    c.fillStyle = t.c;
+    c.fillStyle = color;
     each((s) => c.fillText(s, 0, 0));
     c.restore();
   }

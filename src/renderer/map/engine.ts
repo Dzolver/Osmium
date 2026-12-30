@@ -5,7 +5,7 @@
 import { bordersAt, locationTag, mapName, pinNames, spotOf } from '../../shared/map/locations';
 import { newMapId } from '../../shared/map/mapDoc';
 import { chaikin, clamp, polygonArea, polygonMiddle, relax, resample, simplify, step, type Pt } from '../../shared/map/mapMath';
-import { BORDER_COLORS, type MapBorder, type MapInk, type MapLand, type MapPin, type MapPlace, type MapRiver, type MapRoad, type MapSettings, type MapDoc, type MapListName, type MapStamp, type MapText, type RoadKind } from '../../shared/map/mapTypes';
+import { type MapBorder, type MapInk, type MapLand, type MapPin, type MapPlace, type MapRiver, type MapRoad, type MapSettings, type MapDoc, type MapListName, type MapStamp, type MapText, type RoadKind } from '../../shared/map/mapTypes';
 import { isNotation, notationReach } from '../../shared/map/notations';
 import { AFLOAT, packOf, settlement, STARTER_PACK, type Settlement } from '../../shared/map/stamps';
 import type { BrushShape, Terrain, Way, World } from '../../shared/map/world';
@@ -13,13 +13,14 @@ import { motionAllowed } from '../theme/motion';
 import { changeYears } from '../../shared/map/mapTime';
 import { evenAngle, TEXT_DEFAULT, toText, canArch } from '../../shared/map/mapText';
 import { drawHandles, handlesOf, textAt, type Handle } from './drawText';
-import { Ink, INK, pen } from './ink';
+import { Ink, pen } from './ink';
 import { marble, rollMarbles, type Marble } from './marbles';
 import { acquireMap, releaseMap, type MapChange, type MapFile, type MapFileHooks } from './mapFile';
 import { drawNames, tag, type Hit, type Label } from './labels';
 import { mapPrefs } from './mapPrefs';
 import { Paint, SharedPaint, type MapView2D, type Painter } from './paint';
-import { paperOf } from './papers';
+import { groundOf, styleOf } from './styles';
+import { ownStamps } from './ownStamps';
 import { stamps } from './stampStore';
 import { shiftOf, type Shift } from './yearShift';
 import { worldTime } from './worldTime';
@@ -69,8 +70,12 @@ export interface MapOptions {
   roadMode: 'find' | 'draw' | 'remove';
   /** A stamp's name, or @village, @town, @city. */
   stamp: string;
-  stampMode: 'one' | 'scatter' | 'road' | 'remove';
+  stampMode: 'one' | 'scatter' | 'road' | 'change' | 'remove';
   stampSize: number;
+  /** Mirrored, one of STAMP_TINTS or 0, and turned (0.36). */
+  stampFlip: boolean;
+  stampTint: number;
+  stampTurn: number;
   gap: number;
   pen: number;
   border: number;
@@ -82,10 +87,10 @@ export interface MapOptions {
   textSize: number;
 }
 const options: MapOptions = {
-  count: 24, size: 50, spread: 55, brush: 70, raise: true, landShape: 'rough', terrainShape: 'rough', paintShape: 'smooth', terrain: 'hills', force: 50, level: 50, water: 'lake', paint: 'forest', road: 'road', roadMode: 'find', stamp: 'Cottage', stampMode: 'one', stampSize: 38, gap: 45, pen: 4, border: 0, note: null, text: { ...TEXT_DEFAULT, h: '#f3e6c8' }, textSize: 44,
+  count: 24, size: 50, spread: 55, brush: 70, raise: true, landShape: 'rough', terrainShape: 'rough', paintShape: 'smooth', terrain: 'hills', force: 50, level: 50, water: 'lake', paint: 'forest', road: 'road', roadMode: 'find', stamp: 'Cottage', stampMode: 'one', stampSize: 38, stampFlip: false, stampTint: 0, stampTurn: 0, gap: 45, pen: 4, border: 0, note: null, text: { ...TEXT_DEFAULT, h: '#f3e6c8' }, textSize: 44,
 };
 
-export type Picked = { kind: 'place' | 'border' | 'pin' | 'text'; id: string } | null;
+export type Picked = { kind: 'place' | 'border' | 'pin' | 'text' | 'stamp'; id: string } | null;
 /** A small card at a point of the map. */
 export type Card =
   | { kind: 'place'; id: string; at: Pt }
@@ -110,7 +115,7 @@ interface Gesture {
   moved: boolean;
   /** For two fingers. */
   d: number;
-  drag?: { list: 'places' | 'notes' | 'borders' | 'texts'; id: string };
+  drag?: { list: 'places' | 'notes' | 'borders' | 'texts' | 'stamps'; id: string };
   /** A handle of the chosen text, and the text as it was. */
   handle?: { kind: Handle; was: MapText; at: Pt };
 }
@@ -286,6 +291,12 @@ export class MapEngine {
       this.ask();
       this.emit();
     }));
+    this.off.push(ownStamps.subscribe(() => {
+      if (!this.file) return;
+      this.ink.dirty();
+      this.dirty.ink = this.dirty.top = true;
+      this.ask();
+    }));
     this.resize();
   }
 
@@ -333,8 +344,10 @@ export class MapEngine {
       if (k === 'road' && v === 'wall' && this.o.roadMode === 'find') this.o.roadMode = 'draw';
       if (k === 'roadMode' && v === 'find' && this.o.road === 'wall') this.o.road = 'road';
     }
-    if (k === 'stamp' && (this.o.stampMode === 'remove' || String(v).startsWith('@') || isNotation(String(v)))) this.o.stampMode = 'one';
-    if (k === 'stampMode' && v !== 'one' && isNotation(this.o.stamp)) this.o.stamp = 'Cottage';
+    if (k === 'stamp' && (this.o.stampMode === 'remove' || this.o.stampMode === 'change' || String(v).startsWith('@') || isNotation(String(v)))) this.o.stampMode = 'one';
+    if (k === 'stampMode' && v !== 'one' && v !== 'change' && isNotation(this.o.stamp)) this.o.stamp = 'Cottage';
+    if (k === 'stampMode' && this.picked?.kind === 'stamp') this.picked = null;
+    if (k === 'stampMode' && v === 'change') this.say('Click a stamp to change it. Drag it to move it.');
     this.redrawTop();
     this.emit();
   }
@@ -518,6 +531,7 @@ export class MapEngine {
   preview(change: Partial<MapSettings> | null): void {
     this.world.settings = change ? { ...this.doc.settings, ...change } : this.doc.settings;
     this.dirty.gl = this.dirty.top = true;
+    if (change && 'style' in change) this.ink.dirty();
     this.ask();
   }
 
@@ -588,11 +602,12 @@ export class MapEngine {
       const t = this.chosenText;
       if (t) drawHandles(c, t, this.view);
     }
+    if (this.chosenStamp) this.markStamp(c, this.chosenStamp);
     if (this.tool === 'roads') this.drawRoute(c);
     if (this.live) {
       const p = this.live.map((q) => this.toScreen(q[0], q[1]));
       c.lineCap = c.lineJoin = 'round';
-      c.strokeStyle = this.tool === 'borders' ? BORDER_COLORS[this.o.border].ink : INK;
+      c.strokeStyle = this.tool === 'borders' ? styleOf(this.world.settings).borders[this.o.border] : styleOf(this.world.settings).ink;
       if (this.tool === 'quill') pen(c, p.map((q, i) => [q[0], q[1], 0, i]), this.o.pen, 0.28, 60, 1);
       else {
         c.lineWidth = 3;
@@ -700,7 +715,7 @@ export class MapEngine {
         b.at(s.t).forEach((q, i) => (i ? c.lineTo(...this.toScreen(...q)) : c.moveTo(...this.toScreen(...q))));
         c.closePath();
         c.lineJoin = 'round';
-        c.strokeStyle = c.fillStyle = BORDER_COLORS[b.c].ink;
+        c.strokeStyle = c.fillStyle = styleOf(this.world.settings).borders[b.c];
         const strong = 1 - step(s.t, 0.7, 1);
         c.globalAlpha = 0.14 * strong;
         c.fill();
@@ -714,7 +729,7 @@ export class MapEngine {
   /** Names of borders and places. `scale` is set when drawing the picture file. */
   private names(c: CanvasRenderingContext2D, scale?: number, doc: MapDoc = this.doc): void {
     this.labels = drawNames(c, {
-      doc, view: this.view, W: this.W, H: this.H, fit: this.fit(), paper: this.world.settings.paper, picked: scale ? null : this.picked, spots: this.tool === 'places', borders: this.bordersOn, scale,
+      doc, view: this.view, W: this.W, H: this.H, fit: this.fit(), picked: scale ? null : this.picked, spots: this.tool === 'places', borders: this.bordersOn, scale,
     });
   }
   /** Notes that aren't on a named place; ones close together share a tag. */
@@ -784,10 +799,12 @@ export class MapEngine {
       c.lineWidth = 1.8;
       c.strokeStyle = '#2b1c10';
       c.stroke();
+    } else if (tool === 'stamps' && o.stampMode === 'change') {
+      return;
     } else if (tool === 'stamps' && !o.stamp.startsWith('@')) {
       if (this.gesture) return;
       c.globalAlpha = 0.75;
-      stamps.draw(c, o.stamp, this.nextVariant, x, y, o.stampSize, this.dpr, this.doc.settings.km / this.view.z);
+      stamps.draw(c, o.stamp, this.nextVariant, x, y, o.stampSize, this.dpr, this.doc.settings.km / this.view.z, styleOf(this.world.settings), this.stampHow);
       c.globalAlpha = 1;
     } else if (tool === 'marbles' && !this.throwing) {
       const n = Math.min(9, o.count);
@@ -843,8 +860,9 @@ export class MapEngine {
     } else this.moved();
     this.emit();
   }
-  find(p: Picked): MapPlace | MapBorder | MapPin | MapText | undefined {
+  find(p: Picked): MapPlace | MapBorder | MapPin | MapText | MapStamp | undefined {
     if (!p) return undefined;
+    if (p.kind === 'stamp') return this.doc.stamps.find((s) => s.id === p.id);
     if (p.kind === 'text') return this.doc.texts.find((t) => t.id === p.id);
     const list: ReadonlyArray<MapPlace | MapBorder | MapPin> = p.kind === 'place' ? this.doc.places : p.kind === 'border' ? this.doc.borders : this.doc.notes;
     return list.find((i) => i.id === p.id);
@@ -863,7 +881,7 @@ export class MapEngine {
     this.dirty.gl = this.dirty.ink = true;
   }
   private cover(v: number): void {
-    this.veil.style.background = document.documentElement.dataset.appearance === 'eink' ? '' : paperOf(this.world.settings.paper).veil;
+    this.veil.style.background = document.documentElement.dataset.appearance === 'eink' ? '' : groundOf(this.world.settings).veil;
     this.veil.style.opacity = String(v);
   }
   /** Draw the first picture of a map behind the veil, so it never appears half finished. */
@@ -972,6 +990,7 @@ export class MapEngine {
     if (tool !== 'borders' && this.picked?.kind === 'border') this.picked = null;
     if (tool !== 'notes' && this.picked?.kind === 'pin') this.picked = null;
     if (tool !== 'text' && this.picked?.kind === 'text') this.picked = null;
+    if (tool !== 'stamps' && this.picked?.kind === 'stamp') this.picked = null;
     this.card = null;
     this.top.style.cursor = tool === 'look' ? 'grab' : 'crosshair';
     this.moved();
@@ -1184,8 +1203,13 @@ export class MapEngine {
   private near(x: number, y: number, r: number): boolean {
     return this.stroke!.list.some((s) => Math.abs(s.x - x) < r && Math.abs(s.y - y) * 1.7 < r);
   }
+  /** How new stamps look. */
+  private get stampHow(): Pick<MapStamp, 'f' | 'c' | 'a'> {
+    const { stampFlip: f, stampTint: c, stampTurn: a } = this.o;
+    return isNotation(this.o.stamp) ? {} : { ...(f ? { f } : {}), ...(c ? { c } : {}), ...(a ? { a } : {}) };
+  }
   private addStamp(n: string, x: number, y: number, z: number, v = Math.floor(Math.random() * 6)): void {
-    const s: MapStamp = { id: newMapId(), n, x, y, z, v };
+    const s: MapStamp = { id: newMapId(), n, x, y, z, v, ...this.stampHow };
     if (z * this.view.z > 60 && packOf(n) && ['Keep', 'Church', 'Small castle', 'Monastery', 'Hill fort', 'Stepped temple', 'Temple', 'Pagoda'].includes(n)) s.big = true;
     this.stroke!.list.push(s);
     this.ink.insert(s);
@@ -1275,6 +1299,85 @@ export class MapEngine {
         this.addStamp(o.stamp === 'Cottage' ? homes[Math.floor(Math.random() * homes.length)] : o.stamp, X, Y, z * (0.94 + 0.12 * Math.random()));
       }
     }
+  }
+
+  get chosenStamp(): MapStamp | undefined {
+    const p = this.picked;
+    return p?.kind === 'stamp' ? this.doc.stamps.find((s) => s.id === p.id) : undefined;
+  }
+  /** Room a stamp takes, seen from its foot. */
+  private frameOf(s: MapStamp): Box {
+    if (isNotation(s.n)) {
+      const [side, up, down] = notationReach(s.n, s.z, this.doc.settings.km);
+      return [-side, -up, 2 * side, up + down];
+    }
+    return stamps.frame(s.n, s.v, s.z);
+  }
+  private stampUnder(x: number, y: number): MapStamp | null {
+    const [X, Y] = this.toMap(x, y);
+    const slack = 5 / this.view.z;
+    let best: MapStamp | null = null;
+    for (const s of this.doc.stamps) {
+      if (Math.abs(s.x - X) > s.z * 8 + slack || (best && s.y < best.y)) continue;
+      const [l, t, w, h] = this.frameOf(s);
+      if (X > s.x + l - slack && X < s.x + l + w + slack && Y > s.y + t - slack && Y < s.y + t + h + slack) best = s;
+    }
+    return best;
+  }
+  /** Change a stamp, while a slider moves or it is dragged: one step to undo. */
+  updateStamp(id: string, change: Partial<MapStamp>, dragging = false): void {
+    const was = this.doc.stamps.find((s) => s.id === id);
+    if (!was || this.hooks.readOnly) return;
+    if (!dragging) {
+      if (!this.textTimer) this.file.begin();
+      clearTimeout(this.textTimer);
+      this.textTimer = window.setTimeout(() => this.endText(), 700);
+    }
+    const now: MapStamp = { ...was, ...change };
+    for (const k of ['f', 'c', 'a'] as const) if (!now[k]) delete now[k];
+    this.file.set({ stamps: this.doc.stamps.map((s) => (s === was ? now : s)) });
+    this.ink.sort();
+    for (const s of [was, now]) {
+      const [l, t, w, h] = this.frameOf(s);
+      const r = Math.max(w, h);
+      this.ink.dirty(s.x + l - r / 2, s.y + t - r / 2, s.x + l + w + r / 2, s.y + t + h + r / 2);
+    }
+    this.dirty.ink = true;
+    this.redrawTop();
+    if (!dragging) this.emit();
+  }
+  removeStamp(id: string): void {
+    this.picked = null;
+    this.edit(() => this.file.set({ stamps: this.doc.stamps.filter((s) => s.id !== id) }));
+    this.moved();
+  }
+  copyStamp(id: string): void {
+    const was = this.doc.stamps.find((s) => s.id === id);
+    if (!was) return;
+    const { mod: _mod, ...rest } = was;
+    const s: MapStamp = { ...rest, id: newMapId(), x: was.x + was.z * 0.9, y: was.y + was.z * 0.25 };
+    this.edit(() => this.file.set({ stamps: [...this.doc.stamps, s] }));
+    this.moved();
+    this.choose({ kind: 'stamp', id: s.id });
+  }
+  private markStamp(c: CanvasRenderingContext2D, s: MapStamp): void {
+    const [l, t, w, h] = this.frameOf(s).map((v) => v * this.view.z);
+    const [x, y] = this.toScreen(s.x, s.y);
+    c.save();
+    c.translate(x, y);
+    if (s.a && !isNotation(s.n)) {
+      c.translate(0, t + h / 2);
+      c.rotate((s.a * Math.PI) / 180);
+      c.translate(0, -t - h / 2);
+    }
+    for (const [color, width] of [['rgba(255,248,230,.9)', 4], ['#2b1c10', 1.6]] as const) {
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.beginPath();
+      c.roundRect(l - 6, t - 6, w + 12, h + 12, 6);
+      c.stroke();
+    }
+    c.restore();
   }
 
   // Water
@@ -1554,6 +1657,7 @@ export class MapEngine {
     if (!this.textTimer) return;
     clearTimeout(this.textTimer);
     this.textTimer = 0;
+    if (this.picked?.kind === 'stamp') this.world.blocks();
     this.file.end(this);
   }
   /** A style's size, smaller in a small window. */
@@ -1715,6 +1819,10 @@ export class MapEngine {
       this.file.begin(true);
       this.stroke = { at: null, box: [1e9, 1e9, -1e9, -1e9], wait: false, set: new Set(), list: [] };
       this.brushTo(p.x, p.y);
+    } else if (this.tool === 'stamps' && this.o.stampMode === 'change') {
+      const s = this.stampUnder(p.x, p.y);
+      if (s) g.drag = { list: 'stamps', id: s.id };
+      this.choose(s && { kind: 'stamp', id: s.id });
     } else if (this.tool === 'stamps') {
       this.file.begin();
       const list = [...this.doc.stamps];
@@ -1768,7 +1876,7 @@ export class MapEngine {
     }
     this.redrawTop();
     if (!g) {
-      if (!this.busy) this.top.style.cursor = this.tool === 'look' ? (this.hit(p.x, p.y) ? 'pointer' : 'grab') : this.tool === 'text' ? this.textCursor(p.x, p.y) : 'crosshair';
+      if (!this.busy) this.top.style.cursor = this.tool === 'look' ? (this.hit(p.x, p.y) ? 'pointer' : 'grab') : this.tool === 'text' ? this.textCursor(p.x, p.y) : this.tool === 'stamps' && this.o.stampMode === 'change' ? (this.stampUnder(p.x, p.y) ? 'move' : 'default') : 'crosshair';
       return;
     }
     if (!g.moved && Math.hypot(p.x - g.x, p.y - g.y) > 5) g.moved = true;
@@ -1806,7 +1914,10 @@ export class MapEngine {
   private dragItem(d: NonNullable<Gesture['drag']>, dx: number, dy: number): void {
     if (!this.file.editing) this.file.begin();
     if (d.list === 'texts') this.file.set({ texts: this.doc.texts.map((t) => (t.id === d.id ? { ...t, x: clamp(t.x + dx, 0, this.world.w), y: clamp(t.y + dy, 0, this.world.h) } : t)) });
-    else if (d.list === 'places') {
+    else if (d.list === 'stamps') {
+      const s = this.doc.stamps.find((q) => q.id === d.id);
+      if (s) this.updateStamp(s.id, { x: s.x + dx, y: s.y + dy }, true);
+    } else if (d.list === 'places') {
       // The notes on a place go with it.
       this.file.set({
         places: this.doc.places.map((p) => (p.id === d.id ? { ...p, x: p.x + dx, y: p.y + dy, ...(p.at ? { at: [p.at[0] + dx, p.at[1] + dy] as Pt } : {}) } : p)),
@@ -1856,6 +1967,11 @@ export class MapEngine {
     if (this.live) this.endLine();
     if (g.kind === 'borders' && g.drag) this.choose({ kind: 'border', id: g.drag.id });
     if (g.kind === 'places' || g.kind === 'notes') this.endPlace(g, p);
+    if (g.kind === 'stamps' && g.drag && this.file.editing) {
+      this.world.blocks();
+      this.file.end(this);
+      this.moved();
+    }
     if (g.kind === 'text') {
       if (this.file.editing) this.file.end(this);
       else if (!g.drag && !g.handle && !g.moved) {
@@ -1971,6 +2087,7 @@ export class MapEngine {
       if (p.kind === 'place') this.removePlace(p.id);
       else if (p.kind === 'border') this.removeBorder(p.id);
       else if (p.kind === 'text') this.removeText(p.id);
+      else if (p.kind === 'stamp') this.removeStamp(p.id);
       else {
         this.picked = null;
         this.removePin(p.id);
@@ -2002,6 +2119,7 @@ export class MapEngine {
     out.height = m.h;
     const x = out.getContext('2d')!;
     const glc = document.createElement('canvas');
+    await ownStamps.load(this.doc.stamps.map((s) => s.n));
     const paint = new Paint(glc);
     const t = document.createElement('canvas');
     t.width = t.height = P;

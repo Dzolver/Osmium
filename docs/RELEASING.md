@@ -55,7 +55,7 @@ The Mac apps are signed ad hoc (`"identity": "-"`), which Apple chips need to ru
 
 ### Stamp packs for maps
 
-The packs in `stamp-packs/` are attached to the release named in `STAMP_PACK_SOURCE` (`src/shared/map/stamps.ts`), `v0.30.0`, by the workflow. Installed copies download them from that release, so don't delete it or its `osmium-stamps-*.webp` files. `stampCatalog.json` lists what is in each pack with its size and SHA-256. To change a pack, give it a new file name. `node scripts/map-packs.mjs check` compares the released files with the list.
+Each pack in `stamp-packs/` belongs to one release: the one in its `release` field in `src/shared/map/stampCatalog.json`, or `v0.30.0` without one (0.36 added ten packs with `v0.36.0`). The workflow attaches them to that release, and installed copies download them from there, so don't delete these releases or their `osmium-stamps-*.webp` files. `stampCatalog.json` lists what is in each pack with its size and SHA-256. To change a pack, give it a new file name and the release that brings it. `node scripts/map-packs.mjs check` compares the released files with the list.
 
 ## What clients do
 

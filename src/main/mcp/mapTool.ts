@@ -5,12 +5,13 @@ import { areaKm, describeMap, SKETCH_KEY, sketchMap } from '../../shared/map/des
 import { bordersAt, locationTag, mapPaths, pinNames, spotOf, type MapFacts } from '../../shared/map/locations';
 import { cleanName, commitMap, copyGround, newMapId, parseMap, readText, serializeMap, takeLists, worldOf } from '../../shared/map/mapDoc';
 import { chaikin, polygonMiddle, resample, rng, simplify, type Pt } from '../../shared/map/mapMath';
-import { BORDER_COLORS, isMapPath, MAP_LISTS, MAP_LANDS, MAP_PAPERS, ROAD_KINDS, type MapDoc, type MapLand, type MapPaper, type MapPlace, type MapStamp, type RoadKind } from '../../shared/map/mapTypes';
+import { BORDER_COLORS, isMapPath, MAP_LISTS, MAP_LANDS, MAP_PAPERS, MAP_STYLES, STAMP_TINTS, ROAD_KINDS, type MapDoc, type MapLand, type MapPaper, type MapPlace, type MapStamp, type MapStyle, type RoadKind } from '../../shared/map/mapTypes';
 import { changeYears, factsOf, recordMap, setTimes, viewAt, type Alive, type Year } from '../../shared/map/mapTime';
 import { newMap, withGround, type MapScale, type MapStart } from '../../shared/map/newMap';
 import { aboutPath, aboutText } from '../../shared/map/about';
 import { cornerNotations, isNotation, kmText, NOTATIONS, scaleOf } from '../../shared/map/notations';
-import { AFLOAT, packOf, settlement, STAMP_PACKS, STARTER_PACK } from '../../shared/map/stamps';
+import { classifyAttachment } from '../../shared/constants';
+import { AFLOAT, isOwnStamp, OWN_STAMP, OWN_STAMP_FOLDER, packOf, settlement, STAMP_PACKS, STARTER_PACK } from '../../shared/map/stamps';
 import type { BrushShape, Terrain, World } from '../../shared/map/world';
 import { FONT_CATALOG } from '../../shared/fonts';
 import { McpPolicyError, type McpRuntime } from './mcpRuntime';
@@ -36,7 +37,7 @@ const strokes = { points: z.array(xy).min(1).max(400).describe('Path of the brus
 
 interface Args {
   path?: string;
-  op: 'list' | 'find' | 'read' | 'route' | 'picture' | 'show' | 'create' | 'edit';
+  op: 'list' | 'stamps' | 'find' | 'read' | 'route' | 'picture' | 'show' | 'create' | 'edit';
   query?: string;
   year?: number;
   setYears?: Array<{ id: string; from?: number | null; until?: number | null }>;
@@ -46,6 +47,7 @@ interface Args {
   sea?: boolean;
   area?: [number, number, number, number];
   width?: number;
+  style?: MapStyle;
   paper?: MapPaper;
   coastShadow?: number;
   grow?: boolean;
@@ -70,8 +72,8 @@ interface Args {
   putNotes?: Array<{ note: string; at: string | Pt }>;
   addRoads?: Array<{ kind: RoadKind; from?: string | Pt; to?: string | Pt; direct?: boolean; points?: Pt[] }>;
   updateBorders?: Array<{ border: string; name?: string; color?: string; points?: Pt[] }>;
-  addStamps?: Array<{ stamp: string; x: number; y: number; size?: number }>;
-  scatterStamps?: Array<{ stamp: string; points: Pt[]; radius: number; size?: number; spacing?: number }>;
+  addStamps?: Array<{ stamp: string; x: number; y: number; size?: number } & StampLook>;
+  scatterStamps?: Array<{ stamp: string; points: Pt[]; radius: number; size?: number; spacing?: number } & StampLook>;
   removeStamps?: Array<{ x: number; y: number; radius: number; stamp?: string }>;
   addLines?: Array<{ points: Pt[]; width?: number }>;
   addSettlements?: Array<{ kind: 'village' | 'town' | 'city'; at: string | Pt; size?: number }>;
@@ -80,6 +82,13 @@ interface Args {
   removeIds?: string[];
   takeOffNotes?: string[];
 }
+interface StampLook { color?: string; mirror?: boolean; turn?: number }
+const stampLook = {
+  color: z.enum(STAMP_TINTS.map((t) => t.name.toLowerCase()) as [string, ...string[]]).optional().describe('Dye it; as drawn unless set'),
+  mirror: z.boolean().optional(),
+  turn: z.number().min(-180).max(180).optional().describe('Degrees, clockwise'),
+};
+const stampHow = (s: StampLook): Pick<MapStamp, 'f' | 'c' | 'a'> => ({ ...(s.mirror ? { f: true } : {}), ...(s.color ? { c: STAMP_TINTS.find((t) => t.name.toLowerCase() === s.color)!.id } : {}), ...(s.turn ? { a: Math.round(s.turn) } : {}) });
 interface TextLook { height?: number; turn?: number; arch?: number; spacing?: number; font?: string; color?: string; opacity?: number; outline?: string | null; bold?: boolean; italic?: boolean }
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const textLook = {
@@ -104,6 +113,8 @@ const SIZE = { small: 1, medium: 2, large: 3 } as const;
 export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
   const { runtime, text, fail, snap } = h;
 
+  const pictures = () => snap().entries.filter((e) => e.kind === 'attachment' && classifyAttachment(e.extension) === 'image');
+  const knownStamp = (n: string): boolean => (isOwnStamp(n) ? pictures().some((e) => e.path === n.slice(OWN_STAMP.length)) : Boolean(packOf(n)));
   const mapFile = (p: string): string => {
     const want = p.replace(/\\/g, '/').replace(/^\/+/, '').trim();
     const file = (isMapPath(want) ? want : `${want}.osmap`).toLowerCase();
@@ -138,7 +149,7 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
     const { rows, step } = sketchMap(world);
     const r = (v: number) => Math.round(v);
     return {
-      path, year: year ?? 'always', changesInYears: changeYears(all), about: doc.settings.about ?? null, inGallery: doc.settings.gallery === true, paper: doc.settings.paper ?? 'old', coastShadow: doc.settings.coast ?? 0, size: [doc.w, doc.h], kmWide: Math.round(doc.settings.km * doc.w * 100) / 100, location: names.join(' > '),
+      path, year: year ?? 'always', changesInYears: changeYears(all), about: doc.settings.about ?? null, inGallery: doc.settings.gallery === true, style: doc.settings.style ?? 'ink', paper: doc.settings.paper ?? 'old', coastShadow: doc.settings.coast ?? 0, size: [doc.w, doc.h], kmWide: Math.round(doc.settings.km * doc.w * 100) / 100, location: names.join(' > '),
       land: { key: SKETCH_KEY, columnWidth: r(step), rowHeight: r(step * 2), rows },
       places: doc.places.map((p) => ({ id: p.id, name: p.name, at: spotOf(p).map(r), ...(p.map ? { leadsTo: p.map } : {}), inside: bordersAt(doc.borders, ...spotOf(p)).map((b) => b.name), ...when(p) })),
       borders: doc.borders.map((b) => ({ id: b.id, name: b.name, color: BORDER_COLORS[b.c].name, middle: polygonMiddle(b.p).map(r), km2: r(areaKm(doc, b.p)), ...when(b) })),
@@ -157,8 +168,8 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
     {
       title: 'Map',
       description:
-        'Look at, create or change maps (.osmap) of the world: land, heights, rivers, painted ground, places, borders, free text, roads, stamps, paper and notes put on them. ' +
-        'list: every map. find: where a note, place or border is, on all maps. read: one map in words. picture: see a map or a part of it as an image (use it to check your work). ' +
+        'Look at, create or change maps (.osmap) of the world: land, heights, rivers, painted ground, places, borders, free text, roads, stamps, style, paper and notes put on them. ' +
+        'list: every map. stamps: names of all stamps, by pack, and pictures of the vault that can be used as stamps. find: where a note, place or border is, on all maps. read: one map in words. picture: see a map or a part of it as an image (use it to check your work). ' +
         'route: distance and days between two points without building a road. show: open a map for the user at a place, border or note. create and edit change maps. ' +
         'Positions are map pixels from the top left (a world is 7680 × 4320, a town 3840 × 2160). read returns a sketch of the land in letters, all places, ' +
         'borders, notes and their location tags: read before you edit. Notes on a map get location/World/Border/Place tags by themselves, so never write those ' +
@@ -166,8 +177,8 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
         'Maps change over time: with `year`, read, picture, find and show give the map of that year, and an edit counts from that year on: what you add begins then, what you remove ends then, what you change is different from then on. Without a year you see the map as it is in the end and edits count for all years. ' +
         'Rivers form by themselves on new land and run from high to low ground. Edits happen in this order: land, terrain, paint, rivers, borders, places, settlements, roads, stamps, notes, so a road can use a place added in the same call.',
       inputSchema: {
-        path: z.string().optional().describe('Vault path or name of the map, e.g. "Maps/Aethelgard". Not needed for list and find.'),
-        op: z.enum(['list', 'find', 'read', 'route', 'picture', 'show', 'create', 'edit']),
+        path: z.string().optional().describe('Vault path or name of the map, e.g. "Maps/Aethelgard". Not needed for list, stamps and find.'),
+        op: z.enum(['list', 'stamps', 'find', 'read', 'route', 'picture', 'show', 'create', 'edit']),
         year: z.number().int().min(0).max(9_999_999).optional().describe('The year of the world to look at or to change'),
         setYears: z.array(z.object({ id: z.string().describe('Name of a place, border or text, or the id of anything from read'), from: z.number().int().min(0).nullable().optional().describe('null: always there'), until: z.number().int().min(0).nullable().optional().describe('First year without it; null: open') })).max(300).optional().describe('edit: from when until when something is there. What you leave out stays'),
         query: z.string().max(200).optional().describe('find: words of a note title, place or border'),
@@ -177,7 +188,8 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
         sea: z.boolean().optional().describe('route: by sea'),
         area: (z.array(z.number()).length(4) as unknown as z.ZodType<[number, number, number, number]>).optional().describe('picture: left, top, width, height in map pixels; the whole map unless set'),
         width: z.number().int().min(200).max(1600).optional().describe('picture: width in pixels, 1100 unless set'),
-        paper: z.enum(MAP_PAPERS.map((p) => p.id) as [MapPaper, ...MapPaper[]]).optional(),
+        style: z.enum(MAP_STYLES.map((p) => p.id) as [MapStyle, ...MapStyle[]]).optional().describe(`The whole look: ${MAP_STYLES.map((s) => `${s.id} (${s.about.toLowerCase()})`).join(', ')}. ink unless set. Nothing else on the map changes`),
+        paper: z.enum(MAP_PAPERS.map((p) => p.id) as [MapPaper, ...MapPaper[]]).optional().describe('For the styles ink, ancient and engraving'),
         coastShadow: z.number().min(0).max(100).optional().describe('Extra shadow along the coasts; 0 is standard'),
         grow: z.boolean().optional().describe('Trees, hills and peaks grow in the paint'),
         naturalRivers: z.boolean().optional().describe('Rivers form by themselves; false takes those rivers away'),
@@ -202,8 +214,8 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
         putNotes: z.array(z.object({ note: z.string().describe('Note path or title'), at: where })).max(500).optional().describe('A note has one spot per map; putting it again moves it'),
         addRoads: z.array(z.object({ kind: z.enum(ROAD_KINDS as unknown as [string, ...string[]]), from: where.optional(), to: where.optional(), direct: z.boolean().optional().describe('Straight on instead of round mountains'), points: z.array(xy).min(2).max(400).optional().describe('Draw it by hand instead of from/to; needed for wall') })).max(200).optional(),
         addSettlements: z.array(z.object({ kind: z.enum(['village', 'town', 'city']), at: where, size: z.number().min(6).max(200).optional().describe('Height of a house, 26 unless set') })).max(100).optional(),
-        addStamps: z.array(z.object({ stamp: z.string(), x: z.number(), y: z.number(), size: z.number().min(4).max(600).optional() })).max(3000).optional().describe(`Compass and scales (their kilometres fit by themselves): ${NOTATIONS.join(', ')}. Starter stamps: ${Object.keys(STARTER_PACK.stamps).join(', ')}. More in downloadable packs: ${STAMP_PACKS.slice(1).map((p) => p.name).join(', ')}`),
-        scatterStamps: z.array(z.object({ stamp: z.string(), ...strokes, size: z.number().min(4).max(600).optional(), spacing: z.number().min(0.4).max(6).optional().describe('Distance between stamps compared to their size, 1.4 unless set') })).max(60).optional().describe('Many of one stamp along a brush path, e.g. a wood or a mountain range'),
+        addStamps: z.array(z.object({ stamp: z.string(), x: z.number(), y: z.number(), size: z.number().min(4).max(600).optional(), ...stampLook })).max(3000).optional().describe(`Compass and scales (their kilometres fit by themselves): ${NOTATIONS.join(', ')}. Starter stamps: ${Object.keys(STARTER_PACK.stamps).join(', ')}. More in packs the user can download (op stamps lists their names): ${STAMP_PACKS.slice(1).map((p) => p.name).join(', ')}. A picture of the vault works too: "file:Stamps/Dragon.png"`),
+        scatterStamps: z.array(z.object({ stamp: z.string(), ...strokes, size: z.number().min(4).max(600).optional(), spacing: z.number().min(0.4).max(6).optional().describe('Distance between stamps compared to their size, 1.4 unless set'), ...stampLook })).max(60).optional().describe('Many of one stamp along a brush path, e.g. a wood or a mountain range'),
         removeStamps: z.array(z.object({ x: z.number(), y: z.number(), radius: z.number().positive().max(10000), stamp: z.string().optional().describe('Only stamps with this name') })).max(100).optional(),
         addLines: z.array(z.object({ points: z.array(xy).min(2).max(1000), width: z.number().min(0.5).max(60).optional() })).max(300).optional().describe('Lines drawn with the quill'),
         addTexts: z.array(z.object({ text: z.string().min(1).max(200), x: z.number(), y: z.number(), ...textLook })).max(200).optional().describe('Free text that names seas, lands and landmarks. x, y is its middle'),
@@ -215,6 +227,15 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
     async (raw: unknown): Promise<Result> => {
       try {
         const a = raw as Args;
+        if (a.op === 'stamps') {
+          runtime.ensureAllowed('read');
+          return text({
+            compassAndScales: NOTATIONS,
+            packs: STAMP_PACKS.map((p) => ({ name: p.name, ...(p === STARTER_PACK ? { alwaysThere: true } : {}), stamps: Object.keys(p.stamps) })),
+            ownPictures: pictures().filter((e) => e.path.toLowerCase().split('/').includes(OWN_STAMP_FOLDER.toLowerCase())).map((e) => `${OWN_STAMP}${e.path}`),
+            note: 'Stamps of a pack the user has not downloaded are shown by a pale stand-in until they do (Stamps tool, Get more stamps).',
+          });
+        }
         if (a.op === 'list') {
           runtime.ensureAllowed('read');
           const all = await everyMap();
@@ -341,6 +362,7 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
         };
         const notes: string[] = [];
         if (a.kmWide) put({ settings: { ...doc.settings, km: a.kmWide / doc.w } });
+        if (a.style) put({ settings: { ...doc.settings, style: a.style === 'ink' ? undefined : a.style } });
         if (a.paper) put({ settings: { ...doc.settings, paper: a.paper === 'old' ? undefined : a.paper } });
         if (a.coastShadow !== undefined) put({ settings: { ...doc.settings, coast: Math.round(a.coastShadow) || undefined } });
         if (a.grow !== undefined) put({ settings: { ...doc.settings, grow: a.grow } });
@@ -446,7 +468,7 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
         }
         for (const r of a.removeStamps ?? []) put({ stamps: doc.stamps.filter((s) => Math.hypot(s.x - r.x, s.y - s.z * 0.35 - r.y) > r.radius || (r.stamp !== undefined && s.n.toLowerCase() !== r.stamp.trim().toLowerCase())) });
         for (const s of a.scatterStamps ?? []) {
-          if (!packOf(s.stamp)) throw new McpPolicyError(`Unknown stamp to scatter: ${s.stamp}.`);
+          if (!knownStamp(s.stamp)) throw new McpPolicyError(`Unknown stamp to scatter: ${s.stamp}.`);
           const size = s.size ?? 38 * doc.settings.sym;
           const gap = size * (s.spacing ?? 1.4);
           const random = rng(Math.round(s.points[0][0] * 3 + s.points[0][1] * 7) + doc.stamps.length);
@@ -460,7 +482,7 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
               const Y = y + Math.sin(t) * d;
               const k = world.index(X, Y);
               if (k < 0 || afloat === world.isLand(X, Y) || (!afloat && world.blocked(k)) || made.some((q) => Math.abs(q.x - X) < gap && Math.abs(q.y - Y) * 1.7 < gap)) continue;
-              made.push({ id: newMapId(), n: s.stamp, x: X, y: Y, z: size * (0.88 + 0.24 * random()), v: Math.floor(random() * 6) });
+              made.push({ id: newMapId(), n: s.stamp, x: X, y: Y, z: size * (0.88 + 0.24 * random()), v: Math.floor(random() * 6), ...stampHow(s) });
             }
           if (!made.length) notes.push(`There was no room for ${s.stamp}.`);
           put({ stamps: [...doc.stamps, ...made] });
@@ -468,9 +490,9 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
         if (a.corners) put({ stamps: [...doc.stamps.filter((s) => !isNotation(s.n)), ...cornerNotations(doc.w, doc.h, newMapId)] });
         if (a.addLines?.length) put({ ink: [...doc.ink, ...a.addLines.map((l) => ({ id: newMapId(), w: l.width ?? 4 * doc.settings.sym, p: simplify(chaikin(l.points, 2), 0.6) }))] });
         if (a.addStamps?.length) {
-          const unknown = [...new Set(a.addStamps.filter((s) => !packOf(s.stamp) && !isNotation(s.stamp)).map((s) => s.stamp))];
+          const unknown = [...new Set(a.addStamps.filter((s) => !knownStamp(s.stamp) && !isNotation(s.stamp)).map((s) => s.stamp))];
           if (unknown.length) throw new McpPolicyError(`Unknown stamps: ${unknown.join(', ')}.`);
-          put({ stamps: [...doc.stamps, ...a.addStamps.map((s, i) => ({ id: newMapId(), n: s.stamp, x: s.x, y: s.y, z: s.size ?? 38 * doc.settings.sym, v: i % 6 }))] });
+          put({ stamps: [...doc.stamps, ...a.addStamps.map((s, i) => ({ id: newMapId(), n: s.stamp, x: s.x, y: s.y, z: s.size ?? 38 * doc.settings.sym, v: i % 6, ...(isNotation(s.stamp) ? {} : stampHow(s)) }))] });
           const wet = a.addStamps.filter((s) => !AFLOAT.test(s.stamp) && !isNotation(s.stamp) && !world.isLand(s.x, s.y)).length;
           if (wet) notes.push(`${wet} of the stamps stand in the water.`);
         }

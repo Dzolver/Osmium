@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen, BookOpenCheck, Braces, CalendarClock, CheckSquare, Code2, Columns2, Columns3, Ellipsis, FileDown, Flag, GitFork, History, ImagePlus, Link2,
-  List, ListOrdered, Mic, MicOff, PenLine, SeparatorHorizontal, Star, Table, Underline, ZoomIn, ZoomOut,
+  List, ListFilter, ListOrdered, Mic, MicOff, PenLine, SeparatorHorizontal, Star, Table, Underline, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import type { EditorViewMode } from '../../../shared/types';
 import { GRAPH_MUTED_SWATCHES } from '../../../shared/constants';
@@ -63,7 +63,7 @@ export const NoteToolbar: React.FC<Props> = (p) => {
   const files = useRef<HTMLInputElement>(null);
   const writing = p.viewMode === 'live' || p.viewMode === 'source';
   const tools = writing && !p.readOnly;
-  const inserts = width >= 640;
+  const inserts = width >= 672;
   const lists = width >= 500;
   const fonts = width >= 430;
   const ed = () => p.editor.current;
@@ -75,6 +75,7 @@ export const NoteToolbar: React.FC<Props> = (p) => {
   ];
   const insertTools = [
     { icon: <Link2 size={16} />, name: 'Link to a note', run: () => ed()?.insertLink() },
+    { icon: <ListFilter size={16} />, name: 'List that builds itself', run: () => ed()?.insertList() },
     { icon: <Braces size={16} />, name: 'Code block', run: () => ed()?.insertCode() },
     ...(p.canAddImages ? [{ icon: <ImagePlus size={16} />, name: 'Image', run: () => files.current?.click() }] : []),
     ...(p.onAddMilestone ? [{ icon: <Flag size={16} />, name: 'Milestone', run: p.onAddMilestone }] : []),

@@ -11,6 +11,9 @@ import { closeFenceKey, codeBrace, codeNewline, codeTab, codeBlocks, codeComplet
 import { codeHighlighter } from '../../code/codeTags';
 import { findLanguage } from '../../code/highlight';
 import { LanguageMenu } from '../../code/LanguageMenu';
+import { ListBuilder } from '../../autolist/ListBuilder';
+import { listPanel, mountLists } from '../../autolist/listPanel';
+import { isListInfo } from '../../../shared/autolist/query';
 import { mountCode } from '../../code/mountCode';
 import { mountSheetPanels, restPanel, takePanel, updatePanel } from '../../sheet/mountPanels';
 import { PasteMenu } from '../../sheet/PasteMenu';
@@ -132,6 +135,8 @@ export interface MarkdownEditorHandle {
   insertColumns: (count: 2 | 3) => void;
   insertTable: (rows: number, cols: number) => void;
   insertPageBreak: () => void;
+  /** Opens the form for a list that builds itself. */
+  insertList: () => void;
   /** Asks for the language, then adds a code block around the selection. */
   insertCode: () => void;
   applyTextColor: (hexColor: string) => void;
@@ -202,6 +207,8 @@ interface EditorContextData {
   onNavigateLink: (target: string, heading?: string) => void;
   onSheetDefault: (path: string, n: number, target: string) => void;
   onPickLanguage: PickLanguage;
+  /** Open the form for the `n`th list of the note. */
+  onEditList: (n: number) => void;
   /** Right-click on an image in the note: show its layout menu. */
   onImageMenu: (info: ImageMenuState) => void;
 }
@@ -432,8 +439,10 @@ class ColumnsPreviewWidget extends WidgetType {
       this.ctxRef.current.notes
     );
 
+    const endLists = mountLists(container, this.ctxRef.current.notePath, (p) => this.ctxRef.current.onNavigateLink(p));
     mountCode(container);
-    unmountSheets.set(container, mountSheetPanels(container, `${this.ctxRef.current.notePath}#columns${this.blockFrom}`, (p) => this.ctxRef.current.onNavigateLink(p)));
+    const endSheets = mountSheetPanels(container, `${this.ctxRef.current.notePath}#columns${this.blockFrom}`, (p) => this.ctxRef.current.onNavigateLink(p));
+    unmountSheets.set(container, () => (endLists(), endSheets()));
 
     const editBadge = document.createElement('button');
     editBadge.textContent = 'Edit Columns';
@@ -740,6 +749,40 @@ class SheetWidget extends WidgetType {
   }
 }
 
+/** A list that builds itself, in place of its lines or under them while they are being edited. */
+class ListWidget extends WidgetType {
+  constructor(readonly text: string, readonly notePath: string, readonly n: number, readonly ctxRef: React.MutableRefObject<EditorContextData>, readonly canEdit: boolean) {
+    super();
+  }
+  eq(o: ListWidget): boolean {
+    return o.text === this.text && o.notePath === this.notePath && o.n === this.n && o.canEdit === this.canEdit;
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const box = document.createElement('div');
+    box.className = 'autolist-slot';
+    const p = listPanel({
+      text: this.text, notePath: this.notePath, onOpen: (path) => this.ctxRef.current.onNavigateLink(path),
+      onEdit: this.canEdit ? () => this.ctxRef.current.onEditList(this.n) : undefined,
+    });
+    box.append(p.el);
+    const size = new ResizeObserver(() => view.requestMeasure());
+    size.observe(box);
+    listEnds.set(box, () => (p.dispose(), size.disconnect()));
+    return box;
+  }
+  destroy(dom: HTMLElement): void {
+    listEnds.get(dom)?.();
+  }
+  get estimatedHeight(): number {
+    return 140;
+  }
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+const listEnds = new WeakMap<HTMLElement, () => void>();
+const listFences = (state: EditorState) => fencesOf(state).filter((f) => f.footFrom >= 0 && isListInfo(f.info));
+
 /** Write a sheet's new default view into its link: the `n`th link to that file in the note. */
 function setSheetDefault(view: EditorView, resolve: (t: string) => VaultEntry | null, path: string, n: number, target: string): void {
   const l = sheetLines(view.state.doc.toString()).filter((x) => resolve(x.file)?.path === path)[n];
@@ -820,6 +863,14 @@ function buildBlockDecorations(
     if (editing) blocks.push({ from: line.to, to: line.to, deco: Decoration.widget({ widget, block: true, side: 1 }) });
     else blocks.push({ from: line.from, to: line.to, deco: Decoration.replace({ widget, block: true }) });
   }
+
+  listFences(state).forEach((f, n) => {
+    const from = state.doc.lineAt(f.from).from;
+    const to = state.doc.lineAt(f.to).to;
+    const widget = new ListWidget(text.slice(f.headTo + 1, f.footFrom), ctxRef.current.notePath, n, ctxRef, !state.readOnly);
+    if (sel.from <= to && sel.to >= from) blocks.push({ from: to, to, deco: Decoration.widget({ widget, block: true, side: 1 }) });
+    else blocks.push({ from, to, deco: Decoration.replace({ widget, block: true }) });
+  });
 
   // 1. :::columns [2|3] ... ::: blocks
   const colRegex = /^:::columns(?:\s+(\d+))?[ \t]*\r?\n([\s\S]*?)^:::[ \t]*$/gm;
@@ -1303,6 +1354,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   addSheetRef.current = onAddSheet;
   const addSheetsRef = useRef<((view: EditorView, pos: number, sources: Array<SheetBook | File>) => void) | null>(null);
   const [languageMenu, setLanguageMenu] = useState<{ x: number; y: number; from: number | null } | null>(null);
+  /** The form for a list: a new one, or the `n`th of the note. */
+  const [listForm, setListForm] = useState<{ n: number | null; text?: string } | null>(null);
   const [tablePaste, setTablePaste] = useState<{ x: number; y: number; table: ClipboardTable; plain: string } | null>(null);
   latestZoomDelta.current = onZoomDelta;
 
@@ -1376,6 +1429,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     onNavigateLink,
     onSheetDefault: () => undefined,
     onPickLanguage: () => undefined,
+    onEditList: () => undefined,
     onImageMenu: () => undefined,
   });
 
@@ -1388,11 +1442,27 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     resolveTarget,
     onNavigateLink,
     onPickLanguage: (at, from) => setLanguageMenu({ ...at, from }),
+    onEditList: (n) => {
+      const view = viewRef.current;
+      const f = view && listFences(view.state)[n];
+      if (f) setListForm({ n, text: view.state.sliceDoc(f.headTo + 1, f.footFrom) });
+    },
     onSheetDefault: (path, n, target) => viewRef.current && setSheetDefault(viewRef.current, resolveTarget, path, n, target),
     onImageMenu: (info) => {
       setSelectionMenu(null);
       setImageMenu(info);
     },
+  };
+
+  /** Put a new list at the cursor, or write the `n`th one anew. */
+  const changeList = (n: number | null, text: string) => {
+    const view = viewRef.current;
+    setListForm(null);
+    if (!view) return;
+    const f = n === null ? null : listFences(view.state)[n];
+    if (n === null) insertOwnLines(view, text);
+    else if (f) view.dispatch({ changes: { from: f.from, to: f.to, insert: text }, userEvent: 'input' });
+    view.focus();
   };
 
   useEffect(() => {
@@ -1978,6 +2048,12 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           });
           view.focus();
         },
+        insertList: () => {
+          const head = view.state.selection.main.head;
+          const n = listFences(view.state).findIndex((f) => head >= f.from && head <= f.to);
+          if (n >= 0) ctxRef.current.onEditList(n);
+          else setListForm({ n: null });
+        },
         insertCode: () => {
           const at = view.coordsAtPos(view.state.selection.main.head);
           const inside = fenceAt(fencesOf(view.state), view.state.selection.main.head);
@@ -2422,6 +2498,26 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             else setLanguage(view, languageMenu.from, info);
             view.focus();
           }}
+        />
+      )}
+      {listForm && (
+        <ListBuilder
+          text={listForm.text}
+          notePath={notePath}
+          onClose={() => {
+            setListForm(null);
+            viewRef.current?.focus();
+          }}
+          onSave={(lines) => changeList(listForm.n, `\`\`\`list\n${lines}\n\`\`\``)}
+          onSource={listForm.n === null ? undefined : () => {
+            const view = viewRef.current;
+            const f = view && listFences(view.state)[listForm.n!];
+            setListForm(null);
+            if (!f) return;
+            view.dispatch({ selection: EditorSelection.cursor(Math.min(f.headTo + 1, f.footFrom)), scrollIntoView: true });
+            view.focus();
+          }}
+          onKeep={listForm.n === null ? undefined : (text) => changeList(listForm.n, text)}
         />
       )}
       {tablePaste && (

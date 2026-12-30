@@ -32,6 +32,7 @@ const api: OsmiumAPI = {
     };
   },
   pickVaultFolder: () => ipcRenderer.invoke('osmium:pickVaultFolder'),
+  saveStampPicture: (bytes, name) => ipcRenderer.invoke('osmium:saveStampPicture', bytes, name),
   saveImageAttachment: (bytes, notePath) => ipcRenderer.invoke('osmium:saveImageAttachment', bytes, notePath),
   saveExport: (name, bytes) => ipcRenderer.invoke('osmium:saveExport', name, bytes),
   saveDocument: (name, bytes, format) => ipcRenderer.invoke('osmium:saveDocument', name, bytes, format),

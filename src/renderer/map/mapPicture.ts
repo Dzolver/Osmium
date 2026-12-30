@@ -34,7 +34,7 @@ export function drawWholeMap(canvas: HTMLCanvasElement, world: World, doc: MapDo
     c.setTransform(z, 0, 0, z, -left * z, -top * z);
     ink.draw(c, left, top, left + wide, top + high, z, z);
     c.setTransform(1, 0, 0, 1, 0, 0);
-    drawNames(c, { doc, view: { x: left, y: top, z }, W: w, H: h, fit: width / doc.w, paper: world.settings.paper, picked: null, spots: false, borders: true, scale: Math.max(0.62, Math.min(1.25, width / 1500)) });
+    drawNames(c, { doc, view: { x: left, y: top, z }, W: w, H: h, fit: width / doc.w, picked: null, spots: false, borders: true, scale: Math.max(0.62, Math.min(1.25, width / 1500)) });
   } finally {
     world.settings = settings;
   }

@@ -167,6 +167,17 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
     return () => window.removeEventListener('osmium:add-milestone', onAdd);
   }, [notePath]);
 
+  // "Insert a list that builds itself" opens its form; from a reading view, once the editor is there.
+  useEffect(() => {
+    const onAdd = (e: Event) => {
+      if ((e as CustomEvent<{ path: string }>).detail?.path !== notePath || readOnly) return;
+      if (viewMode === 'reading' || viewMode === 'book') onViewModeChange('live');
+      setTimeout(() => editorHandleRef.current?.insertList(), viewMode === 'live' || viewMode === 'source' ? 0 : 250);
+    };
+    window.addEventListener('osmium:add-list', onAdd);
+    return () => window.removeEventListener('osmium:add-list', onAdd);
+  }, [notePath, viewMode, readOnly]);
+
   useEffect(() => {
     setTitleDraft(titleFromPath);
   }, [titleFromPath, notePath]);

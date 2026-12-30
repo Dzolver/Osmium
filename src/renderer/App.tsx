@@ -67,6 +67,7 @@ import { flushBoards, MoodboardCanvas } from './components/Canvas/MoodboardCanva
 import { flushMaps } from './map/mapFile';
 import { safeNoteName } from '../shared/strata/noteEdits';
 import { mapEnv } from './map/mapEnv';
+import { listEnv } from './autolist/listEnv';
 import { worldTime } from './map/worldTime';
 import type { MapSpot } from './map/MapSearch';
 import { isMapPath } from '../shared/map/mapTypes';
@@ -183,7 +184,7 @@ export const App: React.FC = () => {
   const chronologyIndex = useChronology(snapshot?.notes, snapshot?.config.chronology);
   // The maps know the eras and which note lives when (0.34). Another vault starts without a year.
   useEffect(() => worldTime.forget(), [snapshot?.vaultPath]);
-  useEffect(() => worldTime.learn(chronologyIndex), [chronologyIndex]);
+  useEffect(() => (worldTime.learn(chronologyIndex), listEnv.learn(chronologyIndex)), [chronologyIndex]);
   const snapshotRef = useRef<VaultSnapshot | null>(null);
   snapshotRef.current = snapshot;
   useEffect(() => mapEnv.set(snapshot?.notes ?? {}, snapshot?.entries ?? []), [snapshot]);
@@ -1803,6 +1804,7 @@ export const App: React.FC = () => {
         const p = activeFilePath;
         add({ id: 'export.note', section: 'Notes', title: 'Export this note…', keywords: 'pdf word docx epub ebook print book html save as', run: () => startExport({ scope: p }) });
         add({ id: 'map.show', section: 'Notes', title: 'Show this note on the map', keywords: 'location where place world', run: () => void handleShowOnMap(p) });
+        add({ id: 'note.list', section: 'Notes', title: 'Insert a list that builds itself', keywords: 'query members of guild table dataview automatic dynamic smart collection', run: () => window.dispatchEvent(new CustomEvent('osmium:add-list', { detail: { path: p } })) });
         add({ id: 'note.milestone', section: 'Time', title: 'Add a milestone to this note', keywords: '@@ date event chronology', run: () => window.dispatchEvent(new CustomEvent('osmium:add-milestone', { detail: { path: p } })) });
       }
       add({ id: 'view.graph', section: 'Views', title: 'Open the graph', shortcut: 'Mod+G', keywords: 'node graph links', run: () => openGlobalGraphTab() });

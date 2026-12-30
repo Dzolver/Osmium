@@ -9,6 +9,8 @@ export interface StampPack {
   id: string;
   name: string;
   file: string;
+  /** The release that brought it, when it isn't the first one. */
+  release?: string;
   bytes: number;
   sha256: string;
   width: number;
@@ -19,8 +21,9 @@ export interface StampPack {
 export const STAMP_SIZE: number = catalog.size;
 export const STAMP_PACKS = catalog.packs as unknown as readonly StampPack[];
 export const STARTER_PACK = STAMP_PACKS[0];
-/** The release the pack files are attached to. A pack that changes later gets a new file name. */
-export const STAMP_PACK_SOURCE = 'https://github.com/Dzolver/Osmium/releases/download/v0.30.0/';
+/** Where pack files are: attached to the release that brought them. A pack that changes later gets a new file name. */
+const FIRST_RELEASE = 'v0.30.0';
+export const packAddress = (p: StampPack): string => `https://github.com/Dzolver/Osmium/releases/download/${p.release ?? FIRST_RELEASE}/${p.file}`;
 
 const owner = new Map<string, StampPack>();
 for (const p of STAMP_PACKS) for (const n of Object.keys(p.stamps)) owner.set(n, p);
@@ -31,11 +34,19 @@ export const findPack = (id: unknown): StampPack | undefined => STAMP_PACKS.find
 const INSTEAD: Record<string, string> = {
   'mountains-terrain': 'Mountain', 'woods-wildlife': 'Oak', 'villages-towns': 'Town house', 'ruins-wrecks': 'Standing stones', 'harbor-trade': 'Barn',
   'desert-cities': 'Cottage', 'marble-columns': 'Church', 'frozen-north': 'Long house', 'eastern-courts': 'Inn', 'marsh-strange-woods': 'Dead tree', 'beasts-legends': 'Standing stones',
+  'dark-lands': 'Stone tower', 'high-magic': 'Round tower', 'fortresses-war': 'Keep', 'steam-industry': 'Barn', 'modern-age': 'Town house', 'ancient-wonders': 'Standing stones',
+  'southern-lands': 'Cottage', 'islands-high-seas': 'Sailing ship', 'farms-travellers': 'Barn', 'signs-symbols': 'Signpost',
 };
-const NEAR: Record<string, string> = { 'Jungle tree': 'Poplar', Acacia: 'Oak', Fir: 'Pine', 'Pine wood': 'Pine', 'Tall grass': 'Reeds', Willow: 'Oak', 'Merchant ship': 'Sailing ship', Longship: 'Sailing ship', 'Small castle': 'Keep', 'Harbor crane': 'Pier' };
+const NEAR: Record<string, string> = { 'Jungle tree': 'Poplar', Acacia: 'Oak', Fir: 'Pine', 'Pine wood': 'Pine', 'Tall grass': 'Reeds', Willow: 'Oak', 'Merchant ship': 'Sailing ship', Longship: 'Sailing ship', 'Small castle': 'Keep', 'Harbor crane': 'Pier', Baobab: 'Oak', 'Banana trees': 'Poplar', 'Fruit trees': 'Oak', 'World tree': 'Oak', 'Blighted tree': 'Dead tree', 'Wheat field': 'Field', 'Rice terraces': 'Field', 'Fishing village': 'Pier', 'Fire island': 'Mountain', Galleon: 'Sailing ship', 'War camp': 'Tent', 'Hide tent': 'Tent' };
 export const standIn = (stamp: string): string => NEAR[stamp] ?? INSTEAD[owner.get(stamp)?.id ?? ''] ?? 'Standing stones';
 
-export const AFLOAT = /ship|boat|serpent|kraken|whale|wreck|sea stacks|^island$/i;
+/** Someone's own picture as a stamp (0.36): its path in the vault. */
+export const OWN_STAMP = 'file:';
+export const isOwnStamp = (n: string): boolean => n.startsWith(OWN_STAMP);
+/** Pictures in folders with this name are offered as stamps. */
+export const OWN_STAMP_FOLDER = 'Stamps';
+
+export const AFLOAT = /ship$|ship\b(?!yard)|steamer|galleon|boat|serpent|kraken|whale|wreck|sea stacks|^island$|whirlpool|reef|atoll|iceberg|spout|shark|turtle|dolphin|buoy|raft|canoe|merfolk|fire island/i;
 
 export type Settlement = 'village' | 'town' | 'city';
 type Style = 'plain' | 'desert' | 'north';

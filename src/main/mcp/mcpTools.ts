@@ -57,6 +57,8 @@ import {
   GRAPH_PHYSICS_PRESETS,
   resolveGraphSettings,
 } from '../../shared/graph/graphSettings';
+import { parseList } from '../../shared/autolist/query';
+import { runList } from '../../shared/autolist/run';
 import { isMapPath } from '../../shared/map/mapTypes';
 import { registerBookTool } from './bookTool';
 import { registerMapTool } from './mapTool';
@@ -2009,6 +2011,41 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
   );
 
   server.registerTool(
+    'osmium_list',
+    {
+      title: 'Self-building list',
+      description:
+        'Try a list that builds itself: returns the notes it shows now. To put it in a note, write the same lines there in a code block marked list (```list … ```) with osmium_insert_text or osmium_edit_note; ' +
+        'it then keeps itself up to date and follows the year on the time scale. Prefer it over typing out members, children, places or events by hand. One line each:\n' +
+        'title: Members | from: #tag, folder Characters (any of them; all notes when left out) | match: any (conditions count as all of them unless set) | ' +
+        'where: member of [[Guild]] · alive · alive in 1150 · alive in Second Age · in [[Place]] · child/parent/partner/sibling/descendant/ancestor of [[Person]] · links to [[Note]] · linked from [[Note]] · tag #x · name contains x · ' +
+        '<property> is a, b / is not / contains / > / < / >= / <= / before / after / is set / is empty. Put not in front to turn one around; one where line per condition; [[this]] is the note the list stands in. | ' +
+        'group by: faction | sort: name, start desc | show: role, age, life, start, end, tags, group, location, excerpt, any property or metric | as: list, numbered, table, cards, names or count | limit: 20\n' +
+        'Someone is a member when a property such as faction, group, guild or order names the group, when they have its group/ tag, or when the group note names them under members.',
+      inputSchema: {
+        lines: z.string().min(1).max(4000).describe('The lines of the list, without the ``` marks'),
+        note: z.string().optional().describe('Path or title of the note it stands in, for [[this]]'),
+        year: z.number().int().min(0).max(9_999_999).optional().describe('As in this year of the world'),
+      },
+    },
+    read(async (a: { lines: string; note?: string; year?: number }) => {
+      const { s, idx } = chronoIndex();
+      const { query, problems } = parseList(a.lines.replace(/^\s*```\w*\s*\n|\n\s*```\s*$/g, ''));
+      const self = a.note ? resolveNotePath(a.note) : undefined;
+      const res = runList({ ...query, limit: Math.min(query.limit ?? 200, 500) }, { notes: s.notes, chrono: idx, year: a.year ?? null, self });
+      const words = (c: Array<{ text: string }>) => c.map((p) => p.text).join('');
+      return text({
+        count: res.total,
+        ...(problems.length || res.problems.length ? { problems: [...problems.map((p) => `Line ${p.line}: ${p.text}`), ...res.problems.map((p) => p.text)] } : {}),
+        groups: res.groups.map((g) => ({
+          ...(g.name ? { group: g.name.text } : {}),
+          notes: g.items.map((i) => ({ title: i.title, path: i.path, ...Object.fromEntries(res.columns.map((c, n) => [c, words(i.cells[n])]).filter(([, v]) => v)) })),
+        })),
+      });
+    })
+  );
+
+  server.registerTool(
     'osmium_setup_timeline',
     {
       title: 'Set up the timeline',
@@ -2248,8 +2285,9 @@ export const OSMIUM_MCP_INSTRUCTIONS = [
   'Code: write code as a ``` block with its language (```cpp, ```python); use ```cpp unreal for Unreal Engine C++. Osmium colors it and adds line numbers.',
   'Sheets: osmium_sheet reads, creates and changes spreadsheets (.xlsx, .csv) with formulas; a link like [[Budget.xlsx#Sheet1!A1:F20]] alone',
   'on its line shows that part of the sheet in the note. Prefer it over a Markdown table for data with numbers, formulas or many rows.',
+  'Lists: a code block marked list builds itself from the vault, for example every living member of a guild. Try the lines with osmium_list, then write the block; never keep such lists by hand.',
   'Books: osmium_book lists and creates books and their chapters; each chapter is a note tagged chapter. ' +
-  'Maps: osmium_map lists, finds, reads, draws (picture), shows, creates and changes maps of the world (.osmap): land, heights, water, places, borders, roads, stamps, paper and which note is where. A [[map.osmap]] link alone on a line shows the map in a note. Notes on a map',
+  'Maps: osmium_map lists, finds, reads, draws (picture), shows, creates and changes maps of the world (.osmap): land, heights, water, places, borders, roads, stamps, a style (painted, dark, storybook and more), paper and which note is where. A [[map.osmap]] link alone on a line shows the map in a note. Notes on a map',
   'get their location/… tags from it by themselves; to say where something is, put its note on the map instead of writing the tag.',
   'Graph: osmium_graph_settings reads/changes colour groups, look (shapes, opacity, labels, curved links, pulse), physics',
   'presets and saved views; changes appear live. osmium_appearance switches Flat / Frosted Glass / E-ink and the default',

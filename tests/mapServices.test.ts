@@ -6,7 +6,7 @@ import { MapLocations } from '../src/main/services/mapLocations';
 import { MapPacks } from '../src/main/services/mapPacks';
 import { VaultService } from '../src/main/services/vaultService';
 import { emptyMap, parseMap, serializeMap } from '../src/shared/map/mapDoc';
-import { STAMP_PACK_SOURCE, STAMP_PACKS } from '../src/shared/map/stamps';
+import { packAddress, STAMP_PACKS } from '../src/shared/map/stamps';
 import type { MapDoc } from '../src/shared/map/mapTypes';
 
 const open: Array<{ dir: string; vault?: VaultService; keeper?: MapLocations }> = [];
@@ -152,7 +152,7 @@ describe('stamp pack downloads', () => {
     const { packs: p } = await packs(async (u) => { asked.push(u); return new Response(await good()); });
     expect(await p.read(pack.id)).toBeNull();
     await p.download(pack.id);
-    expect(asked).toEqual([`${STAMP_PACK_SOURCE}${pack.file}`]);
+    expect(asked).toEqual([packAddress(pack)]);
     expect((await p.list()).filter((s) => s.installed).map((s) => s.id)).toEqual(['starter', pack.id]);
     expect((await p.read(pack.id))!.length).toBe(pack.bytes);
     await p.remove(pack.id);

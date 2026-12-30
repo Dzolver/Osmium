@@ -61,6 +61,8 @@ import { calendarConflicts, normalizeCalendar } from '../shared/chronology/chron
 import { sanitizeStrataLayout } from '../shared/strata/strataLayoutFile';
 import { parseMap } from '../shared/map/mapDoc';
 import { aboutText } from '../shared/map/about';
+import { OWN_STAMP_FOLDER } from '../shared/map/stamps';
+import { safeNoteName } from '../shared/strata/noteEdits';
 import { isMapPath } from '../shared/map/mapTypes';
 import { isVaultSnapshot, SnapshotEncoder } from '../shared/snapshotDelta';
 import type { VaultSnapshot } from '../shared/types';
@@ -953,11 +955,17 @@ function registerIpcHandlers(): void {
   };
 
   /** Save an image (compressed by the window) into the vault's attachments folder. */
-  const saveImageAttachment = async (bytes: unknown, notePath: unknown) => {
+  const saveImageAttachment = async (bytes: unknown, notePath: unknown, stamp?: string) => {
     if (!(bytes instanceof Uint8Array) || bytes.length === 0) throw new Error('No image data.');
     if (bytes.length > MAX_IMAGE_BYTES) throw new Error('Image is larger than 40 MB.');
     const ext = sniffImageType(bytes);
     if (!ext) throw new Error('That file is not a supported image.');
+    if (stamp !== undefined) {
+      const base = safeNoteName(String(stamp).replace(/\.[a-z0-9]+$/i, '')) || 'Stamp';
+      const res = await vaultService.writeNewBinaryFile(`${OWN_STAMP_FOLDER}/${base}${ext}`, Buffer.from(bytes));
+      await syncNewFile(res.path);
+      return res;
+    }
     const snapNow = vaultService.getSnapshot();
     const note = typeof notePath === 'string' ? snapNow.notes[notePath] : undefined;
     const folder = attachmentsFolder(vaultService.getConfig()?.attachmentsFolder);
@@ -968,6 +976,10 @@ function registerIpcHandlers(): void {
   };
   guardedHandle('osmium:saveImageAttachment', (_e, bytes: unknown, notePath: unknown) =>
     saveImageAttachment(bytes, notePath)
+  );
+
+  guardedHandle('osmium:saveStampPicture', (_e, bytes: unknown, name: unknown) =>
+    saveImageAttachment(bytes, null, typeof name === 'string' ? name : '')
   );
 
   // Spreadsheets

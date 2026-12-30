@@ -16,6 +16,8 @@ import { mapFontsReady } from '../map/drawText';
 import { watchSheet } from '../sheet/sheetStore';
 import { FONT_CATALOG, resolveFont, type FontOption } from '../../shared/fonts';
 import type { Letter } from '../../shared/export/fitTable';
+import { expandLists } from '../../shared/autolist/toMarkdown';
+import { listEnv } from '../autolist/listEnv';
 import { readNoteBlocks } from './readNotes';
 import type { ExportItem } from './exportList';
 
@@ -244,7 +246,7 @@ export class Exporter {
       return null;
     }
     const nameOf = (p: string) => p.split('/').pop()!.replace(/\.osmap$/i, '');
-    const blocks = await readNoteBlocks(content, {
+    const blocks = await readNoteBlocks(expandLists(content, listEnv.get(path)), {
       ...this.vault,
       leaveOutTags,
       picture: (src) => this.picture(src, (id) => readPicture(src, id)),

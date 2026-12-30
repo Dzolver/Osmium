@@ -40,6 +40,20 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Osmium checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.36.0
+
+- **New: lists that build themselves.** For example “every living member of this guild”. A note joins the list when its details fit, and leaves when they don’t. Press the List button above a note, or Ctrl+P and type “list”.
+- **New: lists follow the year.** Choose a year on the time scale of a map, and lists of who is alive show that year. They can also be tables, cards or a number, and they are filled in when you export.
+- **New: eight map styles.** Ink and wash, Painted world, Storybook, Dark realm, Arcane, Ancient, Engraving and Atlas. Choose one under Map settings or when you make a map. Only the look changes, and you can always go back.
+- **New: 194 more stamps.** Ten free packs: dark lands, high magic, war, steam, modern age, ancient wonders, southern lands, high seas, farms, and signs. Get them under Stamps, Get more stamps.
+- **New: change stamps.** Stamps can be dyed in nine colors, turned and mirrored. The new Change button lets you click a stamp on the map to move, resize, color, copy or remove it.
+- **New: your own stamps.** Under Stamps, press Add pictures to use your own PNG, WebP or SVG files. They are kept in the folder Stamps of your vault.
+- **New: Claude makes lists and styles.** The new tool osmium_list tries out lists. osmium_map can set the style of a map, and dye, turn and mirror stamps.
+
+![A map in the style Painted world, with new stamps](src/renderer/whatsnew/shots/0.36.0-stamps.webp)
+
+Guides: [docs/LISTS.md](docs/LISTS.md), [docs/MAPS.md](docs/MAPS.md#styles).
+
 ## What's new in 0.35.0
 
 - **New: family trees.** On a moodboard, press P to add a person. Click the dots around them to add a parent, a partner or a child. The tree arranges itself by generation. The example world has one: House Vance.
@@ -265,7 +279,8 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 - **Relationship graph** — fluid force-directed graph with global and local views, hover previews, `folder:` / `path:` / `tag:` / `prop:` filters, colour groups (or colour by folder), node shapes and styles, opacity, curved links, link pulses, physics presets, pinning, minimap and saved views.
 - **Books** — a bookshelf, chapters as notes, writing with only the page, and the notes you mention beside it. See [docs/BOOKS.md](docs/BOOKS.md).
 - **Export** — a note, a folder or the whole vault as PDF, Word, EPUB or a web page, as a document, a novel or a manuscript, with a preview of the pages. See [docs/EXPORT.md](docs/EXPORT.md).
-- **Maps** (`.osmap`) — draw your world, put notes on it, write names on it, get location tags by themselves and travel from a world into its towns. See [docs/MAPS.md](docs/MAPS.md).
+- **Lists that build themselves** — every living member of a guild, everyone in a town, all children of a queen; as bullets, table or cards. See [docs/LISTS.md](docs/LISTS.md).
+- **Maps** (`.osmap`) — draw your world in one of eight styles with 351 stamps or your own, put notes on it, write names on it, get location tags by themselves and travel from a world into its towns. See [docs/MAPS.md](docs/MAPS.md).
 - **Sheets** (`.xlsx`, `.csv`) — show a spreadsheet inside a note, search it and edit it with formulas. See [docs/SHEETS.md](docs/SHEETS.md).
 - **Moodboard** (`.canvas`) — cards, flowchart shapes, sticky notes, frames, images, notes and note maps, joined by arrows. Right-click to add; templates to start from; present the frames or save a PNG or PDF. See [docs/MOODBOARD.md](docs/MOODBOARD.md).
 - **Images & Gallery** — paste, drop or pick images for notes (compressed automatically); lay them out full width, centred, inline or floated with text beside them; browse them all in a snapped, resizable, reorderable grid with a focus view, magnifier and the note beside each image.

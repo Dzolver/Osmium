@@ -4,7 +4,7 @@
 // PATH, and a display (xvfb-run on Linux). OSM_EXE=<packaged binary> captures a packaged build;
 // OSM_ARGS=<more switches> helps on computers without a graphics card (maps need WebGL 2).
 // `node capture.mjs maps` makes only the pictures of sheets and maps, `export` only the one of the export window,
-// `family` those of family trees, `years` those of maps over time, and `news` those of the update window (into src/renderer/whatsnew/shots).
+// `looks` those of map styles, stamps and lists, `family` those of family trees, `years` those of maps over time, and `news` those of the update window (into src/renderer/whatsnew/shots).
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -114,6 +114,7 @@ if (part === 'export') await exportWindow();
 else if (part === 'books') await books();
 else if (part === 'window') await updateWindow();
 else if (part === 'family') await family();
+else if (part === 'looks') await looks();
 else if (part === 'years' || part === 'news') await years(part === 'years');
 else {
   if (part !== 'maps') {
@@ -124,6 +125,7 @@ else {
   await sheetsAndMaps();
   if (part !== 'maps') await years(true);
   if (part !== 'maps') await family();
+  if (part !== 'maps') await looks();
 }
 if (errors.length) console.log('page errors:', errors);
 await fs.rm(home, { recursive: true, force: true });
@@ -270,7 +272,7 @@ await app.close();
 
 /** The sample world of the app itself, with a sheet added. */
 /** The world vault, opened, and what one does in it. */
-async function openWorld() {
+async function openWorld(more = '') {
   const world = path.join(home, 'Aethelgard');
   const bundle = path.join(home, 'make.mjs');
   await fs.writeFile(path.join(home, 'make.ts'), `
@@ -293,6 +295,7 @@ async function openWorld() {
     tab.cells.set(cellKey(9, 0), { v: 'All towns', s: head });
     for (let c = 1; c < 6; c++) { const L = 'ABCDEF'[c]; tab.cells.set(cellKey(9, c), { v: rows.reduce((a, r) => a + (c < 5 ? Number(r[c]) : r.slice(1).reduce((x, y) => x + Number(y), 0)), 0), f: \`SUM(\${L}2:\${L}9)\`, s: sum }); }
     fs.writeFileSync(dir + '/Harvest.xlsx', createXlsx(book));
+    ${more}
     fs.writeFileSync(dir + '/Harvest report.md', '# Harvest report\\n\\nWhat the towns of [[Northern Reach]] and the south brought in this year, in carts.\\n\\n[[Harvest.xlsx]]\\n\\nVarden lives from the sea, Perstead from its fields. The [[Iron Lantern Guild]] buys the salt.\\n');
   `);
   execFileSync('npx', ['esbuild', path.join(home, 'make.ts'), '--bundle', '--platform=node', '--format=esm', "--banner:js=import{createRequire as cR}from'module';const require=cR(import.meta.url);", `--outfile=${bundle}`, '--log-level=error'], { cwd: repo });
@@ -635,5 +638,125 @@ async function family() {
   await win.click('.bd-tools [title="More"]');
   await wait(600);
   await shot1('0.35.0-notes');
+  await app.close();
+}
+
+/** Map styles, stamps and lists that build themselves (0.36). */
+async function looks() {
+  await fs.mkdir(path.join(ud, 'stamp-packs'), { recursive: true });
+  for (const f of await fs.readdir(path.join(repo, 'stamp-packs'))) await fs.copyFile(path.join(repo, 'stamp-packs', f), path.join(ud, 'stamp-packs', f));
+  const { app, win, wait, shot, open, command, world } = await openWorld(`
+    const { parseMap, serializeMap, worldOf } = await import('${repo}/src/shared/map/mapDoc');
+    const map = parseMap(fs.readFileSync(dir + '/06 - Maps/Aethelgard.osmap', 'utf-8'));
+    const land = worldOf(map);
+    const put = [];
+    let r = 7;
+    const random = () => (r = (r * 16807) % 2147483647) / 2147483647;
+    const free = (x, y) => map.places.every((p) => Math.abs(p.x - x) > 190 || Math.abs(p.y - y) > 120) && put.every((p) => Math.abs(p.x - x) > 250 || Math.abs(p.y - y) > 190);
+    const place = (names, wet) => { for (const n of names) for (let i = 0; i < 4000; i++) { const x = 1900 + random() * 2200; const y = 1050 + random() * 1500; const k = 70; if ([[0, 0], [-k, 0], [k, 0], [0, -k], [0, k]].every(([a, b]) => land.isLand(x + a, y + b) !== wet) && free(x, y)) { put.push({ id: 'st' + (100000 + put.length), n, x, y, z: 150, v: put.length % 3 }); break; } } };
+    place(['Great castle', 'Black castle', 'Wizard tower', 'World tree', 'Pyramid', 'Elven hall', 'Star fort', 'Jungle temple', 'Haunted house', 'Stone portal', 'Citadel', 'Crystal spire', 'War camp', 'Ziggurat', 'Clockwork tower', 'Dwarven gate', 'Rune circle', 'Fruit trees', 'Baobab', 'Mage academy', 'Covered wagon', 'Knight', 'Windmill', 'Silos', 'Totem', 'Colossus'], false);
+    place(['Galleon', 'Whirlpool', 'Atoll', 'Iceberg', 'Pirate ship', 'Sea serpent', 'Dolphins', 'Fire island'], true);
+    fs.writeFileSync(dir + '/06 - Maps/Frontier.osmap', serializeMap({ ...map, id: 'frontier', notes: [], borders: [], stamps: [...map.stamps.filter((s) => !put.some((p) => Math.abs(p.x - s.x) < 130 && s.y < p.y + 50 && s.y > p.y - 140)), ...put], settings: { ...map.settings, style: 'painted', about: undefined } }));
+    fs.mkdirSync(dir + '/Stamps');
+    const svg = (n, body) => fs.writeFileSync(dir + '/Stamps/' + n + '.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="300" height="300" stroke="#2b1c14" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">' + body + '</svg>');
+    svg('Sun banner', '<path d="M30 6v90" fill="none"/><path d="M30 10h52l-12 18 12 18H30z" fill="#b8432f"/><circle cx="52" cy="28" r="8" fill="#e9b949"/>');
+    svg('Teal tower', '<path d="M32 96V42h36v54z" fill="#e7dcc2"/><path d="M24 42 50 6l26 36z" fill="#3f8f8a"/><path d="M44 96V78q6-9 12 0v18z" fill="#4a3528"/><path d="M46 56h8v10h-8z" fill="#4a3528"/>');
+    svg('Hive', '<path d="M50 10c26 8 34 44 28 80H22c-6-36 2-72 28-80z" fill="#d9a441"/><path d="M27 40h46M22 60h56M22 78h56" fill="none"/><circle cx="50" cy="70" r="7" fill="#3a2618"/>');
+  `);
+  const news1 = (name) => picture(app, name, news);
+  await command('Show or hide the right');
+  // Lists.
+  await open('Iron Lantern Guild');
+  await wait(1500);
+  const list = async () => {
+    await win.locator('.autolist').first().evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await wait(900);
+  };
+  await list();
+  await news1('0.36.0-list-1');
+  await win.click('.autolist-edit');
+  await wait(900);
+  await news1('0.36.0-list-2');
+  await picture(app, 'list');
+  await win.click('.list-end button:has-text("Cancel")');
+  await open('Aethelgard Index');
+  await wait(1500);
+  await list();
+  await news1('0.36.0-list-3');
+  // The year of the world.
+  await open('Aethelgard.osmap');
+  await win.waitForSelector('.map-dock', { timeout: 60000 });
+  await wait(4000);
+  await win.click('[aria-label="Time scale"]');
+  await wait(1200);
+  const year = async (y) => {
+    const field = win.locator('.time-year input').first();
+    await field.fill(String(y));
+    await field.press('Enter');
+    await field.evaluate((e) => e.blur());
+    await wait(2500);
+  };
+  for (const [i, y] of [[1, 1150], [2, 1178]]) {
+    await open('Aethelgard.osmap');
+    await wait(1500);
+    await year(y);
+    await open('Iron Lantern Guild');
+    await wait(1200);
+    await list();
+    await news1(`0.36.0-year-${i}`);
+  }
+  await open('Aethelgard.osmap');
+  await wait(1500);
+  await win.click('[aria-label="Close the time scale"]');
+  await wait(800);
+  // Styles.
+  await command('Show or hide the left');
+  await open('Frontier.osmap');
+  await win.waitForSelector('.map-dock', { timeout: 60000 });
+  await wait(5000);
+  await win.click('[aria-label="Map settings"]');
+  await wait(9000);
+  await shot('map-style');
+  const styles = { painted: 'Painted world', storybook: 'Storybook', dark: 'Dark realm', arcane: 'Arcane', engraving: 'Engraving', ancient: 'Ancient', atlas: 'Atlas' };
+  for (const [id, name] of Object.entries(styles)) {
+    await win.click(`.map-papers[aria-label="Style"] button:has-text("${name}")`);
+    await wait(7000);
+    await news1(`0.36.0-${id}`);
+  }
+  await win.click('.map-papers[aria-label="Style"] button:has-text("Painted world")');
+  await wait(1500);
+  await win.click('.map-dock button:text-is("Stamps")');
+  await wait(1200);
+  const b = await win.locator('.map-stage').boundingBox();
+  await win.mouse.move(b.x + b.width * 0.36, b.y + b.height * 0.36);
+  for (let i = 0; i < 3; i++) { await win.mouse.wheel(0, -160); await wait(150); }
+  await wait(4500);
+  await news1('0.36.0-stamps');
+  // One stamp, dyed.
+  await win.click('.map-seg button:text-is("Change")');
+  await wait(400);
+  const large = ['Great castle', 'Black castle', 'Wizard tower', 'Citadel', 'Elven hall', 'Mage academy', 'Haunted house', 'Crystal spire', 'Dwarven gate', 'Ziggurat', 'Pyramid'];
+  look: for (let y = 0.2; y < 0.8; y += 0.045)
+    for (let x = 0.12; x < 0.68; x += 0.035) {
+      await win.mouse.click(b.x + b.width * x, b.y + b.height * y);
+      await wait(60);
+      if (large.includes(await win.locator('.map-panel h3').first().innerText({ timeout: 300 }).catch(() => ''))) break look;
+    }
+  await win.click('.map-tints button[aria-label="Purple"]').catch(() => undefined);
+  await wait(2500);
+  await news1('0.36.0-change');
+  // Pictures of one's own.
+  await win.click('.map-seg button:text-is("One")');
+  await wait(400);
+  await win.click('.map-stamps[aria-label="My stamps"] button[aria-label="Sun banner"]');
+  for (const [name, x, y] of [['Sun banner', 0.3, 0.45], ['Teal tower', 0.4, 0.62], ['Hive', 0.52, 0.5]]) {
+    await win.click(`.map-stamps[aria-label="My stamps"] button[aria-label="${name}"]`);
+    await win.locator('.map-range:has-text("Size") input').first().fill('90');
+    await win.mouse.click(b.x + b.width * x, b.y + b.height * y);
+    await wait(700);
+  }
+  await win.locator('.map-stamps[aria-label="My stamps"]').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await wait(2500);
+  await news1('0.36.0-own');
   await app.close();
 }

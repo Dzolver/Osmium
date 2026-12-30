@@ -87,6 +87,8 @@ export interface OsmiumAPI {
   pickVaultFolder: () => Promise<string | null>;
   pickImageFiles: () => Promise<string[]>;
   /** Save image bytes (compressed in the window) to the attachments folder; returns its vault path. */
+  /** A picture for the user's own map stamps, kept in the folder Stamps (0.36). */
+  saveStampPicture: (bytes: Uint8Array, name: string) => Promise<{ path: string; snapshot: VaultSnapshot }>;
   saveImageAttachment: (bytes: Uint8Array, notePath: string | null) => Promise<{ path: string; snapshot: VaultSnapshot }>;
   /** Ask where to save a picture (PNG) or PDF made in the window. False when cancelled. */
   saveExport: (name: string, bytes: Uint8Array) => Promise<boolean>;

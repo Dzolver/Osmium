@@ -14,7 +14,7 @@ The window shows the map you will get. **Try another** makes other land with the
 | Random land, Open sea, All land | What is there when you start |
 | Large, Medium | 7680 × 4320 or 3840 × 2160 pixels. Large has four times the room |
 | Width in km | Roads, travel times and scales use it. You can change it later under Map settings |
-| Paper | What the map is drawn on. You can change it later |
+| Style, Paper | How the map looks, and what it is drawn on. You can change both later. See [Styles](#styles) |
 | Compass and scales | Puts them in the corners |
 
 ## Tools
@@ -30,7 +30,7 @@ The tools are at the bottom; their settings are on the right. The letter is the 
 | **Water** (W) | Lakes and swamps with a brush. A spring sends a river downhill from where you click. You can also draw a river by hand, or remove one |
 | **Paint** (P) | Meadow, forest, desert, mountains, hills, savanna, farmland, jungle, marsh, swamp, moor, tundra, snow, ash, earth or bare paper. Trees, peaks and dunes grow in the paint |
 | **Roads** (R) | Click start and end: Osmium finds a way around mountains and along roads that are there, and says how long it takes on foot. Or draw by hand. Also walls and sea routes |
-| **Stamps** (S) | Place one, scatter many, line them up along a road, or put down a whole village, town or city. **Compass and scale** has a compass rose, a wind rose, a north arrow and scales across and down; their kilometres always fit the map |
+| **Stamps** (S) | Place one, scatter many, line them up along a road, or put down a whole village, town or city. **Compass and scale** has a compass rose, a wind rose, a north arrow and scales across and down; their kilometres always fit the map. **Change** picks up a stamp that is there. See [Stamps](#stamps) |
 | **Quill** (Q) | Draw anything |
 | **Borders** (B) | Draw around a kingdom, a province or a forest and name it |
 | **Places** (O) | Name a spot, and link another map to it |
@@ -43,10 +43,26 @@ The buttons at the top right undo, redo, show or hide the borders, open the note
 
 ## Map settings
 
-- **Paper:** old paper, parchment, white paper, linen, laid paper, kraft, sea chart or graph paper.
+- **Style:** see [below](#styles).
+- **Paper:** for the styles that are drawn on it: old paper, parchment, white paper, linen, laid paper, kraft, sea chart or graph paper.
 - **Coastline shadow:** darkens the water along the coasts and the edge of the land. *Standard* is the look without extra shadow.
 - **Width in km**, and whether trees and hills grow in the paint.
 - **Show in the gallery**, and the **note about this map**.
+
+## Styles
+
+| Style | Look |
+| --- | --- |
+| Ink and wash | Watercolor and a drying pen, as maps have always looked in Osmium |
+| Painted world | Lush ground, beaches, deep blue seas, full color |
+| Storybook | Bright, flat colors and bold outlines |
+| Dark realm | Ash, bone and blood |
+| Arcane | Glowing lines and heights on midnight blue |
+| Ancient | One brown ink, faded by time |
+| Engraving | Black lines and hatching, no color |
+| Atlas | Clean, light colors |
+
+Ink and wash, Ancient and Engraving are drawn on the paper you choose; the others have a ground of their own. A style changes the land, water, lines, names, borders and stamps together, but nothing you made. Dark letters turn light on a dark ground. Everyone who opens the map sees the same style.
 
 ## Find something
 
@@ -139,7 +155,13 @@ In the gallery, **Maps** chooses which maps are shown. Click a map to see it wit
 
 ## Stamps
 
-The starter set has 43 stamps. Eleven more packs are free downloads under **Stamps → Get more stamps**: mountains and terrain, woods and wildlife, villages and towns, ruins, harbors, desert cities, marble, the frozen north, eastern courts, marshes and beasts. They are kept on your computer, not in the vault.
+The starter set has 43 stamps. Twenty-one more packs with 308 stamps are free downloads under **Stamps → Get more stamps**: mountains, woods, villages, ruins, harbors, desert cities, marble, the frozen north, eastern courts, marshes, beasts, dark lands, high magic, fortresses and war, steam and industry, the modern age, ancient wonders, southern lands, islands and high seas, farms and travellers, signs and symbols. They are kept on your computer, not in the vault.
+
+**Color, turn and mirror** under the size changes the stamps you place next. Nine colors dye the washes and leave the lines.
+
+**Change** is for stamps that are on the map: click one, then change its size, color or direction, duplicate or remove it. Drag it to move it. Delete removes it too. Trees and hills that grow in the paint can't be picked.
+
+**My stamps → Add pictures** takes your own pictures: PNG, WebP or SVG without a background look best. They go into the folder `Stamps` of the vault, so they travel with it and are there in live sessions. Pictures you put into a folder named `Stamps` yourself show up too. They keep their own colors in every style.
 
 If a map uses a pack you don't have, similar stamps stand in, shown pale, and Osmium offers the download.
 

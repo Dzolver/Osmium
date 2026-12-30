@@ -1,17 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { mapName } from '../../shared/map/locations';
-import { MAP_PAPERS, type MapDoc, type MapPaper, type MapSettings } from '../../shared/map/mapTypes';
+import { MAP_PAPERS, MAP_STYLES, type MapDoc, type MapPaper, type MapSettings, type MapStyle } from '../../shared/map/mapTypes';
 import type { World } from '../../shared/map/world';
 import type { ParsedNote } from '../../shared/types';
 import type { MapEngine } from './engine';
 import { Check, kmWide, NoteChoice, parseKm } from './MapPanel';
 import { drawWholeMap } from './mapPicture';
 
-/** The papers, each shown with the map itself on it. */
-export const PaperPicker: React.FC<{ world: World; doc: MapDoc; value: MapPaper; onPick: (p: MapPaper) => void }> = ({ world, doc, value, onPick }) => {
+/** Looks to choose from, each shown with the map itself in it. */
+const LookPicker = <T extends string>({ world, doc, label, items, value, look, again, onPick }: { world: World; doc: MapDoc; label: string; items: ReadonlyArray<{ id: T; name: string; about?: string }>; value: T; look: (id: T) => Partial<MapSettings>; again: string; onPick: (p: T) => void }) => {
   const root = useRef<HTMLDivElement>(null);
-  const latest = useRef({ world, doc });
-  latest.current = { world, doc };
+  const latest = useRef({ world, doc, look });
+  latest.current = { world, doc, look };
   useEffect(() => {
     let i = 0;
     let timer = 0;
@@ -19,10 +19,10 @@ export const PaperPicker: React.FC<{ world: World; doc: MapDoc; value: MapPaper;
     // One after the other, so that the panel is there at once.
     const next = () => {
       const c = canvases[i];
-      const p = MAP_PAPERS[i++];
+      const p = items[i++];
       if (!c || !p) return;
       try {
-        drawWholeMap(c, latest.current.world, latest.current.doc, 260, { paper: p.id });
+        drawWholeMap(c, latest.current.world, latest.current.doc, 260, latest.current.look(p.id));
       } catch {
         return; // Without WebGL the names have to do.
       }
@@ -30,11 +30,12 @@ export const PaperPicker: React.FC<{ world: World; doc: MapDoc; value: MapPaper;
     };
     timer = window.setTimeout(next, 60);
     return () => clearTimeout(timer);
-  }, [world]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [world, again]);
   return (
-    <div className="map-papers" role="radiogroup" aria-label="Paper" ref={root}>
-      {MAP_PAPERS.map((p) => (
-        <button key={p.id} type="button" role="radio" aria-checked={value === p.id} onClick={() => onPick(p.id)}>
+    <div className="map-papers" role="radiogroup" aria-label={label} ref={root}>
+      {items.map((p) => (
+        <button key={p.id} type="button" role="radio" aria-checked={value === p.id} title={p.about} onClick={() => onPick(p.id)}>
           <canvas width={260} height={146} />
           {p.name}
         </button>
@@ -42,15 +43,24 @@ export const PaperPicker: React.FC<{ world: World; doc: MapDoc; value: MapPaper;
     </div>
   );
 };
+export const StylePicker: React.FC<{ world: World; doc: MapDoc; value: MapStyle; paper: MapPaper; onPick: (p: MapStyle) => void }> = ({ paper, ...p }) => (
+  <LookPicker {...p} label="Style" items={MAP_STYLES} look={(style) => ({ style, paper })} again={paper} />
+);
+export const PaperPicker: React.FC<{ world: World; doc: MapDoc; value: MapPaper; style: MapStyle; onPick: (p: MapPaper) => void }> = ({ style, ...p }) => (
+  <LookPicker {...p} label="Paper" items={MAP_PAPERS} look={(paper) => ({ style, paper })} again={style} />
+);
+/** Styles with a ground of their own have no paper to choose. */
+export const onPaper = (style: MapStyle): boolean => MAP_STYLES.find((s) => s.id === style)!.paper;
 
 /** How the map in view looks, how large it is, and where else it is shown (0.31). */
 export const MapSetup: React.FC<{ engine: MapEngine; notes: Record<string, ParsedNote>; onAbout: () => void; onToast: (m: string) => void }> = ({ engine, notes, onAbout, onToast }) => {
   const s = engine.doc.settings;
+  const style = s.style ?? 'ink';
   const [coast, setCoast] = useState<number | null>(null);
   const [wide, setWide] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const save = (change: Partial<MapSettings>) => {
-    engine.edit(() => engine.file.set({ settings: { ...engine.doc.settings, ...change } }), 'km' in change || 'grow' in change);
+    engine.edit(() => engine.file.set({ settings: { ...engine.doc.settings, ...change } }), 'km' in change || 'grow' in change || 'style' in change);
   };
   const dragged = useRef<number | null>(null);
   const endCoast = () => {
@@ -75,8 +85,10 @@ export const MapSetup: React.FC<{ engine: MapEngine; notes: Record<string, Parse
   return (
     <>
       <h2>{mapName(engine.file.path)}</h2>
-      <h3>Paper</h3>
-      <PaperPicker key={engine.file.path} world={engine.world} doc={engine.doc} value={s.paper ?? 'old'} onPick={(p) => save({ paper: p === 'old' ? undefined : p })} />
+      <h3>Style</h3>
+      <StylePicker key={`s${engine.file.path}`} world={engine.world} doc={engine.doc} value={style} paper={s.paper ?? 'old'} onPick={(p) => save({ style: p === 'ink' ? undefined : p })} />
+      {onPaper(style) && <h3>Paper</h3>}
+      {onPaper(style) && <PaperPicker key={engine.file.path} world={engine.world} doc={engine.doc} value={s.paper ?? 'old'} style={style} onPick={(p) => save({ paper: p === 'old' ? undefined : p })} />}
       <label className="map-range">
         <span>Coastline shadow<b>{strength ? `${strength}%` : 'Standard'}</b></span>
         <input

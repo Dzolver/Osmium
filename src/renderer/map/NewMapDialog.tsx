@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Dices } from 'lucide-react';
 import { cleanName, newMapId, serializeMap, worldOf } from '../../shared/map/mapDoc';
-import { MAP_SIZES, type MapDoc, type MapPaper, type MapSize } from '../../shared/map/mapTypes';
+import { MAP_PAPERS, MAP_SIZES, type MapDoc, type MapPaper, type MapSize, type MapStyle } from '../../shared/map/mapTypes';
 import { MAP_SCALES, newMap, type MapScale, type MapStart } from '../../shared/map/newMap';
 import { cornerNotations } from '../../shared/map/notations';
 import type { World } from '../../shared/map/world';
 import { drawWholeMap, mapArtReady } from './mapPicture';
-import { PaperPicker } from './MapSetup';
+import { onPaper, PaperPicker, StylePicker } from './MapSetup';
 import './map.css';
 
 const SHOWS: Array<[MapScale, string]> = [
@@ -51,6 +51,7 @@ export const NewMapDialog: React.FC<{
   const [start, setStart] = useState<MapStart>(firstScale === 'world' ? 'random' : MAP_SCALES[firstScale].start);
   const [seed, setSeed] = useState(someSeed);
   const [paper, setPaper] = useState<MapPaper>('old');
+  const [style, setStyle] = useState<MapStyle>('ink');
   const [signs, setSigns] = useState(true);
   const [wide, setWide] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -78,7 +79,7 @@ export const NewMapDialog: React.FC<{
   const finished = (doc: MapDoc): MapDoc => ({
     ...doc,
     stamps: signs ? [...doc.stamps, ...cornerNotations(doc.w, doc.h, newMapId)] : doc.stamps,
-    settings: { ...doc.settings, km: km / doc.w, ...(paper === 'old' ? {} : { paper }) },
+    settings: { ...doc.settings, km: km / doc.w, ...(paper === 'old' ? {} : { paper }), ...(style === 'ink' ? {} : { style }) },
   });
   const ready = made?.key === key;
   useEffect(() => {
@@ -93,7 +94,7 @@ export const NewMapDialog: React.FC<{
       setError('Maps need WebGL 2, which isn’t available on this computer.');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [made, signs, paper, km]);
+  }, [made, signs, paper, style, km]);
 
   const pick = (s: MapScale) => {
     setScale(s);
@@ -164,7 +165,13 @@ export const NewMapDialog: React.FC<{
             <span className="map-new-note">{start === 'random' ? 'This is the map you will get.' : start === 'land' ? 'This is the map you will get, ready to paint.' : 'An empty sea. The land is up to you.'}</span>
             {start !== 'empty' && <button type="button" className="low-btn" onClick={() => setSeed(someSeed())}><Dices size={15} /> Try another</button>}
           </div>
-          {made && <PaperPicker world={made.world} doc={made.doc} value={paper} onPick={setPaper} />}
+          {made && <StylePicker world={made.world} doc={made.doc} value={style} paper={paper} onPick={setStyle} />}
+          {made && onPaper(style) && (
+            <details className="map-more">
+              <summary>Paper: {MAP_PAPERS.find((p) => p.id === paper)!.name}</summary>
+              <PaperPicker world={made.world} doc={made.doc} value={paper} style={style} onPick={setPaper} />
+            </details>
+          )}
           <label className="map-check"><span>Compass and scales in the corners</span><input type="checkbox" checked={signs} onChange={(e) => setSigns(e.target.checked)} /></label>
           {error && <p className="nd-error" role="alert">{error}</p>}
           <div className="map-row end">

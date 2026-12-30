@@ -19,6 +19,55 @@ export interface ReleaseNoteEntry {
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.36.0',
+    date: '2026-12-30',
+    title: 'Lists that build themselves, and map styles',
+    highlights: [
+      {
+        category: 'New: lists that build themselves',
+        description:
+          'For example “every living member of this guild”. A note joins the list when its details fit, and leaves when they don’t. Press the List button above a note, or Ctrl+P and type “list”.',
+        shots: ['0.36.0-list-1', '0.36.0-list-2', '0.36.0-list-3'],
+      },
+      {
+        category: 'New: lists follow the year',
+        description:
+          'Choose a year on the time scale of a map, and lists of who is alive show that year. They can also be tables, cards or a number, and they are filled in when you export.',
+        shots: ['0.36.0-year-1', '0.36.0-year-2'],
+      },
+      {
+        category: 'New: eight map styles',
+        description:
+          'Ink and wash, Painted world, Storybook, Dark realm, Arcane, Ancient, Engraving and Atlas. Choose one under Map settings or when you make a map. Only the look changes, and you can always go back.',
+        shots: ['0.36.0-painted', '0.36.0-storybook', '0.36.0-dark', '0.36.0-arcane', '0.36.0-engraving', '0.36.0-ancient', '0.36.0-atlas'],
+      },
+      {
+        category: 'New: 194 more stamps',
+        description:
+          'Ten free packs: dark lands, high magic, war, steam, modern age, ancient wonders, southern lands, high seas, farms, and signs. Get them under Stamps, Get more stamps.',
+        shots: ['0.36.0-stamps', 'map-packs'],
+      },
+      {
+        category: 'New: change stamps',
+        description:
+          'Stamps can be dyed in nine colors, turned and mirrored. The new Change button lets you click a stamp on the map to move, resize, color, copy or remove it.',
+        shots: ['0.36.0-change'],
+      },
+      {
+        category: 'New: your own stamps',
+        description:
+          'Under Stamps, press Add pictures to use your own PNG, WebP or SVG files. They are kept in the folder Stamps of your vault.',
+        shots: ['0.36.0-own'],
+      },
+      {
+        category: 'New: Claude makes lists and styles',
+        description:
+          'The new tool osmium_list tries out lists. osmium_map can set the style of a map, and dye, turn and mirror stamps.',
+        shots: ['0.36.0-list-3', '0.36.0-storybook'],
+      },
+    ],
+  },
+  {
     version: '0.35.0',
     date: '2026-12-30',
     title: 'Family trees',

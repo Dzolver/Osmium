@@ -621,6 +621,9 @@ for (const [as, keys] of Object.entries({
 }) as Array<[Relative, string[]]>)
   for (const k of keys) KEYS[k] = as;
 
+/** `father`, `Parents`, `married to`: how someone named under this key is related. */
+export const kinWord = (key: string): Relative | undefined => KEYS[key.toLowerCase().replace(/[_-]/g, ' ').trim()];
+
 /** Whether the details of a note name a relative. */
 export const namesRelatives = (frontmatter: Record<string, unknown> | undefined): boolean =>
   Object.entries(frontmatter ?? {}).some(([k, v]) => KEYS[k.toLowerCase().replace(/[_-]/g, ' ').trim()] && namesIn(v).length > 0);

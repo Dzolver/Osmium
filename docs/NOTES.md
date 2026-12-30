@@ -37,6 +37,8 @@ The **Reference** tab on the right shows the note whose name the cursor is on, w
 
 Nested numbers are shown as 1. → a. → i. In the file they are ordinary Markdown numbers (`1.`, `2.`), so other apps can read them. Osmium keeps them in order when you add, delete, move or paste items; a list that starts at another number keeps its start.
 
+Lists can also fill themselves in from your notes: see [LISTS.md](LISTS.md).
+
 ## Text styles and margins
 
 **Settings → Notes** sets, for every note:

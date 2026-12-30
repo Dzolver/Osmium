@@ -2,6 +2,16 @@
 
 All notable changes to Osmium. The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.36.0 — Lists that build themselves, and map styles (2026-12-30)
+
+- **New: lists that build themselves:** For example “every living member of this guild”. A note joins the list when its details fit, and leaves when they don’t. Press the List button above a note, or Ctrl+P and type “list”.
+- **New: lists follow the year:** Choose a year on the time scale of a map, and lists of who is alive show that year. They can also be tables, cards or a number, and they are filled in when you export.
+- **New: eight map styles:** Ink and wash, Painted world, Storybook, Dark realm, Arcane, Ancient, Engraving and Atlas. Choose one under Map settings or when you make a map. Only the look changes, and you can always go back.
+- **New: 194 more stamps:** Ten free packs: dark lands, high magic, war, steam, modern age, ancient wonders, southern lands, high seas, farms, and signs. Get them under Stamps, Get more stamps.
+- **New: change stamps:** Stamps can be dyed in nine colors, turned and mirrored. The new Change button lets you click a stamp on the map to move, resize, color, copy or remove it.
+- **New: your own stamps:** Under Stamps, press Add pictures to use your own PNG, WebP or SVG files. They are kept in the folder Stamps of your vault.
+- **New: Claude makes lists and styles:** The new tool osmium_list tries out lists. osmium_map can set the style of a map, and dye, turn and mirror stamps.
+
 ## 0.35.0 — Family trees (2026-12-30)
 
 - **New: family trees:** On a moodboard, press P to add a person. Click the dots around them to add a parent, a partner or a child. The tree arranges itself by generation. The example world has one: House Vance.

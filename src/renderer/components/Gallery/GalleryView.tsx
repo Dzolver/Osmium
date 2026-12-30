@@ -30,6 +30,7 @@ import type { CityTower } from '../../../shared/vaultCity';
 import { mapName } from '../../../shared/map/locations';
 import { MapsMenu, Picture, useMaps, usePicture } from './galleryMaps';
 import { VaultCloud } from '../../start/VaultCloud';
+import { mountLists } from '../../autolist/listPanel';
 import { mountCode } from '../../code/mountCode';
 import { renderMarkdownToHtml } from '../Editor/markdownRender';
 
@@ -569,6 +570,11 @@ const GalleryLightbox: React.FC<LightboxProps> = ({ images, index, notes, entrie
   );
 
   const preview = useRef<HTMLDivElement>(null);
+  const openNote = useRef(onOpenNote);
+  openNote.current = onOpenNote;
+  useLayoutEffect(() => {
+    if (preview.current && note) return mountLists(preview.current, note.path, (p) => openNote.current(p));
+  }, [previewHtml]);
   useLayoutEffect(() => {
     if (preview.current) mountCode(preview.current);
   });

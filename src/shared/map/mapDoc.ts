@@ -2,9 +2,10 @@
 import { deflateSync, inflateSync } from 'fflate';
 import { rng } from './mapMath';
 import {
-  BORDER_COLORS, MAP_LISTS, MAP_PAPERS, ROAD_KINDS, type MapBorder, type MapDoc, type MapInk, type MapListName, type MapLists, type MapPin, type MapPlace, type MapRiver, type MapRoad,
+  BORDER_COLORS, MAP_LISTS, MAP_PAPERS, MAP_STYLES, STAMP_TINTS, ROAD_KINDS, type MapBorder, type MapDoc, type MapInk, type MapListName, type MapLists, type MapPin, type MapPlace, type MapRiver, type MapRoad,
   type MapSettings, type MapStamp, type MapText, type MapTile, type RoadKind, type Timed, type TileVersion,
 } from './mapTypes';
+import { isOwnStamp } from './stamps';
 import { resolveFont } from '../fonts';
 import { cleanText, evenAngle, TEXT_DEFAULT } from './mapText';
 import { CHANNELS, GROUND_W, World } from './world';
@@ -135,6 +136,8 @@ export function parseMap(raw: string): MapDoc | null {
   const settings: MapSettings = {
     sym: num(s.sym, 1, 0.25, 8), km: num(s.km, 0.125, 0.000001, 1000), grow: s.grow !== false, water: s.water !== false, smooth: s.smooth === true,
   };
+  const style = MAP_STYLES.find((p) => p.id === s.style)?.id;
+  if (style && style !== 'ink') settings.style = style;
   const paper = MAP_PAPERS.find((p) => p.id === s.paper)?.id;
   if (paper && paper !== 'old') settings.paper = paper;
   const coast = Math.round(num(s.coast, 0, 0, 100));
@@ -151,10 +154,15 @@ export function parseMap(raw: string): MapDoc | null {
       list(d.stamps, MAX_STAMPS).map((v): MapStamp | null => {
         if (!Array.isArray(v)) return null;
         const id = idOf(v[0]);
-        const n = cleanName(v[1], 60);
+        const n = typeof v[1] === 'string' && isOwnStamp(v[1]) ? v[1].slice(0, 500) : cleanName(v[1], 60);
         if (!id || !n) return null;
         const o: MapStamp = { id, n, x: num(v[2], 0, -w, 2 * w), y: num(v[3], 0, -h, 2 * h), z: num(v[4], 38, 2, 2000), v: Math.round(num(v[5], 0, 0, 99)) };
         if (v[6] === 1) o.big = true;
+        const how = isObj(v[10]) ? v[10] : {};
+        if (how.f === 1) o.f = true;
+        if (STAMP_TINTS.some((t) => t.id === how.c)) o.c = how.c as number;
+        const turn = evenAngle(num(how.a, 0, -3600, 3600));
+        if (turn) o.a = turn;
         return withSpan(withMod(o, v[7]), v[8], v[9]);
       })
     ),
@@ -219,7 +227,8 @@ export function parseMap(raw: string): MapDoc | null {
 /** A stamp is a short list; its years only when it has some. */
 const stampRow = (s: MapStamp): unknown[] => {
   const row: unknown[] = [s.id, s.n, r1(s.x), r1(s.y), r1(s.z), s.v, s.big ? 1 : 0];
-  if (s.s !== undefined || s.e !== undefined) row.push(s.mod ?? null, s.s ?? null, ...(s.e === undefined ? [] : [s.e]));
+  if (s.f || s.c || s.a) row.push(s.mod ?? null, s.s ?? null, s.e ?? null, { ...(s.f ? { f: 1 } : {}), ...(s.c ? { c: s.c } : {}), ...(s.a ? { a: s.a } : {}) });
+  else if (s.s !== undefined || s.e !== undefined) row.push(s.mod ?? null, s.s ?? null, ...(s.e === undefined ? [] : [s.e]));
   else if (s.mod !== undefined) row.push(s.mod);
   return row;
 };

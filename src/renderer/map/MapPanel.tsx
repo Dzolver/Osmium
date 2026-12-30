@@ -1,16 +1,19 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Download, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ChevronLeft, Copy, Download, ImagePlus, Trash2 } from 'lucide-react';
 import { mapName } from '../../shared/map/locations';
-import { BORDER_COLORS, type MapBorder, type MapPin, type MapPlace, type RoadKind } from '../../shared/map/mapTypes';
+import { BORDER_COLORS, type MapBorder, type MapPin, type MapPlace, type MapStamp, type RoadKind, STAMP_TINTS } from '../../shared/map/mapTypes';
 import { isNotation, kmText, NOTATIONS, scaleOf } from '../../shared/map/notations';
-import { STAMP_PACKS, STARTER_PACK } from '../../shared/map/stamps';
+import { isOwnStamp, OWN_STAMP, STAMP_PACKS, STARTER_PACK } from '../../shared/map/stamps';
 import { World, type BrushShape, type Terrain } from '../../shared/map/world';
 import type { ParsedNote } from '../../shared/types';
 import type { MapEngine, MapOptions } from './engine';
 import { Ink, type Drawable } from './ink';
+import { mapEnv } from './mapEnv';
+import { isStampPicture } from './ownStamps';
 import { NotePicker } from './NotePicker';
 import { PackList, useStamps } from './PackList';
 import { stamps } from './stampStore';
+import { styleOf } from './styles';
 import { TextPanel } from './TextPanel';
 import { TimeFields } from './TimeBar';
 
@@ -32,6 +35,8 @@ export interface PanelProps {
   onOpenNote: (path: string) => void;
   onNewMap: (place: MapPlace) => void;
   onCreateNote: (title: string) => Promise<string | null>;
+  /** Pictures from the computer as stamps; returns their paths in the vault. */
+  onAddStamps: (files: File[]) => Promise<string[]>;
 }
 
 const PAINTS: Array<[MapOptions['paint'], string, string]> = [
@@ -301,11 +306,55 @@ const Roads: React.FC<PanelProps> = ({ engine }) => {
 const Thumb: React.FC<{ name: string; on: boolean; onPick: () => void }> = React.memo(({ name, on, onPick }) => {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => { if (ref.current) stamps.thumb(ref.current, name); }, [name]);
-  return <button role="radio" aria-checked={on} title={name} aria-label={name} onClick={onPick}><canvas ref={ref} width={100} height={100} /></button>;
+  const title = isOwnStamp(name) ? stampFile(name) : name;
+  return <button role="radio" aria-checked={on} title={title} aria-label={title} onClick={onPick}><canvas ref={ref} width={100} height={100} /></button>;
 }, (a, b) => a.name === b.name && a.on === b.on);
 
-const StampsPanel: React.FC<PanelProps> = ({ engine }) => {
+/** Colors to dye a stamp with; the first is as it was drawn. */
+const Tints: React.FC<{ value: number; onPick: (c: number) => void }> = ({ value, onPick }) => (
+  <div className="map-inks map-tints" role="radiogroup" aria-label="Color">
+    <button type="button" role="radio" aria-checked={!value} title="As drawn" aria-label="As drawn" className="none" onClick={() => onPick(0)} />
+    {STAMP_TINTS.map((t) => <button key={t.id} type="button" role="radio" aria-checked={value === t.id} title={t.name} aria-label={t.name} style={{ background: t.hex }} onClick={() => onPick(t.id)} />)}
+  </div>
+);
+const Turn: React.FC<{ value: number; onChange: (a: number) => void }> = ({ value, onChange }) => (
+  <label className="map-range">
+    <span>Turn<b>{value ? `${value}°` : 'Upright'}</b></span>
+    <input type="range" min={-180} max={180} step={5} value={value} aria-valuetext={`${value} degrees`} onChange={(e) => onChange(Number(e.target.value))} />
+  </label>
+);
+
+/** The stamp that was clicked in Change. */
+const OneStamp: React.FC<{ engine: MapEngine; s: MapStamp }> = ({ engine, s }) => {
+  const plain = isNotation(s.n);
+  const own = isOwnStamp(s.n);
+  // Sizes go from a bush to a mountain range, so the slider counts in steps that grow.
+  const step = Math.round(Math.log2(s.z) * 20);
+  return (
+    <>
+      <h3>{own ? stampFile(s.n) : s.n}</h3>
+      <label className="map-range">
+        <span>Size</span>
+        <input type="range" min={40} max={210} value={step} aria-valuetext={`${Math.round(s.z)}`} onChange={(e) => engine.updateStamp(s.id, { z: 2 ** (Number(e.target.value) / 20) })} />
+      </label>
+      {!plain && <Turn value={s.a ?? 0} onChange={(a) => engine.updateStamp(s.id, { a })} />}
+      {!plain && !own && <Tints value={s.c ?? 0} onPick={(c) => engine.updateStamp(s.id, { c })} />}
+      {!plain && <Check on={s.f === true} onChange={(f) => engine.updateStamp(s.id, { f })}>Mirror</Check>}
+      <Check on={s.big === true} onChange={(big) => engine.updateStamp(s.id, { big: big || undefined })}>Always show, also from far away</Check>
+      <div className="map-row">
+        <button className="low-btn" onClick={() => engine.copyStamp(s.id)}><Copy size={14} /> Duplicate</button>
+        <button className="low-btn" onClick={() => engine.removeStamp(s.id)}><Trash2 size={14} /> Remove</button>
+      </div>
+      <TimeFields item={s} onChange={(t) => engine.updateStamp(s.id, t)} />
+    </>
+  );
+};
+const stampFile = (n: string) => n.slice(n.lastIndexOf('/') + 1).replace(/^file:/, '').replace(/\.[a-z0-9]+$/i, '');
+
+const StampsPanel: React.FC<PanelProps> = ({ engine, onAddStamps }) => {
   useStamps();
+  useSyncExternalStore(mapEnv.subscribe, mapEnv.get);
+  const files = useRef<HTMLInputElement>(null);
   const { o } = engine;
   const [find, setFind] = useState('');
   const [packs, setPacks] = useState(false);
@@ -321,6 +370,22 @@ const StampsPanel: React.FC<PanelProps> = ({ engine }) => {
         <PackList />
       </>
     );
+  const modes = <Seg label="How" value={o.stampMode} items={[['one', 'One'], ['scatter', 'Scatter'], ['road', 'Road'], ['change', 'Change'], ['remove', 'Remove']] as const} onPick={(v) => engine.setOption('stampMode', v)} />;
+  const chosen = engine.chosenStamp;
+  const own = mapEnv.get().entries.filter(isStampPicture).map((e) => `${OWN_STAMP}${e.path}`).filter((n) => !q || n.toLowerCase().includes(q));
+  const add = async (list: FileList | null) => {
+    const paths = await onAddStamps([...(list ?? [])]);
+    if (files.current) files.current.value = '';
+    if (paths[0]) engine.setOption('stamp', `${OWN_STAMP}${paths[0]}`);
+  };
+  if (o.stampMode === 'change')
+    return (
+      <>
+        <h2>Stamps</h2>
+        {modes}
+        {chosen ? <OneStamp engine={engine} s={chosen} /> : <p>Click a stamp on the map to change its size, color or direction. Drag it to move it. Trees and hills that grow in the paint can’t be changed one by one.</p>}
+      </>
+    );
   const signs = q ? NOTATIONS.filter((n) => n.toLowerCase().includes(q)) : [];
   const groups = STAMP_PACKS.filter((p) => here.has(p.id))
     .map((p) => ({ p, names: Object.keys(p.stamps).filter((n) => !q || n.toLowerCase().includes(q) || (p !== STARTER_PACK && p.name.toLowerCase().includes(q))) }))
@@ -329,8 +394,16 @@ const StampsPanel: React.FC<PanelProps> = ({ engine }) => {
   return (
     <>
       <h2>Stamps</h2>
-      <Seg label="How" value={o.stampMode} items={[['one', 'One'], ['scatter', 'Scatter'], ['road', 'Roadside'], ['remove', 'Remove']] as const} onPick={(v) => engine.setOption('stampMode', v)} />
-      <Range engine={engine} k="stampSize" name="Size" min={12} max={120} />
+      {modes}
+      {o.stampMode !== 'remove' && <Range engine={engine} k="stampSize" name="Size" min={12} max={240} />}
+      {o.stampMode !== 'remove' && !isNotation(o.stamp) && !o.stamp.startsWith('@') && (
+        <details className="map-more">
+          <summary>Color, turn and mirror{o.stampTint || o.stampTurn || o.stampFlip ? ' (in use)' : ''}</summary>
+          {!isOwnStamp(o.stamp) && <Tints value={o.stampTint} onPick={(c) => engine.setOption('stampTint', c)} />}
+          <Turn value={o.stampTurn} onChange={(a) => engine.setOption('stampTurn', a)} />
+          <Check on={o.stampFlip} onChange={(f) => engine.setOption('stampFlip', f)}>Mirror</Check>
+        </details>
+      )}
       {(o.stampMode === 'scatter' || o.stampMode === 'remove') && <Brush engine={engine} />}
       {(o.stampMode === 'scatter' || o.stampMode === 'road') && <Range engine={engine} k="gap" name="Spacing" min={0} max={100} say={words(['Tight', 'Normal', 'Wide'])} />}
       {!q && (
@@ -346,6 +419,18 @@ const StampsPanel: React.FC<PanelProps> = ({ engine }) => {
       <Seg label="Whole settlements" value={o.stamp} items={[['@village', 'Village'], ['@town', 'Town'], ['@city', 'City']]} onPick={(v) => engine.setOption('stamp', v)} />
       <button className="low-btn" onClick={() => setPacks(true)}><Download size={14} /> {more ? `Get more stamps (${more} packs)` : 'Stamp packs'}</button>
       <input className="low-input" type="search" placeholder="Find a stamp" aria-label="Find a stamp" value={find} onChange={(e) => setFind(e.target.value)} />
+      {(own.length > 0 || !q) && (
+        <section className="map-pack">
+          <h3>My stamps{own.length > 0 && <span>{own.length}</span>}</h3>
+          {own.length > 0 ? (
+            <div className="map-stamps" role="radiogroup" aria-label="My stamps">
+              {own.map((n) => <Thumb key={n} name={n} on={o.stamp === n} onPick={() => engine.setOption('stamp', n)} />)}
+            </div>
+          ) : <p>Use your own pictures as stamps. PNG, WebP or SVG pictures without a background look best.</p>}
+          <button className="low-btn" onClick={() => files.current?.click()}><ImagePlus size={14} /> Add pictures</button>
+          <input ref={files} type="file" accept="image/png,image/webp,image/svg+xml,image/jpeg,image/gif" multiple hidden onChange={(e) => void add(e.target.files)} />
+        </section>
+      )}
       {signs.length > 0 && <div className="map-stamps" role="radiogroup" aria-label="Compass and scale">{signs.map((n) => <Thumb key={n} name={n} on={o.stamp === n} onPick={() => engine.setOption('stamp', n)} />)}</div>}
       {groups.map(({ p, names }) => (
         <section key={p.id} className="map-pack">
@@ -355,7 +440,7 @@ const StampsPanel: React.FC<PanelProps> = ({ engine }) => {
           </div>
         </section>
       ))}
-      {!groups.length && !elsewhere.length && !signs.length && <p>No stamp has this name.</p>}
+      {!groups.length && !elsewhere.length && !signs.length && !own.length && <p>No stamp has this name.</p>}
       {elsewhere.length > 0 && <p>Also in {elsewhere.map((p) => p.name).join(', ')}, which you can download.</p>}
     </>
   );
@@ -409,7 +494,7 @@ const Borders: React.FC<PanelProps> = ({ engine }) => {
       <p>Every note put on open land inside a border gets its name as location. A border inside another one works too.</p>
       {engine.doc.borders.length > 0 && (
         <div className="map-list">
-          {engine.doc.borders.map((q) => <button key={q.id} onClick={() => engine.choose({ kind: 'border', id: q.id })}><i style={{ background: BORDER_COLORS[q.c].ink }} />{q.name}</button>)}
+          {engine.doc.borders.map((q) => <button key={q.id} onClick={() => engine.choose({ kind: 'border', id: q.id })}><i style={{ background: styleOf(engine.doc.settings).borders[q.c] }} />{q.name}</button>)}
         </div>
       )}
     </>

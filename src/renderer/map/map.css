@@ -224,10 +224,10 @@ html[data-motion='on'] .map-tip {
   border-radius: 10px;
 }
 .map-seg > button {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   min-height: 32px;
-  padding: 0 6px;
+  padding: 0 5px;
   font-size: 13px;
   color: var(--text-primary);
   white-space: nowrap;
@@ -1038,4 +1038,31 @@ html[data-appearance='eink'] :is(.map-crumbs, .map-buttons, .map-tip, .map-panel
   .map-panel[data-tool='text'] {
     max-height: 250px;
   }
+}
+
+/* Styles, and changing stamps (0.36) */
+@container (max-width: 700px) {
+  .map-panel[data-tool='change'] {
+    max-height: 250px;
+  }
+}
+.map-more[open] {
+  display: grid;
+  gap: 10px;
+}
+.map-tints {
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.map-tints > button {
+  width: 24px;
+  height: 24px;
+}
+.map-more > summary {
+  padding: 4px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+.map-more > .map-papers {
+  margin-top: 8px;
 }

@@ -282,6 +282,34 @@ describe('Osmium MCP bridge (end-to-end)', () => {
     await client.close();
   }, 60_000);
 
+  it('0.36: gives maps a style, dyes stamps, and runs lists that build themselves', async () => {
+    const client = await connect();
+    const call = async (args: Record<string, unknown>, name = 'osmium_map') => client.callTool({ name, arguments: args });
+    let r = await call({
+      path: 'Maps/Dark', op: 'create', scale: 'region', start: 'land', seed: 4, style: 'dark',
+      addStamps: [{ stamp: 'Black castle', x: 900, y: 900, color: 'purple', mirror: true, turn: 15 }, { stamp: 'Compass rose', x: 300, y: 300, color: 'red' }], scatterStamps: [{ stamp: 'Oak', points: [[2600, 500]], radius: 200, color: 'gold' }],
+    });
+    expect(r.isError, textOf(r)).toBeFalsy();
+    const raw = await vault.readFile('Maps/Dark.osmap');
+    expect(raw).toContain('"style":"dark"');
+    expect(raw).toMatch(/"Black castle",900,900,[\d.]+,0,0,\d+,null,null,\{"f":1,"c":6,"a":15\}/);
+    expect(raw).toMatch(/"Oak".*\{"c":2\}/);
+    expect(raw).not.toMatch(/"Compass rose".*\{"c"/);
+    expect((await call({ path: 'Maps/Dark', op: 'edit', addStamps: [{ stamp: 'file:Stamps/none.png', x: 1, y: 1 }] })).isError).toBe(true);
+    const all = JSON.parse(textOf(await call({ op: 'stamps' })));
+    expect(all.packs.find((p: { name: string }) => p.name === 'Modern age').stamps).toContain('Skyscraper');
+    r = await call({ path: 'Maps/Dark', op: 'edit', style: 'ink' });
+    expect(await vault.readFile('Maps/Dark.osmap')).not.toContain('"style"');
+
+    r = await call({ lines: 'from: folder Maps\nshow: folder\nsort: name' }, 'osmium_list');
+    const found = JSON.parse(textOf(r));
+    expect(found.count).toBeGreaterThan(0);
+    expect(found.groups[0].notes[0]).toMatchObject({ folder: 'Maps' });
+    const odd = JSON.parse(textOf(await call({ lines: '```list\nwhere: fnord\n```' }, 'osmium_list')));
+    expect(odd.problems[0]).toContain('fnord');
+    await client.close();
+  }, 60_000);
+
   it('0.31: finds, measures, shows and decorates maps, and describes them', async () => {
     const client = await connect();
     const call = async (args: Record<string, unknown>) => client.callTool({ name: 'osmium_map', arguments: args });

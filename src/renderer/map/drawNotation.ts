@@ -1,10 +1,14 @@
 /** Compasses and scales, drawn with the map's own ink (0.31). */
+import { PAPERS } from './papers';
+import { STYLES, type StyleLook } from './styles';
 import { kmText, scaleOf, type Notation } from '../../shared/map/notations';
 
 type Ctx = CanvasRenderingContext2D;
-const INK = '#30201a';
-const PALE = '#f2e6ca';
-const RED = '#8f2f24';
+/** Set for each drawing, from the style of the map. */
+let INK = '#30201a';
+let PALE = '#f2e6ca';
+let RED = '#8f2f24';
+let HALO = 'rgba(240,226,196,.8)';
 const FELL = '"IM Fell English", Georgia, serif';
 
 function label(c: Ctx, text: string, x: number, y: number, size: number, align: CanvasTextAlign = 'center'): void {
@@ -12,7 +16,7 @@ function label(c: Ctx, text: string, x: number, y: number, size: number, align: 
   c.textAlign = align;
   c.textBaseline = 'middle';
   c.lineJoin = 'round';
-  c.strokeStyle = 'rgba(240,226,196,.8)';
+  c.strokeStyle = HALO;
   c.lineWidth = size * 0.22;
   c.strokeText(text, x, y);
   c.fillStyle = INK;
@@ -41,7 +45,12 @@ const ring = (c: Ctx, r: number) => {
 };
 
 /** Draws a notation with its foot at x, y; `z` is its size and `km` the kilometres per unit of the context. */
-export function drawNotation(c: Ctx, name: Notation, x: number, y: number, z: number, km: number): void {
+export function drawNotation(c: Ctx, name: Notation, x: number, y: number, z: number, km: number, look: StyleLook = STYLES.ink): void {
+  const own = look !== STYLES.ink;
+  INK = own ? look.name : '#30201a';
+  PALE = own ? look.pale : '#f2e6ca';
+  RED = own ? look.red : '#8f2f24';
+  HALO = own ? `rgba(${(look.paper ?? PAPERS.old).halo},.8)` : 'rgba(240,226,196,.8)';
   c.save();
   c.translate(x, y);
   c.strokeStyle = INK;
