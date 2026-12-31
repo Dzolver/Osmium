@@ -19,6 +19,61 @@ export interface ReleaseNoteEntry {
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.40.0',
+    date: '2026-12-31',
+    title: 'Pages that go on, and borders you can change',
+    highlights: [
+      {
+        category: 'New: pages go on by themselves',
+        description:
+          'When a page of a chapter is full, the text continues on a new page below it, while you type. Every page has its margins and a number. The number of pages is next to the word count.',
+        shots: ['0.40.0-pages'],
+      },
+      {
+        category: 'New: paper size for each book',
+        description:
+          'Choose A6, A5, A4, A3, Letter, Trade and others, or type your own width and height. A drawing shows the size next to A4. You find it in New book, and under Page above a chapter.',
+        shots: ['0.40.0-paper-1', '0.40.0-paper-2', '0.40.0-paper-new'],
+      },
+      {
+        category: 'Changed: two-page book view',
+        description:
+          'The view shows two pages of the book’s real paper size, with the same page breaks as while writing. Turn pages with the arrow keys, the mouse wheel or the buttons.',
+        shots: ['0.40.0-spread'],
+      },
+      {
+        category: 'Changed: margins belong to a book',
+        description:
+          'Margins (in mm), text size (in pt) and line spacing are now set for each book, not for all books together. Books start on A5; margins you set in 0.39 need to be set again. Exports use the book’s own page.',
+        shots: ['0.40.0-paper-1'],
+      },
+      {
+        category: 'New: change a border',
+        description:
+          'In the Borders tool, hold Alt over a border. Drag with the left button to add land, and with the right button to take it away. Land you add is taken from other borders. Taking away changes only that border.',
+        shots: ['0.40.0-border-add-1', '0.40.0-border-add-2', '0.40.0-border-cut-1', '0.40.0-border-cut-2'],
+      },
+      {
+        category: 'New: more border colors',
+        description:
+          'There are 18 colors, and a color picker for any other.',
+        shots: ['0.40.0-border-color'],
+      },
+      {
+        category: 'New: borders without shading',
+        description:
+          'Turn off “Shade the inside” to show only the line of a border. “Remove the shading from all borders” does it for the whole map.',
+        shots: ['0.40.0-border-plain'],
+      },
+      {
+        category: 'New: move the name of a border',
+        description:
+          'In the Borders tool, drag the name to another spot inside its border.',
+        shots: ['0.40.0-border-cut-2'],
+      },
+    ],
+  },
+  {
     version: '0.39.0',
     date: '2026-12-31',
     title: 'Pages for books, better borders and map pictures',

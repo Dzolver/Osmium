@@ -123,7 +123,7 @@ export const TOUR_STEPS: TourStep[] = [
     body: [
       'Press `Enter` for a paragraph, twice for a new scene, three times for a new chapter. Chapters are numbered for you.',
       'Write the name of a note, and Reference on the right shows that note and what it is connected to. Hide the panels to see only the page.',
-      'The Page button sets margins, line spacing and text size for books. Notes keep their own.',
+      'A full page goes on with the next one. The Page button sets the paper (A5, A4 or any size), margins, line spacing and text size of the book.',
     ],
     shot: shot('book-write'),
   },
@@ -196,7 +196,7 @@ export const TOUR_STEPS: TourStep[] = [
     title: 'Put your notes on the map',
     body: [
       'Under Notes, find a note and click where it belongs. It gets a location tag by itself, such as `location/World/Kingdom/Town`.',
-      'Draw roughly around kingdoms and forests: borders follow the coast and stop at their neighbors. Notes on open land inside a border get its name.',
+      'Draw roughly around kingdoms and forests: borders follow the coast and stop at their neighbors. Hold Alt over a border to add land (left button) or take it away (right button). Notes on open land inside a border get its name.',
     ],
     shot: shot('map-notes'),
   },

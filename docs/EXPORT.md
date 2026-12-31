@@ -44,7 +44,7 @@ A note that begins with a level-1 heading uses that heading as its title. Otherw
 | **Novel** | Reading copies. Chapter titles centered and lower on the page, indented and justified paragraphs, `---` as `* * *` |
 | **Manuscript** | Agents and publishers. Times New Roman, double spacing, 1-inch margins, `---` as `#` |
 
-Page size (A4, US Letter, A5 or a 6 × 9 inch book), font and text size can be chosen for each. PDF and web pages contain the fonts they use. Word documents name a font that Word has: Georgia, Calibri or Consolas, whichever is closest. E-readers use the font their reader has chosen.
+Page size (A4, US Letter, A5 or a 6 × 9 inch book), font and text size can be chosen for each. A book has one more: **The book's own**, with the paper, margins, text size and line spacing set in [the book](BOOKS.md#the-page). PDF and web pages contain the fonts they use. Word documents name a font that Word has: Georgia, Calibri or Consolas, whichever is closest. E-readers use the font their reader has chosen.
 
 ## What is in the file
 

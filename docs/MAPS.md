@@ -32,7 +32,7 @@ The tools are at the bottom; their settings are on the right. The letter is the 
 | **Roads** (R) | Click start and end: Nebulore finds a way around mountains and along roads that are there, and says how long it takes on foot. Or draw by hand. Also walls and sea routes |
 | **Stamps** (S) | Place one, scatter many, line them up along a road, or put down a whole village, town or city. **Compass and scale** has a compass rose, a wind rose, a north arrow and scales across and down; their kilometres always fit the map. **Change** picks up a stamp that is there. See [Stamps](#stamps) |
 | **Quill** (Q) | Draw anything |
-| **Borders** (B) | Draw around a kingdom, a province or a forest and name it. A rough line is enough: with **Follow the coast** it reaches to the sea and runs along it, and with **Stop at other borders** it ends at its neighbors, so both share one line. A border inside a larger one is a part of it |
+| **Borders** (B) | Draw around a kingdom, a province or a forest and name it. A rough line is enough: with **Follow the coast** it reaches to the sea and runs along it, and with **Stop at other borders** it ends at its neighbors, so both share one line. A border inside a larger one is a part of it. See [Change a border](#change-a-border) |
 | **Places** (O) | Name a spot, and link another map to it |
 | **Text** (X) | Write names of seas, lands and landmarks anywhere on the map. See [below](#text-on-the-map) |
 | **Notes** (N) | Put notes on the map |
@@ -40,6 +40,17 @@ The tools are at the bottom; their settings are on the right. The letter is the 
 Ctrl+Z and Ctrl+Y undo and redo. `[` and `]` change the brush, `0` shows the whole map, the arrow keys move it, Esc goes back.
 
 The buttons at the top right undo, redo, show or hide the borders, open the note about this map, open **Map settings**, show the whole map and save a picture. The picture shows every stamp at its own size, without the tags of notes; maps in exported documents look the same. Whether borders are shown is your own choice; it isn't saved in the map.
+
+## Change a border
+
+Choose the **Borders** tool and hold Alt while the pointer is over a border. That border is highlighted, and as long as Alt is down, only it is meant:
+
+- **Alt + left mouse button:** draw around land to add it. Borders that had this land before get smaller; a message names them.
+- **Alt + right mouse button:** draw around land to take it away. Other borders don't change, also when you draw over them.
+
+On a Mac, Alt is the Option key. You can also click the name of a border and choose **Add land** or **Take away** in the panel. A border can have several pieces, and holes.
+
+In the panel you choose one of 18 colors or any other with the color picker. **Shade the inside** off leaves only the line. **Remove the shading from all borders** does this for every border on the map. Drag the name of a border on the map to move it; it stays inside its border.
 
 ## Map settings
 

@@ -512,7 +512,8 @@ export class Ink {
     };
     for (const line of rings) for (const c of cut(line, x0, y0, x1, y1)) split(c, (q) => this.map.isLand(q[0], q[1]), runs);
     for (const c of runs) split(c, (q) => !edge.drawn?.near(q[0], q[1], SAME), marks);
-    const thick = Math.max(3.4 * y * m ** 0.6, 2 * one);
+    // Without the shading, the line is all there is to see.
+    const thick = Math.max(3.4 * y * m ** 0.6, 2 * one) * (b.plain ? 1.5 : 1);
     for (const s of edge.coast)
       for (const c of cut(this.line(s, s.p, gap), x0, y0, x1, y1)) {
         runs.push(c);

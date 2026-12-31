@@ -657,7 +657,8 @@ async function pages() {
   const dir = path.join(vault, 'Books', 'The Twentieth Lamp');
   await fs.mkdir(dir, { recursive: true });
   const text = `The first lamp on the quay went out a little after midnight, and nobody in Saltmere saw it but Maren Vos.\n\nShe counted them again from the window, the way the Tidewardens had taught her. Nineteen. There had been twenty since before she was born, and in all that time not one of them had failed while the wind was from the south.\n\n“You should sleep,” said Ilse Corran from the stairs.\n\n“So should whoever is down there with a bucket.”\n\n---\n\nBy the time they reached Brindlehook the fog had come in, and the road was only the sound of their own boots.`;
-  for (const n of ['The Quay', 'A Bucket of Salt', 'Fog on the Road']) await fs.writeFile(path.join(dir, `${n}.md`), `---\ntags: [chapter]\n---\n${text}\n`);
+  const more = `The road bent away from the sea, and with it went the smell of salt. Ilse walked ahead with the lantern held low. She did not look back, and Maren did not ask her to.\n\n“How many people know how to put one out?” she asked instead.\n\n“Three. You, me, and the man who taught us both.”`;
+  for (const n of ['The Quay', 'A Bucket of Salt', 'Fog on the Road']) await fs.writeFile(path.join(dir, `${n}.md`), `---\ntags: [chapter]\n---\n${text}\n\n${more}\n\n---\n\n${more}\n\n${text}\n`);
   await fs.writeFile(path.join(dir, 'The Twentieth Lamp.md'), `---\ntags: [book]\nbook: true\nauthor: "Mara Quill"\n---\n# The Twentieth Lamp\n\n## Chapters\n\n1. [[Books/The Twentieth Lamp/The Quay|The Quay]]\n2. [[Books/The Twentieth Lamp/A Bucket of Salt|A Bucket of Salt]]\n3. [[Books/The Twentieth Lamp/Fog on the Road|Fog on the Road]]\n`);
   await scaleOne();
   const [app, win] = await launch();
@@ -673,29 +674,39 @@ async function pages() {
   await win.waitForSelector('.editor-host.chapter .cm-content');
   await win.click('[aria-label="Show or hide links, graph and outline"]');
   await wait(1500);
-  await picture(app, '0.39.0-page', news);
+  const scroll = (to) => win.evaluate((y) => (document.querySelector('.editor-host.chapter .cm-scroller').scrollTop = y), to);
+  await scroll(820);
+  await wait(900);
+  await picture(app, '0.40.0-pages', news);
+  await scroll(0);
   await win.click('[data-page-settings]');
-  await win.locator('.page-settings input[aria-label="Line spacing"]').fill('2');
-  await win.locator('.page-settings input[aria-label="Side margins"]').fill('140');
-  await wait(600);
-  await picture(app, '0.39.0-page-settings', news);
-  await win.click('.page-settings >> text=Reset');
+  await wait(500);
+  await picture(app, '0.40.0-paper-1', news);
+  await win.selectOption('.page-settings select', 'A3');
+  await wait(1200);
+  await picture(app, '0.40.0-paper-2', news);
+  await win.selectOption('.page-settings select', 'A5');
+  await wait(1200);
   await win.keyboard.press('Escape');
   await win.click('[aria-label="Show or hide the files"]');
-  for (let i = 0; i < 3; i++) await win.keyboard.press('Control+Equal');
-  await wait(5000);
-  await picture(app, '0.39.0-page-large', news);
+  await win.locator('.note-tools button').last().click();
+  await wait(1500);
+  await win.mouse.move(5, 400);
+  await picture(app, '0.40.0-spread', news);
+  await win.click('[aria-label="Books"]');
+  await wait(900);
+  await win.click('button:has-text("New book")');
+  await wait(300);
+  await win.keyboard.type('The Glassmakers');
+  await win.selectOption('.paper-pick select', 'Trade');
+  await wait(600);
+  await picture(app, '0.40.0-paper-new', news);
   await app.close();
 }
 /** Borders drawn by hand on the sample map, and the map saved as a picture. */
 async function borders() {
-  const file = path.join(home, 'map.jpg');
   const { app, win, wait, open, command } = await openWorld();
-  await app.evaluate(({ BrowserWindow, ipcMain }, f) => {
-    BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1);
-    ipcMain.removeHandler('osmium:saveExport');
-    ipcMain.handle('osmium:saveExport', (_e, _n, bytes) => (process.getBuiltinModule('fs').writeFileSync(f, bytes), true));
-  }, file);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   await command('Show or hide the right');
   await command('Show or hide the left');
   await open('Aethelgard.osmap');
@@ -726,25 +737,39 @@ async function borders() {
   const south = [[0.31, 0.663], [0.526, 0.518], [0.77, 0.446], [0.905, 0.47], [0.885, 0.855], [0.662, 0.976], [0.594, 0.663], [0.486, 0.783], [0.31, 1], [0.256, 0.759], [0.31, 0.663]];
   await win.click('.map-panel button:has-text("Fit all borders")');
   await wait(1500);
-  await draw('Westermark', 'Red', west, '0.39.0-border-draw');
+  await draw('Westermark', 'Red', west);
   await draw('Sunfield', 'Green', south);
-  await win.click('.map-dock button:text-is("Look")');
-  await wait(2500);
-  await picture(app, '0.39.0-borders', news);
-  // Without the panel the map lies in the middle.
-  await win.mouse.move(189 + 0.31 * 1136, 96 + 0.57 * 639);
-  for (let i = 0; i < 4; i++) {
-    await win.mouse.wheel(0, -240);
-    await wait(250);
-  }
-  await wait(4000);
-  await picture(app, '0.39.0-borders-near', news);
-  await win.click('[aria-label="Save as a picture"]');
-  await win.waitForSelector('text=Picture saved', { timeout: 600000 });
+  // With Alt, the border under the pointer is changed: the left button adds, the right one takes away.
+  const change = async (from, points, button, name) => {
+    await win.mouse.move(...at(from));
+    await win.keyboard.down('Alt');
+    await wait(300);
+    await win.mouse.move(...at(points[0]));
+    await win.mouse.down({ button });
+    for (const p of points.slice(1)) await win.mouse.move(...at(p), { steps: 12 });
+    await picture(app, name, news);
+    await win.mouse.up({ button });
+    await win.keyboard.up('Alt');
+    await wait(6000);
+  };
+  await change([0.27, 0.5], [[0.29, 0.6], [0.42, 0.52], [0.5, 0.6], [0.47, 0.85], [0.3, 0.86], [0.24, 0.7]], 'left', '0.40.0-border-add-1');
+  await win.mouse.move(5, 500);
+  await picture(app, '0.40.0-border-add-2', news);
+  await change([0.27, 0.5], [[0.33, 0.6], [0.42, 0.5], [0.55, 0.6], [0.5, 0.9], [0.36, 0.88], [0.33, 0.62]], 'right', '0.40.0-border-cut-1');
+  await win.mouse.move(5, 500);
+  await picture(app, '0.40.0-border-cut-2', news);
+  await win.click('.map-panel .map-list button:has-text("Sunfield")');
+  await wait(400);
+  await win.locator('.map-panel input[type=color]').fill('#b0248f');
+  await wait(600);
+  await picture(app, '0.40.0-border-color', news);
+  await win.click('.map-panel button:has-text("Back to all borders")');
+  await wait(300);
+  await win.locator('.map-panel label:has-text("Shade the inside") input').click();
+  await win.click('text=Remove the shading from all');
+  await wait(6000);
+  await picture(app, '0.40.0-border-plain', news);
   await app.close();
-  const piece = (name, vf) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', file, '-vf', vf, '-c:v', 'libwebp', '-quality', '80', path.join(news, `${name}.webp`)]);
-  piece('0.39.0-map-picture', 'crop=3000:1688:6100:700,scale=1920:-2');
-  piece('0.39.0-map-whole', 'scale=1920:-2');
 }
 /** The logo in the title bar, About menu and loading screen, and the menu of a tab. */
 async function brand() {

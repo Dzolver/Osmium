@@ -2,6 +2,17 @@
 
 All notable changes to Nebulore (called Osmium before 0.38.0). The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.40.0 — Pages that go on, and borders you can change (2026-12-31)
+
+- **New: pages go on by themselves:** When a page of a chapter is full, the text continues on a new page below it, while you type. Every page has its margins and a number. The number of pages is next to the word count.
+- **New: paper size for each book:** Choose A6, A5, A4, A3, Letter, Trade and others, or type your own width and height. A drawing shows the size next to A4. You find it in New book, and under Page above a chapter.
+- **Changed: two-page book view:** The view shows two pages of the book’s real paper size, with the same page breaks as while writing. Turn pages with the arrow keys, the mouse wheel or the buttons.
+- **Changed: margins belong to a book:** Margins (in mm), text size (in pt) and line spacing are now set for each book, not for all books together. Books start on A5; margins you set in 0.39 need to be set again. Exports use the book’s own page.
+- **New: change a border:** In the Borders tool, hold Alt over a border. Drag with the left button to add land, and with the right button to take it away. Land you add is taken from other borders. Taking away changes only that border.
+- **New: more border colors:** There are 18 colors, and a color picker for any other.
+- **New: borders without shading:** Turn off “Shade the inside” to show only the line of a border. “Remove the shading from all borders” does it for the whole map.
+- **New: move the name of a border:** In the Borders tool, drag the name to another spot inside its border.
+
 ## 0.39.0 — Pages for books, better borders and map pictures (2026-12-31)
 
 - **New: a real page for books:** Chapters are written on a page with visible edges, and thin lines show where the margins end. Turn the lines off under “Show the margins”.

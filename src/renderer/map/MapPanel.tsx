@@ -516,6 +516,7 @@ const Borders: React.FC<PanelProps> = ({ engine }) => {
         {b.at && <button className="low-btn" onClick={() => engine.updateBorder(b.id, { at: undefined })}><RotateCcw size={14} /> Put the name back in the middle</button>}
         <TimeFields key={`${b.id}t`} item={b} onChange={(t) => engine.setTimes('borders', b.id, t)} />
         <button className="low-btn danger" onClick={() => engine.removeBorder(b.id)}><Trash2 size={14} /> Remove border</button>
+        <button className="low-btn" onClick={() => engine.choose(null)}>Back to all borders</button>
         <p>Land you add is taken from other borders. Drag the name on the map to move it.</p>
       </>
     );
