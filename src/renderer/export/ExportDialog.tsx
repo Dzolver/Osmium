@@ -255,6 +255,7 @@ export const ExportDialog: React.FC<{
               <label className="export-field">
                 <span>Page</span>
                 <select className="low-input" value={s.page} onChange={(e) => set({ page: e.target.value as PageSize })}>
+                  {s.layout && <option value="book">The book’s own, {s.layout.paper === 'Custom' ? `${s.layout.w} × ${s.layout.h} mm` : s.layout.paper}</option>}
                   {Object.entries(PAGE_SIZES).map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}
                 </select>
               </label>
@@ -266,7 +267,7 @@ export const ExportDialog: React.FC<{
             <label className="export-field">
               <span>Text size</span>
               <select className="low-input" value={s.size} onChange={(e) => set({ size: Number(e.target.value) })}>
-                {[9, 10, 11, 12, 13, 14, 16].map((n) => <option key={n} value={n}>{n} pt</option>)}
+                {[...new Set([9, 10, 11, 12, 13, 14, 16, s.size])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n} pt</option>)}
               </select>
             </label>
           </div>

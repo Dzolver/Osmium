@@ -108,6 +108,8 @@ export interface ExportPreset {
   format?: import('./export/book').ExportFormat;
   look?: import('./export/book').ExportLook;
   page?: import('./export/book').PageSize;
+  layout?: import('./book/paper').BookLayout;
+  size?: number;
   titlePage?: boolean;
   contents?: boolean;
 }

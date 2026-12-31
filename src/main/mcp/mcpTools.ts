@@ -1751,11 +1751,7 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
           .partial()
           .optional()
           .describe('Space around the text of notes in px; width is the widest a line gets (0 = no limit).'),
-        bookPage: z
-          .object({ size: z.number(), width: z.number(), side: z.number(), top: z.number(), bottom: z.number(), spacing: z.number(), zoom: z.number(), guides: z.boolean() })
-          .partial()
-          .optional()
-          .describe('The page chapters of books are written on, apart from noteMargins: text size, page width and margins in px, line spacing (1 to 3), zoom (0.5 to 2), and whether the margins are shown.'),
+        bookPage: z.object({ zoom: z.number(), guides: z.boolean() }).partial().optional().describe('How pages of books are shown: zoom (0.5 to 2) and lines at the margins. Paper, margins, text size and spacing belong to each book: osmium_book, page.'),
       },
     },
     guarded(async (a: Record<string, unknown> & { listFonts?: boolean; listThemes?: boolean }) => {

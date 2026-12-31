@@ -6,6 +6,7 @@ import { backspaceKey, enterKey, smartTyping, type TextEdit } from '../../shared
 import { UNTITLED } from '../../shared/book/book';
 import { hiddenUntil } from '../components/Editor/hiddenProperties';
 import { inCode } from '../code/editorCode';
+import { pager } from './pager';
 import { references } from './references';
 
 export interface ChapterPage {
@@ -17,6 +18,8 @@ export interface ChapterPage {
   /** A new chapter behind this one, with the text that stood behind the cursor. */
   onSplit: (rest: string, at: number) => void;
   onGo: (step: 1 | -1) => void;
+  /** How many pages it has; 0 when it is too long for pages. */
+  onPages?: (n: number) => void;
 }
 type PageRef = { current: ChapterPage | null };
 
@@ -157,7 +160,7 @@ export function chapterMode(page: PageRef, isLive: () => boolean): Extension {
       }
     }
   );
-  return [keys, typing, breaks, head];
+  return [keys, typing, breaks, head, pager(on, (n) => page.current?.onPages?.(n))];
 }
 
 const redraw = StateEffect.define<null>();

@@ -5,8 +5,9 @@
 export type ExportFormat = 'pdf' | 'docx' | 'epub' | 'html';
 /** `document`: headings on the left, space between paragraphs. `novel`: like a printed novel. `manuscript`: what publishers ask for. */
 export type ExportLook = 'document' | 'novel' | 'manuscript';
-export type PageSize = 'A4' | 'Letter' | 'A5' | '6x9';
-export const PAGE_SIZES: Record<PageSize, { label: string; w: number; h: number }> = {
+/** 'book': the paper and margins that were set for the book (`layout`). */
+export type PageSize = 'A4' | 'Letter' | 'A5' | '6x9' | 'book';
+export const PAGE_SIZES: Record<Exclude<PageSize, 'book'>, { label: string; w: number; h: number }> = {
   A4: { label: 'A4', w: 210, h: 297 },
   Letter: { label: 'US Letter', w: 215.9, h: 279.4 },
   A5: { label: 'A5', w: 148, h: 210 },
@@ -86,6 +87,7 @@ export interface ExportBook {
   language: string;
   look: ExportLook;
   page: PageSize;
+  layout?: import('../book/paper').BookLayout;
   /** Family and kind of the text's font. */
   font: { family: string; serif: boolean; mono: boolean; stack: string; /** Width of its letters, once measured. */ letter?: import('./fitTable').Letter };
   /** Points. */
@@ -100,6 +102,13 @@ export interface ExportBook {
   pictures: Map<string, Picture>;
 }
 
+/** The paper, and the margins if the book has its own. */
+export function paperOf(b: Pick<ExportBook, 'page' | 'layout' | 'look'>): { w: number; h: number; margins?: [number, number, number] } {
+  if (b.page !== 'book') return PAGE_SIZES[b.page];
+  if (!b.layout) return PAGE_SIZES.A5;
+  const { w, h, top, side, bottom } = b.layout;
+  return { w, h, ...(b.look === 'manuscript' ? {} : { margins: [top, side, bottom] }) };
+}
 export const EXTENSION: Record<Picture['type'], string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg' };
 
 export const textOf = (runs: Inline[]): string => runs.map((r) => (isPicture(r) ? '' : r.text)).join('');

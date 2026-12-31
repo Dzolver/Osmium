@@ -25,7 +25,7 @@
 .note-body.on-paper .markdown-reading a.wikilink.unresolved {
   opacity: 1;
 }
-.note-body.on-paper :is(.cm-editor > .cm-scroller, .note-page, .osmium-book-page) {
+.note-body.on-paper :is(.cm-editor > .cm-scroller, .note-page) {
   background: var(--bg-editor) var(--page-tile) 0 0 / var(--page-size) local !important;
 }
 .note-body.on-paper .cm-editor {
@@ -36,7 +36,6 @@
 }
 /* Darker toward the edges, where hands and damp have been. */
 .note-body.on-paper:not(.booked)::after,
-.note-body.on-paper .osmium-book-page::after,
 .bd-stage.sheet::after {
   content: '';
   position: absolute;
@@ -49,12 +48,8 @@
     inset 0 0 22px color-mix(in srgb, #5a330c calc(var(--page-age) * 18%), transparent);
 }
 .note-body.dark-paper:not(.booked)::after,
-.bd-stage.sheet.night::after,
-.on-paper.dark-paper .osmium-book-page::after {
+.bd-stage.sheet.night::after {
   box-shadow: inset 0 0 120px rgba(0, 0, 0, 0.42);
-}
-.on-paper .osmium-book-page {
-  position: relative;
 }
 .on-paper ::selection {
   background: color-mix(in srgb, var(--accent-teal) 26%, transparent);

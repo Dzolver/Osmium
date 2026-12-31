@@ -29,6 +29,7 @@ export interface ExportSettings {
   cover?: string;
   look: ExportLook;
   page: PageSize;
+  layout?: ExportBook['layout'];
   /** Font id, or '' for the look's own. */
   font: string;
   size: number;
@@ -297,6 +298,7 @@ export class Exporter {
       language: languageOf(chapters),
       look: s.look,
       page: s.page,
+      layout: s.layout,
       size: s.size,
       font: font
         ? { family: font.family, stack: `${font.stack.replace(/"/g, "'")}`, serif: font.category === 'serif' || font.category === 'display', mono: font.category === 'mono' }

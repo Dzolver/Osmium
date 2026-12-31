@@ -5,6 +5,7 @@
  */
 import { getPosixBasename, getPosixDirname, stripMdExtension } from '../constants';
 import type { ParsedNote, ResolvedLink } from '../types';
+import { layoutText, readLayout, type BookLayout } from './paper';
 
 export const BOOKS_FOLDER = 'Books';
 /** Passages taken out of the text, kept beside the book. */
@@ -30,6 +31,8 @@ export interface Book {
   goal: number;
   /** Vault path of the cover picture. */
   cover: string;
+  /** Its paper and margins (0.40). */
+  layout: BookLayout;
   chapters: BookChapter[];
   words: number;
   /** When something in it last changed. */
@@ -70,6 +73,7 @@ export function findBooks(notes: Record<string, ParsedNote>, links: Record<strin
         path: b.path, folder, title: b.title || stripMdExtension(getPosixBasename(b.path)), author: text(b.frontmatter.author), shelf: text(b.frontmatter.shelf),
         goal: Number.isFinite(goal) && goal > 0 ? Math.min(1e7, Math.round(goal)) : 0,
         cover: text(b.frontmatter.cover).replace(/^!?\[\[|(\|[^\]]*)?\]\]$/g, ''),
+        layout: readLayout(b.frontmatter.page),
         chapters, words: chapters.reduce((n, c) => n + c.words, 0), changed: Math.max(b.modifiedAt, ...order.map((n) => n.modifiedAt)),
       };
     })
@@ -99,10 +103,11 @@ export interface NewBook {
   author?: string;
   shelf?: string;
   goal?: number;
+  layout?: BookLayout;
 }
 const yaml = (s: string) => JSON.stringify(s);
 export const bookContent = (b: NewBook): string =>
-  `---\ntags: [book]\nbook: true\nauthor: ${yaml(b.author ?? '')}\nshelf: ${yaml(b.shelf ?? '')}\ngoal: ${b.goal ?? 0}\n---\n# ${b.title}\n\n## Chapters\n\n`;
+  `---\ntags: [book]\nbook: true\nauthor: ${yaml(b.author ?? '')}\nshelf: ${yaml(b.shelf ?? '')}\ngoal: ${b.goal ?? 0}\n${b.layout ? `page: ${yaml(layoutText(b.layout))}\n` : ''}---\n# ${b.title}\n\n## Chapters\n\n`;
 export const chapterContent = (text = ''): string => `---\ntags: [chapter]\n---\n${text}`;
 /** Text of a chapter without its properties. */
 export const cutEntry = (text: string, from: string, date: string): string => `\n\n---\n\n*${from}, ${date}*\n\n${text.trim()}\n`;

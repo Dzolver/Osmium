@@ -1,6 +1,6 @@
 /** Writes a Word document (.docx) with real headings, lists, tables, pictures and links. */
 import { strToU8, zipSync, type Zippable } from 'fflate';
-import { cleanText, EXTENSION, isPicture, PAGE_SIZES, type Block, type ExportBook, type Inline, type PictureRun } from './book';
+import { cleanText, EXTENSION, isPicture, paperOf, type Block, type ExportBook, type Inline, type PictureRun } from './book';
 import { fitTable, leadOf, pageRoom, placeCells, turns } from './fitTable';
 
 const x = (s: string) => cleanText(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -21,8 +21,9 @@ export function wordFont(book: ExportBook): string {
 }
 
 export function writeDocx(book: ExportBook, now = new Date()): Uint8Array {
-  const size = PAGE_SIZES[book.page];
-  const margin = book.look === 'manuscript' ? 25.4 : size.w < 170 ? 18 : 23;
+  const size = paperOf(book);
+  const margin = size.margins ? size.margins[1] : book.look === 'manuscript' ? 25.4 : size.w < 170 ? 18 : 23;
+  const [above, below] = size.margins ? [size.margins[0], size.margins[2]] : [margin, margin];
   const wide = tw(size.w - 2 * margin);
   const novel = book.look !== 'document';
   const rels: string[] = [];
@@ -58,7 +59,7 @@ export function writeDocx(book: ExportBook, now = new Date()): Uint8Array {
     let w = r.share ? roomEmu * r.share : (r.px ?? pic.w) * EMU_PX;
     w = Math.min(w, side ? roomEmu / 2 : roomEmu);
     let h = (w * pic.h) / Math.max(1, pic.w);
-    const tall = tw(size.h - 2 * margin) * 635 * 0.85;
+    const tall = tw(size.h - above - below) * 635 * 0.85;
     if (h > tall) (w *= tall / h), (h = tall);
     const cx = Math.max(1, Math.round(w));
     const cy = Math.max(1, Math.round(h));
@@ -120,7 +121,7 @@ export function writeDocx(book: ExportBook, now = new Date()): Uint8Array {
   /** The end of a stretch of pages that are upright, or on their side. */
   const section = (turned: boolean) => {
     const [w, h] = turned ? [size.h, size.w] : [size.w, size.h];
-    return `<w:sectPr><w:footerReference w:type="default" r:id="rId3"/><w:pgSz w:w="${tw(w)}" w:h="${tw(h)}"${turned ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(margin)}" w:right="${tw(margin)}" w:bottom="${tw(margin)}" w:left="${tw(margin)}" w:header="600" w:footer="600" w:gutter="0"/>${sections++ === 0 && book.titlePage ? '<w:titlePg/>' : ''}</w:sectPr>`;
+    return `<w:sectPr><w:footerReference w:type="default" r:id="rId3"/><w:pgSz w:w="${tw(w)}" w:h="${tw(h)}"${turned ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(turned ? margin : above)}" w:right="${tw(margin)}" w:bottom="${tw(turned ? margin : below)}" w:left="${tw(margin)}" w:header="600" w:footer="600" w:gutter="0"/>${sections++ === 0 && book.titlePage ? '<w:titlePg/>' : ''}</w:sectPr>`;
   };
   // A paragraph holds it; as low as Word allows, so that it never needs a page of its own.
   const sectionEnd = (turned: boolean) => `<w:p><w:pPr><w:pStyle w:val="Small"/><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>${section(turned)}</w:pPr></w:p>`;

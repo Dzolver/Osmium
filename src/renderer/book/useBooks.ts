@@ -2,6 +2,7 @@
 import { useCallback, useMemo, useRef } from 'react';
 import { BOOKS_FOLDER, bookContent, chapterContent, chapterLabel, CUTS_NAME, cutEntry, findBooks, UNTITLED, withChapters, type Book, type NewBook } from '../../shared/book/book';
 import { getPosixBasename, getPosixDirname, stripMdExtension } from '../../shared/constants';
+import { DEFAULT_LAYOUT, layoutText, type BookLayout } from '../../shared/book/paper';
 import { safeNoteName } from '../../shared/strata/noteEdits';
 import { setFrontmatter } from '../../shared/parser/frontmatterEdit';
 import type { VaultSnapshot } from '../../shared/types';
@@ -216,7 +217,7 @@ export function useBooks(host: Host) {
       const res = await window.osmium.createNote(`${folder}/${name}.md`, bookContent({ ...b, title: name }));
       h.current.onSnapshot(res.snapshot);
       if (cover) await setCover(res.path, cover);
-      await addChapter({ path: res.path, folder, title: name, author: '', shelf: '', goal: 0, cover: '', chapters: [], words: 0, changed: 0 }, null);
+      await addChapter({ path: res.path, folder, title: name, author: '', shelf: '', goal: 0, cover: '', layout: b.layout ?? DEFAULT_LAYOUT, chapters: [], words: 0, changed: 0 }, null);
     });
   }, []);
   const setCover = async (path: string, file: File | null) => {
@@ -224,14 +225,15 @@ export function useBooks(host: Host) {
     const [picture] = await h.current.addImages(path, [file]);
     if (picture) await edit(path, (t) => setFrontmatter(t, { cover: `[[${picture}]]` }));
   };
-  const updateBook = useCallback(async (b: Book, change: { title: string; author: string; shelf: string; goal: number }, cover: File | null | undefined) => {
+  const updateBook = useCallback(async (b: Book, change: { title: string; author: string; shelf: string; goal: number; layout: BookLayout }, cover: File | null | undefined) => {
     await guard(async () => {
-      await edit(b.path, (t) => setFrontmatter(t, { author: change.author, shelf: change.shelf, goal: change.goal }));
+      await edit(b.path, (t) => setFrontmatter(t, { author: change.author, shelf: change.shelf, goal: change.goal, page: layoutText(change.layout) }));
       if (cover !== undefined) await setCover(b.path, cover);
       const name = safeNoteName(change.title);
       if (name && name !== b.title) await h.current.rename(b.path, `${b.folder ? `${b.folder}/` : ''}${name}.md`);
     });
   }, []);
+  const setLayout = useCallback((b: Book, layout: BookLayout) => guard(() => edit(b.path, (t) => setFrontmatter(t, { page: layoutText(layout) }))), []);
   /** Moves the selected text out of the chapter, into a note beside the book. */
   const cutOut = useCallback(async (b: Book, chapter: string) => {
     const open = getEditorView(chapter);
@@ -253,10 +255,10 @@ export function useBooks(host: Host) {
   }, []);
 
   const exportPreset = (b: Book): ExportPreset => ({
-    scope: b.folder, paths: b.chapters.map((c) => c.path), titles: Object.fromEntries(b.chapters.map((c) => [c.path, chapterLabel(c)])), title: b.title, author: b.author, look: 'novel', page: '6x9', titlePage: true, contents: true,
+    scope: b.folder, paths: b.chapters.map((c) => c.path), titles: Object.fromEntries(b.chapters.map((c) => [c.path, chapterLabel(c)])), title: b.title, author: b.author, look: 'novel', page: 'book', layout: b.layout, size: b.layout.size, titlePage: true, contents: true,
     ...(b.cover ? { cover: b.cover } : {}),
   });
 
-  return { books, byChapter, openBook, openChapter, addChapter, order, renameChapter, removeChapter, joinChapter, createBook, updateBook, cutOut, exportPreset };
+  return { books, byChapter, openBook, openChapter, addChapter, order, renameChapter, removeChapter, joinChapter, createBook, updateBook, setLayout, cutOut, exportPreset };
 }
 export type BookActions = ReturnType<typeof useBooks>;

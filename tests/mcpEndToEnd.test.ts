@@ -663,11 +663,14 @@ describe('Nebulore MCP bridge (end-to-end)', () => {
       const t = (r.content as Array<{ text: string }>)[0].text;
       return { error: r.isError === true, t, json: () => JSON.parse(t) };
     };
-    const made = await run('osmium_book', { op: 'create', title: 'The Quiet Lamp', shelf: 'Harbor', goal: 50000, chapters: [{ title: 'Dusk', text: 'It was late.' }, {}] });
+    const made = await run('osmium_book', { op: 'create', title: 'The Quiet Lamp', shelf: 'Harbor', goal: 50000, page: 'A4; margins 30 25 30; text 12', chapters: [{ title: 'Dusk', text: 'It was late.' }, {}] });
     expect(made.error, made.t).toBe(false);
     const more = await run('osmium_book', { op: 'add_chapters', book: 'the quiet lamp', after: 'Dusk', chapters: [{ title: 'Night' }] });
     expect(more.error, more.t).toBe(false);
     let [book] = (await run('osmium_book', { op: 'list' })).json().books;
+    expect(book.page).toBe('A4; margins 30 25 30; text 12; spacing 1.6');
+    expect((await run('osmium_book', { op: 'edit', book: 'The Quiet Lamp', page: '160 x 240 mm' })).error).toBe(false);
+    expect((await run('osmium_book', { op: 'list' })).json().books[0].page).toMatch(/^160 x 240 mm; margins /);
     expect(book).toMatchObject({ shelf: 'Harbor', goalInWords: 50000, words: 3 });
     expect(book.chapters.map((c: { title: string | null }) => c.title)).toEqual(['Dusk', 'Night', null]);
     expect((await run('osmium_book', { op: 'order', book: 'The Quiet Lamp', order: ['Night', 'Dusk'] })).error).toBe(true);

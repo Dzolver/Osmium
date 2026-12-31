@@ -1,5 +1,5 @@
 /** Writes an export as HTML: for the PDF, for a web page, and the chapters of an EPUB (as XHTML). */
-import { cleanText, isPicture, PAGE_SIZES, type Block, type Chapter, type ExportBook, type Inline, type PictureRun } from './book';
+import { cleanText, isPicture, paperOf, type Block, type Chapter, type ExportBook, type Inline, type PictureRun } from './book';
 import { fitTable, leadOf, pageRoom, TABLE_TEXT, turns, within, type Room } from './fitTable';
 
 export const esc = (s: string): string => cleanText(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -132,12 +132,12 @@ export const contentsHtml = (book: ExportBook, place: (href: string) => string, 
     .join('\n');
 
 /** Styles all HTML formats share. */
-export function bookCss(book: ExportBook): string {
+export function bookCss(book: ExportBook & { spacing?: number }): string {
   const novel = book.look === 'novel';
   const manuscript = book.look === 'manuscript';
   const heads = manuscript ? 'inherit' : `${book.font.stack}`;
   return `
-body { font-family: ${book.font.stack}; line-height: ${manuscript ? 2 : novel ? 1.45 : 1.55}; color: #1b1b1b; background: #fff; overflow-wrap: break-word; }
+body { font-family: ${book.font.stack}; line-height: ${book.spacing ?? (manuscript ? 2 : novel ? 1.45 : 1.55)}; color: #1b1b1b; background: #fff; overflow-wrap: break-word; }
 h1, h2, h3, h4, h5, h6 { font-family: ${heads}; line-height: 1.25; margin: 1.5em 0 0.5em; break-after: avoid; page-break-after: avoid; font-weight: ${manuscript ? 400 : 700}; }
 h1 { font-size: 1.9em; } h2 { font-size: 1.5em; } h3 { font-size: 1.25em; } h4 { font-size: 1.1em; } h5, h6 { font-size: 1em; }
 .title { margin-top: 0; }
@@ -186,9 +186,10 @@ export interface Print {
 /** The page the PDF is printed from. */
 export function printHtml(book: ExportBook, picture: (id: string) => string, fonts: string, { pages, as }: Print = {}): string {
   const reader = as === 'epub';
-  const size = reader ? READER : PAGE_SIZES[book.page];
+  const size = reader ? READER : paperOf(book);
+  const own = 'margins' in size ? size.margins : undefined;
   const small = size.w < 170;
-  const [top, side, bottom] = reader ? [READER.margin, READER.margin, READER.margin] : book.look === 'manuscript' ? [25.4, 25.4, 25.4] : as === 'docx' ? (small ? [18, 18, 18] : [23, 23, 23]) : small ? [18, 17, 20] : [22, 23, 24];
+  const [top, side, bottom] = reader ? [READER.margin, READER.margin, READER.margin] : own ?? (book.look === 'manuscript' ? [25.4, 25.4, 25.4] : as === 'docx' ? (small ? [18, 18, 18] : [23, 23, 23]) : small ? [18, 17, 20] : [22, 23, 24]);
   const breaks = book.breaks || reader;
   const cover = reader && book.cover && book.pictures.has(book.cover) ? book.cover : null;
   const to: HtmlTarget = { picture, place: (h) => h, room: reader ? { ...READER_ROOM, letter: book.font.letter } : pageRoom(book.size, size.w - 2 * side, size.h - 2 * side, book.font.letter) };
@@ -201,7 +202,7 @@ export function printHtml(book: ExportBook, picture: (id: string) => string, fon
 @page cover { @bottom-center { content: none; } }
 @page turned { size: ${size.h}mm ${size.w}mm; margin: ${side}mm; }
 html { font-size: ${book.size}pt; } body { margin: 0; }
-${bookCss(book).replace(/(\d+)vh/g, (_m, n: string) => (reader && n !== '88' ? '3em' : `${Math.round((Number(n) / 100) * (size.h - top - bottom))}mm`))}
+${bookCss(own ? { ...book, spacing: book.layout!.spacing } : book).replace(/(\d+)vh/g, (_m, n: string) => (reader && n !== '88' ? '3em' : `${Math.round((Number(n) / 100) * (size.h - top - bottom))}mm`))}
 .cover { page: cover; break-after: page; padding-top: ${Math.round(size.h * (reader ? 0.2 : 0.28))}mm; } .contents { break-after: page; } .contents h1 { margin-top: 0; }
 .front { break-after: page; text-align: center; } .front img { max-height: ${size.h - top - bottom - 2}mm; }
 .turned { page: turned; } .turned .title { margin: 0 0 1em; }

@@ -1,3 +1,4 @@
+import { readLayout } from '../src/shared/book/paper';
 // @vitest-environment jsdom
 import { strFromU8, unzipSync } from 'fflate';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -118,6 +119,17 @@ describe('writing exports (0.32)', () => {
     expect(html).toContain('size: 148mm 210mm');
     expect(html).toContain('<i>4</i>');
     expect(webHtml(b, () => '', '')).toMatch(/^<!doctype html>/);
+  });
+  it('a book keeps its own paper, margins and spacing', async () => {
+    const layout = readLayout('160 x 240 mm; margins 21 17 24; text 10.5; spacing 1.7');
+    const b = { ...(await sample()), page: 'book' as const, layout, look: 'novel' as const };
+    const html = printHtml(b, () => '', '', { pages: new Map() });
+    expect(html).toContain('size: 160mm 240mm');
+    expect(html).toContain('line-height: 1.7');
+    expect(html).toMatch(/margin: 21mm 17mm 24mm/);
+    const doc = strFromU8(unzipSync(writeDocx(b))['word/document.xml']);
+    expect(doc).toContain('w:w="9071" w:h="13606"');
+    expect(doc).toMatch(/w:pgMar w:top="1191" w:right="964" w:bottom="1361"/);
   });
   it('takes a title that the note repeats', () => {
     const h = (level: number, text: string): Block => ({ t: 'h', level, runs: [{ text }] });

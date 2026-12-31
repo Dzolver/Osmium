@@ -781,61 +781,6 @@ input[type='range'] {
 }
 
 /* Dual Page Book Reading Mode */
-.osmium-book-spread {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  max-width: 1180px;
-  width: 100%;
-  margin: 0 auto;
-  border-radius: 10px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-editor);
-  box-shadow: 0 18px 44px rgba(10, 12, 16, 0.36);
-  overflow: hidden;
-}
-
-.osmium-book-page {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 28px 34px 16px;
-  background: var(--bg-editor);
-}
-
-.osmium-book-page-left {
-  box-shadow: inset -12px 0 22px -14px rgba(0, 0, 0, 0.35);
-}
-
-.osmium-book-page-right {
-  box-shadow: inset 12px 0 22px -14px rgba(0, 0, 0, 0.35);
-}
-
-.osmium-book-spine {
-  width: 2px;
-  background: var(--border-strong);
-  box-shadow: 0 0 14px rgba(0, 0, 0, 0.45);
-}
-
-.osmium-book-page-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-
-.osmium-book-page-footer {
-  display: flex;
-  align-items: center;
-  padding-top: 10px;
-  margin-top: 8px;
-  border-top: 1px solid var(--border-subtle);
-  font-size: 11.5px;
-  color: var(--text-muted);
-}
-
 @media print {
   .osmium-pagebreak-divider {
     visibility: hidden;
@@ -1452,9 +1397,6 @@ html[data-appearance='eink'] :is(.titlebar, .ribbon, .sidebar, .right-sidebar, .
 }
 html[data-appearance='eink'] .cm-scroller,
 html[data-appearance='eink'] .markdown-reading,
-html[data-appearance='eink'] .osmium-book-page-body {
-  font-family: var(--font-eink-body) !important;
-}
 html[data-appearance='eink'] :is(.cm-live-h1, .cm-live-h2, .cm-live-h3, .cm-live-h4, .cm-live-h5, .cm-live-h6, .cm-osm-heading, .cm-live-quote),
 html[data-appearance='eink'] .markdown-reading :is(h1, h2, h3, h4, h5, h6) {
   font-family: var(--font-eink-body) !important;
@@ -2607,8 +2549,7 @@ html[data-appearance='eink'] .tag-pill {
 }
 /* Floats stay inside the note instead of hanging past its end. */
 .cm-content,
-.markdown-reading,
-.osmium-book-page-body {
+.markdown-reading {
   display: flow-root;
 }
 html[data-appearance='eink'] .osm-img img {

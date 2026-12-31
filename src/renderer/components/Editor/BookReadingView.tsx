@@ -1,203 +1,156 @@
-import { handleTagChipClick } from '../../tags/tagEvents';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ParsedNote, VaultEntry } from '../../../shared/types';
-import { paginateMarkdownNote } from './bookPagination';
-import { sheetLines } from '../../../shared/sheet/links';
+import { paperVars, pxPerMm } from '../../../shared/book/page';
+import type { BookLayout } from '../../../shared/book/paper';
+import { handleTagChipClick } from '../../tags/tagEvents';
 import { mountLists } from '../../autolist/listPanel';
 import { mountCode } from '../../code/mountCode';
 import { mountSheetPanels } from '../../sheet/mountPanels';
-import { createTargetResolver, renderMarkdownToHtml } from './markdownRender';
+import { renderMarkdownToHtml } from './markdownRender';
 
 interface BookReadingViewProps {
   notePath: string;
   content: string;
   entries: VaultEntry[];
   notes: Record<string, ParsedNote>;
-  editorZoom: number;
-  onZoomDelta?: (delta: number) => void;
+  /** The paper; its proportions are kept, and both pages always fit in the pane. */
+  layout: BookLayout;
+  /** Number and title above the first page of a chapter. */
+  chapter?: { number: number; title: string } | null;
   onNavigateLink: (target: string, heading?: string) => void;
 }
 
-export const BookReadingView: React.FC<BookReadingViewProps> = ({
-  notePath,
-  content,
-  entries,
-  notes,
-  editorZoom,
-  onZoomDelta,
-  onNavigateLink,
-}) => {
-  const pages = useMemo(() => paginateMarkdownNote(content), [content]);
-  const totalSpreads = Math.max(1, Math.ceil(pages.length / 2));
-  const [spreadIndex, setSpreadIndex] = useState(0);
+/**
+ * Two pages side by side, as in the finished book (0.40: on the book's own paper). The text is one
+ * row of columns, each as large as the space between the margins of a page, so the browser breaks
+ * the pages; the window shows two of them.
+ */
+export const BookReadingView: React.FC<BookReadingViewProps> = ({ notePath, content, entries, notes, layout, chapter, onNavigateLink }) => {
+  const html = useMemo(() => renderMarkdownToHtml(content, entries, notes), [content, entries, notes]);
+  const stage = useRef<HTMLDivElement>(null);
+  const flow = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0);
+  const [pages, setPages] = useState(1);
+  const [left, setLeft] = useState(0);
+  useEffect(() => setLeft(0), [notePath]);
+  const at = Math.min(left, Math.max(0, Math.ceil(pages / 2) * 2 - 2));
+  const turn = (by: number) => setLeft(Math.min(Math.max(0, at + by), Math.max(0, Math.ceil(pages / 2) * 2 - 2)));
 
-  useEffect(() => {
-    setSpreadIndex(0);
-  }, [notePath]);
+  // Always laid out at the same size and then scaled, so that a page holds the same lines in every window.
+  const mm = pxPerMm(layout);
+  const [w, h] = [layout.w * mm, layout.h * mm];
+  useLayoutEffect(() => {
+    const el = stage.current!;
+    const fit = () => setScale(Math.min((el.clientWidth - 32) / (2 * w), (el.clientHeight - 24) / h));
+    fit();
+    const size = new ResizeObserver(fit);
+    size.observe(el);
+    return () => size.disconnect();
+  }, [w, h]);
 
-  useEffect(() => {
-    if (spreadIndex >= totalSpreads) {
-      setSpreadIndex(Math.max(0, totalSpreads - 1));
-    }
-  }, [totalSpreads, spreadIndex]);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-      if (e.key === 'ArrowRight') {
-        setSpreadIndex((i) => Math.min(totalSpreads - 1, i + 1));
-      } else if (e.key === 'ArrowLeft') {
-        setSpreadIndex((i) => Math.max(0, i - 1));
-      }
+  const latest = useRef(onNavigateLink);
+  latest.current = onNavigateLink;
+  useLayoutEffect(() => {
+    const el = flow.current!;
+    const go = (p: string) => latest.current(p);
+    const endLists = mountLists(el, notePath, go);
+    mountCode(el);
+    const endSheets = mountSheetPanels(el, notePath, go);
+    return () => {
+      endLists?.();
+      endSheets?.();
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [totalSpreads]);
-
-  const leftPageIdx = spreadIndex * 2;
-  const rightPageIdx = spreadIndex * 2 + 1;
-
-  const leftHtml = useMemo(
-    () => renderMarkdownToHtml(pages[leftPageIdx] ?? '', entries, notes),
-    [pages, leftPageIdx, entries, notes]
-  );
-
-  const rightHtml = useMemo(
-    () =>
-      rightPageIdx < pages.length
-        ? renderMarkdownToHtml(pages[rightPageIdx] ?? '', entries, notes)
-        : '',
-    [pages, rightPageIdx, entries, notes]
-  );
-
-  const spread = useRef<HTMLDivElement>(null);
-  const latest = useRef({ onNavigateLink, entries });
-  latest.current = { onNavigateLink, entries };
+  }, [html, notePath]);
   useLayoutEffect(() => {
-    const end = mountLists(spread.current!, notePath, (p) => latest.current.onNavigateLink(p));
-    mountCode(spread.current!);
-    return end;
-  }, [leftHtml, rightHtml, notePath]);
-  useLayoutEffect(() => {
-    // Sheets on earlier pages count too, so each keeps the place it has in the other views.
-    const earlier = sheetLines(pages.slice(0, leftPageIdx).join('\n\n'));
-    const find = earlier.length ? createTargetResolver(latest.current.entries) : null;
-    return mountSheetPanels(spread.current!, notePath, (p) => latest.current.onNavigateLink(p), (path) => earlier.filter((l) => find?.(l.file)?.path === path).length);
-  }, [leftHtml, rightHtml, pages, leftPageIdx, notePath]);
+    const el = flow.current!;
+    const count = () => {
+      // As far as the last thing in it reaches.
+      const step = layout.w * mm;
+      const zero = el.getBoundingClientRect().left;
+      const real = el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      let far = 0;
+      for (const r of range.getClientRects()) if (r.width || r.height) far = Math.max(far, (r.left - zero) / real);
+      setPages(Math.max(1, Math.floor(far / step + 0.02) + 1));
+    };
+    count();
+    const size = new ResizeObserver(count);
+    for (const c of el.children) size.observe(c);
+    el.addEventListener('load', count, true);
+    document.fonts.addEventListener('loadingdone', count);
+    return () => {
+      size.disconnect();
+      el.removeEventListener('load', count, true);
+      document.fonts.removeEventListener('loadingdone', count);
+    };
+  }, [html, layout, scale > 0, chapter?.title]);
 
-  const handleLinkClick = (e: React.MouseEvent) => {
-    if (handleTagChipClick(e)) return;
-    const anchor = (e.target as HTMLElement).closest('a.wikilink');
-    if (anchor) {
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(t?.tagName) || t?.isContentEditable || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') turnRef.current(2);
+      else if (e.key === 'ArrowLeft' || e.key === 'PageUp') turnRef.current(-2);
+      else if (e.key === 'Home') turnRef.current(-1e6);
+      else if (e.key === 'End') turnRef.current(1e6);
+      else return;
       e.preventDefault();
-      const target = anchor.getAttribute('data-target');
-      const heading = anchor.getAttribute('data-heading') || undefined;
-      if (target) onNavigateLink(target, heading);
-    }
-  };
-
-  const fontSizePx = `calc(var(--ts-body-size, 16px) * ${Math.round(editorZoom * 95) / 100})`;
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const wheel = useRef(0);
 
   return (
-    <div
-      onWheel={(e) => {
-        if ((e.ctrlKey || e.metaKey) && onZoomDelta) {
-          e.preventDefault();
-          onZoomDelta(e.deltaY < 0 ? 0.1 : -0.1);
-        }
-      }}
-      style={{
-        flex: 1,
-        minHeight: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        background: 'var(--bg-primary)',
-        padding: '18px 24px 14px',
-        overflow: 'hidden',
-      }}
-    >
-      {/* Book Spread Container */}
-      <div ref={spread} className="osmium-book-spread" onClick={handleLinkClick}>
-        {/* Left Page */}
-        <div className="osmium-book-page osmium-book-page-left">
-          <div
-            className="markdown-reading osmium-book-page-body"
-            style={{ fontSize: fontSizePx }}
-            dangerouslySetInnerHTML={{ __html: leftHtml }}
-          />
-          <div className="osmium-book-page-footer">
-            <span>{leftPageIdx + 1}</span>
-          </div>
-        </div>
-
-        {/* Center Spine */}
-        <div className="osmium-book-spine" />
-
-        {/* Right Page */}
-        <div className="osmium-book-page osmium-book-page-right">
-          {rightPageIdx < pages.length ? (
-            <>
-              <div
-                className="markdown-reading osmium-book-page-body"
-                style={{ fontSize: fontSizePx }}
-                dangerouslySetInnerHTML={{ __html: rightHtml }}
-              />
-              <div className="osmium-book-page-footer" style={{ justifyContent: 'flex-end' }}>
-                <span>{rightPageIdx + 1}</span>
-              </div>
-            </>
-          ) : (
-            <div
-              style={{
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--text-muted)',
-                fontSize: 12,
-                fontStyle: 'italic',
-              }}
-            >
-              End of note
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Book Pagination Controls */}
+    <>
       <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 14,
-          paddingTop: 12,
+        ref={stage}
+        className="spread-stage"
+        onWheel={(e) => {
+          if (e.ctrlKey || e.metaKey) return;
+          wheel.current = Math.sign(wheel.current) === Math.sign(e.deltaY) ? wheel.current + e.deltaY : e.deltaY;
+          if (Math.abs(wheel.current) < 60) return;
+          turn(wheel.current > 0 ? 2 : -2);
+          wheel.current = 0;
         }}
       >
-        <button
-          className="low-btn"
-          disabled={spreadIndex <= 0}
-          style={{ opacity: spreadIndex <= 0 ? 0.45 : 1 }}
-          onClick={() => setSpreadIndex((i) => Math.max(0, i - 1))}
-        >
-          <ChevronLeft size={14} /> Previous Pages
-        </button>
-
-        <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-          Pages {leftPageIdx + 1}
-          {rightPageIdx < pages.length ? `–${rightPageIdx + 1}` : ''} of {pages.length}
-        </span>
-
-        <button
-          className="low-btn"
-          disabled={spreadIndex >= totalSpreads - 1}
-          style={{ opacity: spreadIndex >= totalSpreads - 1 ? 0.45 : 1 }}
-          onClick={() => setSpreadIndex((i) => Math.min(totalSpreads - 1, i + 1))}
-        >
-          Next Pages <ChevronRight size={14} />
-        </button>
+        <div className="spread" style={{ '--mm': `${mm}px`, ...paperVars(layout), transform: `scale(${scale || 0.01})`, margin: `${((scale - 1) * h) / 2}px ${(scale - 1) * w}px` } as React.CSSProperties}>
+          <div className="leaf left" data-page={at + 1} />
+          <div className="leaf right" data-page={at + 1 < pages ? at + 2 : ''} />
+          <div className="spread-window">
+            <div
+              ref={flow}
+              className="markdown-reading spread-flow"
+              style={{ transform: `translateX(${-at * w}px)` }}
+              onClick={(e) => {
+                if (handleTagChipClick(e)) return;
+                const a = (e.target as HTMLElement).closest('a.wikilink');
+                const target = a?.getAttribute('data-target');
+                if (!a) return;
+                e.preventDefault();
+                if (target) onNavigateLink(target, a.getAttribute('data-heading') || undefined);
+              }}
+            >
+              {chapter && (
+                <div className="spread-head">
+                  <span className="chapter-number">Chapter {chapter.number}</span>
+                  {chapter.title && <b>{chapter.title}</b>}
+                </div>
+              )}
+              <div className="spread-text" dangerouslySetInnerHTML={{ __html: html }} />
+            </div>
+          </div>
+        </div>
       </div>
-    </div>
+      <div className="spread-bar">
+        <button className="low-btn" aria-label="Previous pages" disabled={at <= 0} onClick={() => turn(-2)}><ChevronLeft size={14} /> <span>Previous pages</span></button>
+        <span>{at + 1 < pages ? `Pages ${at + 1} and ${at + 2}` : `Page ${at + 1}`} of {pages}</span>
+        <button className="low-btn" aria-label="Next pages" disabled={at + 2 >= pages} onClick={() => turn(2)}><span>Next pages</span> <ChevronRight size={14} /></button>
+      </div>
+    </>
   );
 };

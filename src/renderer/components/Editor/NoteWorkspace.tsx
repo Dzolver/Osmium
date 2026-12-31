@@ -25,6 +25,7 @@ import {
   resolveWhen,
   type ChronologyIndex,
 } from '../../../shared/chronology/chronology';
+import { DEFAULT_LAYOUT, layoutText, type BookLayout } from '../../../shared/book/paper';
 import { bookPageVars, cleanBookPage, DEFAULT_BOOK_PAGE, type BookPage } from '../../../shared/book/page';
 import { PageSettings } from '../../book/PageSettings';
 import { BookRail } from '../../book/BookRail';
@@ -295,6 +296,18 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   const [smart, setSmart] = useState(() => remembered('osmium.book.smart', true));
   const [details, setDetails] = useState(false);
   const [pageOpen, setPageOpen] = useState(false);
+  const [pages, setPages] = useState(0);
+  // Shown at once, written into the book's note when the slider stops.
+  const [draft, setDraft] = useState<BookLayout | null>(null);
+  const layout = draft ?? book?.layout ?? DEFAULT_LAYOUT;
+  const writeLayout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const setLayout = (l: BookLayout) => {
+    setDraft(l);
+    if (writeLayout.current) clearTimeout(writeLayout.current);
+    writeLayout.current = setTimeout(() => book && void bookActions?.setLayout(book, l), 500);
+  };
+  const saved = book ? layoutText(book.layout) : '';
+  useEffect(() => setDraft((d) => (d && layoutText(d) === saved ? null : d)), [saved]);
   const chapter = book?.chapters.find((c) => c.path === notePath) ?? null;
   const go = (step: 1 | -1) => {
     const next = book?.chapters[(chapter?.number ?? 0) - 1 + step];
@@ -324,7 +337,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           minWidth: 0,
           minHeight: 0,
           ...(noteFont ? { '--note-font': noteFont.stack } : {}),
-          ...(chapter ? bookPageVars(bookPage) : {}),
+          ...(chapter ? bookPageVars(layout, bookPage) : {}),
         } as React.CSSProperties
       }
     >
@@ -336,13 +349,13 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
             <>
               <button type="button" className="icon-btn" aria-label="Cut out the selected passage" title="Move the selected passage to “Cut passages”" disabled={readOnly || viewMode !== 'live'} onMouseDown={(e) => e.preventDefault()} onClick={() => void bookActions?.cutOut(book, notePath)}><Scissors size={16} /></button>
               <button type="button" className={`icon-btn${smart ? ' active' : ''}`} aria-pressed={smart} aria-label="Curly quotes and long dashes" title="Curly quotes and long dashes while typing" onClick={() => keep('osmium.book.smart', setSmart)(!smart)}><Quote size={16} /></button>
-              <button type="button" data-page-settings className={`icon-btn${pageOpen ? ' active' : ''}`} aria-expanded={pageOpen} aria-label="Page: margins, line spacing and text size" title="Margins, line spacing and text size" onClick={() => setPageOpen((v) => !v)}><NotebookText size={16} /></button>
+              <button type="button" data-page-settings className={`icon-btn${pageOpen ? ' active' : ''}`} aria-expanded={pageOpen} aria-label="Page: paper, margins, line spacing and text size" title="Paper, margins, line spacing and text size" onClick={() => setPageOpen((v) => !v)}><NotebookText size={16} /></button>
               <button type="button" className={`icon-btn${details ? ' active' : ''}`} aria-pressed={details} aria-label="Details" title="Tags, dates and other details" onClick={() => setDetails((v) => !v)}><SlidersHorizontal size={16} /></button>
               <button type="button" className="icon-btn" aria-label="Export the book" title="Export the book" onClick={() => onExportBook?.(book)}><FileDown size={16} /></button>
             </>
           )}
-          <span>{(parsedNote?.wordCount ?? 0).toLocaleString()} words</span>
-          {pageOpen && !focused && <PageSettings page={bookPage} onChange={(p) => onBookPage?.(p)} onClose={() => setPageOpen(false)} />}
+          <span>{(parsedNote?.wordCount ?? 0).toLocaleString()} words{viewMode === 'live' && pages > 0 && `, ${pages} ${pages === 1 ? 'page' : 'pages'}`}</span>
+          {pageOpen && !focused && <PageSettings layout={layout} onLayout={setLayout} page={bookPage} onPage={(p) => onBookPage?.(p)} readOnly={readOnly} onClose={() => setPageOpen(false)} />}
         </div>
       )}
       <NoteToolbar
@@ -423,8 +436,8 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           content={content}
           entries={entries}
           notes={notes}
-          editorZoom={textZoom}
-          onZoomDelta={zoomBy}
+          layout={chapter ? layout : { ...layout, size: layout.size * editorZoom }}
+          chapter={chapter}
           onNavigateLink={onNavigateLink}
         />
       ) : viewMode === 'reading' ? (
@@ -467,7 +480,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           asOf={asOf}
           chapter={
             chapter && book && bookActions
-              ? { number: chapter.number, title: chapter.title, smart, onRename: (t) => void bookActions.renameChapter(notePath, t), onSplit: (rest, at) => void bookActions.addChapter(book, notePath, rest, at), onGo: go }
+              ? { number: chapter.number, title: chapter.title, smart, onRename: (t) => void bookActions.renameChapter(notePath, t), onSplit: (rest, at) => void bookActions.addChapter(book, notePath, rest, at), onGo: go, onPages: setPages }
               : null
           }
           onRequestMilestone={(lineFrom) => setMilestoneRequest({ replaceLineFrom: lineFrom })}

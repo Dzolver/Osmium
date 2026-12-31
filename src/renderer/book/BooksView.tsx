@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { FileDown, ImagePlus, Pencil, Plus } from 'lucide-react';
 import { coverOf, type Book, type NewBook } from '../../shared/book/book';
+import { DEFAULT_LAYOUT, type BookLayout } from '../../shared/book/paper';
+import { PaperPicker } from './PaperPicker';
 import type { VaultEntry } from '../../shared/types';
 
 
@@ -25,7 +27,7 @@ export const BooksView: React.FC<{
   readOnly: boolean;
   onOpen: (b: Book) => void;
   onCreate: (b: NewBook, cover: File | null) => Promise<void>;
-  onUpdate: (b: Book, change: { title: string; author: string; shelf: string; goal: number }, cover: File | null | undefined) => Promise<void>;
+  onUpdate: (b: Book, change: { title: string; author: string; shelf: string; goal: number; layout: BookLayout }, cover: File | null | undefined) => Promise<void>;
   onExport: (b: Book) => void;
 }> = ({ books, entries, author, readOnly, onOpen, onCreate, onUpdate, onExport }) => {
   const [form, setForm] = useState<Form | null>(null);
@@ -70,7 +72,7 @@ export const BooksView: React.FC<{
                     </span>
                     {b.goal > 0 && <progress max={1} value={Math.min(1, b.words / b.goal)} aria-label="Words written" />}
                     <div className="book-tools">
-                      {!readOnly && <button type="button" className="icon-btn" aria-label={`Edit ${b.title}`} title="Title, shelf, goal, cover" onClick={() => setForm({ book: b })}><Pencil size={14} /></button>}
+                      {!readOnly && <button type="button" className="icon-btn" aria-label={`Edit ${b.title}`} title="Title, shelf, goal, paper, cover" onClick={() => setForm({ book: b })}><Pencil size={14} /></button>}
                       <button type="button" className="icon-btn" aria-label={`Export ${b.title}`} title="Export" disabled={!b.chapters.length} onClick={() => onExport(b)}><FileDown size={14} /></button>
                     </div>
                   </div>
@@ -106,12 +108,13 @@ const BookForm: React.FC<{
   shelves: string[];
   picture: string | null;
   onClose: () => void;
-  onSave: (v: { title: string; author: string; shelf: string; goal: number }, cover: File | null | undefined) => Promise<void>;
+  onSave: (v: { title: string; author: string; shelf: string; goal: number; layout: BookLayout }, cover: File | null | undefined) => Promise<void>;
 }> = ({ book, author, shelves, picture, onClose, onSave }) => {
   const [title, setTitle] = useState(book?.title ?? '');
   const [by, setBy] = useState(book?.author ?? author);
   const [shelf, setShelf] = useState(book?.shelf ?? '');
   const [goal, setGoal] = useState(String(book ? book.goal || '' : 80000));
+  const [layout, setLayout] = useState(book?.layout ?? DEFAULT_LAYOUT);
   /** Undefined: as it was. Null: taken away. */
   const [cover, setCover] = useState<File | null | undefined>(undefined);
   const url = useMemo(() => (cover ? URL.createObjectURL(cover) : null), [cover]);
@@ -131,7 +134,7 @@ const BookForm: React.FC<{
         }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (title.trim()) void onSave({ title: title.trim(), author: by.trim(), shelf: shelf.trim(), goal: Math.max(0, Math.round(Number(goal.replace(/[\s,.]/g, '')) || 0)) }, cover);
+          if (title.trim()) void onSave({ title: title.trim(), author: by.trim(), shelf: shelf.trim(), goal: Math.max(0, Math.round(Number(goal.replace(/[\s,.]/g, '')) || 0)), layout }, cover);
         }}
       >
         <div className="book-form-cover">
@@ -149,6 +152,7 @@ const BookForm: React.FC<{
           <label><span>Shelf</span><input className="low-input" maxLength={60} list="book-shelves" placeholder="For example a series" value={shelf} onChange={(e) => setShelf(e.target.value)} /></label>
           <datalist id="book-shelves">{shelves.map((s) => <option key={s} value={s} />)}</datalist>
           <label><span>Goal in words</span><input className="low-input" inputMode="numeric" value={goal} onChange={(e) => setGoal(e.target.value)} /></label>
+          <PaperPicker layout={layout} onChange={setLayout} />
           <div className="export-buttons">
             <button type="button" className="low-btn" onClick={onClose}>Cancel</button>
             <button type="submit" className="low-btn primary" disabled={!title.trim()}>{book ? 'Save' : 'Start writing'}</button>

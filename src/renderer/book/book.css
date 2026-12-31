@@ -228,7 +228,7 @@ html[data-appearance='eink'] .book-cover.made {
   min-height: 0;
 }
 .chapter-pane {
-  container-type: inline-size;
+  container-type: size;
 }
 .book-rail {
   display: flex;
@@ -410,7 +410,9 @@ html[data-appearance='eink'] .book-cover.made {
   display: flex;
   flex-direction: column;
   gap: 9px;
-  width: min(390px, calc(100% - 24px));
+  width: min(420px, calc(100% - 24px));
+  max-height: calc(100cqh - 80px);
+  overflow: auto;
   box-sizing: border-box;
   padding: 16px 18px;
   font-size: 14px;
@@ -419,32 +421,44 @@ html[data-appearance='eink'] .book-cover.made {
   border-radius: 12px;
   box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
 }
-.page-settings > label {
+.page-settings fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  align-items: stretch;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.page-settings fieldset > .low-btn {
+  align-self: flex-start;
+}
+.page-settings hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.page-settings .paper-pick {
+  grid-template-columns: minmax(0, 1fr) 104px;
+  margin-bottom: 6px;
+}
+.page-row {
   display: grid;
-  grid-template-columns: 108px minmax(0, 1fr) 58px;
+  grid-template-columns: 108px minmax(0, 1fr) 62px;
   gap: 10px;
   align-items: center;
 }
 .page-settings output {
-  text-align: right;
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
+  text-align: right;
 }
-.page-settings-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: 4px;
-}
-.page-settings-foot label {
+.page-check {
   display: flex;
   gap: 8px;
   align-items: center;
-}
-.page-settings p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-secondary);
 }
 .chapter-pane.focused > :is(.note-tools, .note-foot) {
   display: none;
@@ -456,25 +470,40 @@ html[data-appearance='eink'] .book-cover.made {
   opacity: 1;
 }
 
-/* The page lies on a desk, so its edges show; thin lines mark where the margins end. */
-.chapter-pane .note-body {
+/* Sheets of the book's paper lie on a desk; thin lines mark where the margins end. */
+.chapter-pane .note-body,
+.spread-stage {
   --desk: color-mix(in srgb, #000 42%, var(--bg-editor));
   --sheet: color-mix(in srgb, var(--text-primary) 4%, var(--bg-editor));
   --sheet-line: color-mix(in srgb, var(--text-primary) 20%, transparent);
   --guide: transparent;
-  --head: 6.6em;
 }
-html[data-mode='light'] .chapter-pane .note-body {
+html[data-mode='light'] :is(.chapter-pane .note-body, .spread-stage) {
   --desk: color-mix(in srgb, #000 9%, var(--bg-editor));
   --sheet: var(--bg-editor);
 }
-html[data-appearance='eink'] .chapter-pane .note-body {
+html[data-appearance='eink'] :is(.chapter-pane .note-body, .spread-stage) {
   --desk: var(--bg-editor);
   --sheet-line: var(--text-primary);
 }
-html[data-mode] .chapter-pane .note-body.on-paper {
-  --desk: transparent;
-  --sheet: transparent;
+/* The paper of a note's own look lies on the sheets, not on the desk. */
+.note-body.on-paper :is(.paper-sheet, .leaf) {
+  background: var(--bg-editor) var(--page-tile) 0 0 / var(--page-size);
+  box-shadow: inset 0 0 90px color-mix(in srgb, #6b3f12 calc(var(--page-age) * 24%), transparent);
+}
+.note-body.on-paper .paper-sheet {
+  background:
+    linear-gradient(var(--guide) 0 0) calc(var(--page-side) - 8px) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--guide) 0 0) calc(100% - var(--page-side) + 8px) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--guide) 0 0) 0 var(--page-top) / 100% 1px no-repeat,
+    linear-gradient(var(--guide) 0 0) 0 calc(100% - var(--page-bottom)) / 100% 1px no-repeat,
+    var(--bg-editor) var(--page-tile) 0 0 / var(--page-size);
+}
+.chapter-pane .note-body.on-paper::after {
+  content: none;
+}
+.chapter-pane .note-body.on-paper .cm-editor > .cm-scroller {
+  background: var(--desk) !important;
 }
 .chapter-pane.guides .note-body {
   --guide: color-mix(in srgb, var(--text-primary) 17%, transparent);
@@ -482,29 +511,92 @@ html[data-mode] .chapter-pane .note-body.on-paper {
 html[data-appearance='eink'] .chapter-pane.guides .note-body {
   --guide: var(--text-muted);
 }
-.editor-host.chapter .cm-content,
+.paper-sheet,
 .chapter-pane .note-page > .markdown-reading {
-  --edge: 1px;
   box-sizing: border-box;
   background:
-    linear-gradient(var(--guide) 0 0) calc(var(--bk-side) - 8px) 0 / var(--edge) 100% no-repeat,
-    linear-gradient(var(--guide) 0 0) calc(100% - var(--bk-side) + 8px) 0 / var(--edge) 100% no-repeat,
-    linear-gradient(var(--guide) 0 0) 0 var(--bk-top) / 100% var(--edge) no-repeat,
-    linear-gradient(var(--guide) 0 0) 0 calc(100% - var(--bk-bottom)) / 100% var(--edge) no-repeat,
+    linear-gradient(var(--guide) 0 0) calc(var(--page-side) - 8px) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--guide) 0 0) calc(100% - var(--page-side) + 8px) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--guide) 0 0) 0 var(--page-top) / 100% 1px no-repeat,
+    linear-gradient(var(--guide) 0 0) 0 calc(100% - var(--page-bottom)) / 100% 1px no-repeat,
     var(--sheet);
-  border: 1px solid var(--sheet-line);
-  border-radius: 3px;
+  outline: 1px solid var(--sheet-line);
+  outline-offset: -1px;
+  border-radius: 2px;
+}
+.page-sheets {
+  position: absolute;
+  top: 24px;
+  left: max(0px, calc(50% - var(--page-w) / 2));
+  z-index: -2;
+  display: flex;
+  flex-direction: column;
+  row-gap: 24px;
+  width: var(--page-w);
+  pointer-events: none;
+}
+.page-sheets[hidden] {
+  display: none;
+}
+.paper-sheet {
+  position: relative;
+  flex: none;
+  height: var(--page-h);
+}
+/* The room for text */
+.paper-sheet > i {
+  position: absolute;
+  inset: var(--page-top) var(--page-side) var(--page-bottom);
+}
+.paper-sheet::after,
+.leaf::after {
+  position: absolute;
+  right: 0;
+  bottom: calc(var(--page-bottom) / 2 - 0.7em);
+  left: 0;
+  font-size: calc(var(--ts-body-size) * 0.8);
+  line-height: 1.4;
+  color: var(--text-secondary);
+  text-align: center;
+  content: attr(data-page);
+}
+.page-sheets.long {
+  bottom: 24px;
+  height: calc(100% - 48px);
+}
+.page-sheets.long .paper-sheet {
+  height: 100%;
+}
+.page-sheets.long .paper-sheet::after {
+  content: none;
+}
+.page-gap {
+  display: inline-block;
+  width: 100%;
+  vertical-align: top;
+  cursor: default;
+  user-select: none;
+}
+div.page-gap {
+  display: block;
+}
+.measuring-pages .page-gap {
+  display: none !important;
 }
 .editor-host.chapter .cm-content {
-  flex: 0 1 auto;
-  width: var(--bk-width);
-  max-width: calc(100% - 24px);
-  min-height: calc(100% - 48px);
+  flex: none;
+  box-sizing: border-box;
+  width: var(--page-w);
+  min-height: calc(var(--pages, 1) * var(--page-h) + (var(--pages, 1) - 1) * 24px);
   /* Lines have 6px and 2px of their own. */
-  padding: calc(var(--bk-top) + var(--head)) calc(var(--bk-side) - 2px) var(--bk-bottom) calc(var(--bk-side) - 6px);
+  padding: calc(var(--page-top) + var(--head)) calc(var(--page-side) - 2px) 0 calc(var(--page-side) - 6px);
   margin: 24px auto;
-  /* Paragraphs are apart by a small gap, not a whole empty line */
-  line-height: var(--ts-body-spacing, 1.7);
+  line-height: var(--ts-body-spacing, 1.6);
+  /* The same line breaks at every zoom */
+  text-rendering: geometricPrecision;
+}
+.editor-host.chapter .cm-content img {
+  max-height: calc(var(--page-h) - var(--page-top) - var(--page-bottom) - 3em);
 }
 .editor-host.chapter :is(.cm-editor, .cm-scroller),
 .chapter-pane .note-page {
@@ -517,36 +609,25 @@ html[data-appearance='eink'] .chapter-pane.guides .note-body {
   padding: 24px 12px !important;
 }
 .chapter-pane .note-page > .markdown-reading {
-  width: var(--bk-width);
-  max-width: 100% !important;
+  width: var(--page-w);
+  max-width: none !important;
   min-height: 100%;
-  padding: var(--bk-top) var(--bk-side) var(--bk-bottom);
-  font-family: var(--note-font, 'Literata', Georgia, serif);
-}
-.chapter-pane .osmium-book-spread {
-  max-width: calc(1360 * var(--bk));
-}
-.chapter-pane .osmium-book-page {
-  padding: calc(44 * var(--bk)) calc(52 * var(--bk)) 16px;
-}
-.chapter-pane .osmium-book-page-body {
+  padding: var(--page-top) var(--page-side) var(--page-bottom);
   font-family: var(--note-font, 'Literata', Georgia, serif);
 }
 .chapter-head {
   position: absolute;
-  top: calc(25px + var(--bk-top));
-  right: 0;
-  left: 0;
+  top: calc(24px + var(--page-top));
+  left: max(0px, calc(50% - var(--page-w) / 2));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 0.4em;
+  gap: 0.3em;
   align-items: center;
   justify-content: center;
-  height: calc(var(--head) - 1.6em);
-  max-width: var(--bk-width);
-  padding: 0 var(--bk-side);
-  margin: 0 auto;
+  width: var(--page-w);
+  height: calc(var(--head) - 1.2em);
+  padding: 0 var(--page-side);
 }
 .chapter-head[hidden] {
   display: none;
@@ -674,4 +755,185 @@ html[data-appearance='eink'] input.chapter-title {
   align-items: center;
   font-size: 13px;
   color: var(--text-secondary);
+}
+
+/* ---- Two pages side by side ---- */
+.spread-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+}
+.spread {
+  position: relative;
+  flex: none;
+  width: calc(var(--page-w) * 2);
+  height: var(--page-h);
+  overflow: hidden;
+  border-radius: 3px;
+  box-shadow: 0 18px 44px rgb(10 12 16 / 36%);
+}
+html[data-appearance='eink'] .spread {
+  box-shadow: none;
+}
+.leaf {
+  position: absolute;
+  top: 0;
+  box-sizing: border-box;
+  width: 50%;
+  height: 100%;
+  background: linear-gradient(to left, rgb(0 0 0 / 22%), transparent 9%), var(--sheet);
+  outline: 1px solid var(--sheet-line);
+  outline-offset: -1px;
+}
+.leaf.right {
+  left: 50%;
+  background: linear-gradient(to right, rgb(0 0 0 / 22%), transparent 9%), var(--sheet);
+}
+html[data-appearance='eink'] .leaf {
+  background: var(--sheet);
+}
+.spread-window {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+/* One long row of pages; the window shows two of them. */
+.spread-flow.markdown-reading {
+  position: absolute;
+  top: var(--page-top);
+  left: var(--page-side);
+  box-sizing: border-box;
+  width: calc(var(--page-w) - 2 * var(--page-side));
+  max-width: none;
+  height: calc(var(--page-h) - var(--page-top) - var(--page-bottom));
+  padding: 0;
+  margin: 0;
+  font-size: var(--ts-body-size);
+  line-height: var(--ts-body-spacing);
+  text-rendering: geometricPrecision;
+  column-width: calc(var(--page-w) - 2 * var(--page-side));
+  column-gap: calc(2 * var(--page-side));
+  column-fill: auto;
+  widows: 2;
+  orphans: 2;
+}
+.chapter-pane .spread-flow.markdown-reading {
+  font-family: var(--note-font, 'Literata', Georgia, serif) !important;
+}
+.note-body.on-paper .spread-stage {
+  background: var(--desk);
+}
+@container (max-width: 460px) {
+  .spread-bar .low-btn span {
+    display: none;
+  }
+}
+/* As far apart as in the editor: one empty line. */
+.spread-text > :is(p, ul, ol, blockquote) {
+  margin: 0 0 calc(var(--ts-body-spacing) * 1em);
+}
+.spread-text > :first-child {
+  margin-top: 0;
+}
+.spread-flow :is(h1, h2, h3, h4, h5, h6) {
+  break-after: avoid;
+}
+.spread-flow :is(img, svg, canvas, table, pre) {
+  max-height: calc(var(--page-h) - var(--page-top) - var(--page-bottom));
+  break-inside: avoid;
+}
+.spread-text hr {
+  height: calc(var(--ts-body-spacing) * 1em);
+  margin: 0 0 calc(var(--ts-body-spacing) * 1em);
+  color: var(--text-secondary);
+  text-align: center;
+  background: none;
+  border: 0;
+}
+.spread-text hr::before {
+  letter-spacing: 0.3em;
+  content: '* * *';
+}
+.spread-flow .osmium-pagebreak-divider {
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+  visibility: hidden;
+  break-after: column;
+}
+.spread-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+  align-items: center;
+  justify-content: center;
+  height: calc(var(--head) - 1.2em);
+  margin-bottom: 1.2em;
+  text-align: center;
+}
+.spread-head > b {
+  font-size: 1.8em;
+  font-weight: inherit;
+  line-height: 1.3;
+}
+.spread-bar {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 0 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+/* ---- Choosing a paper ---- */
+.paper-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  gap: 16px;
+  align-items: end;
+}
+.paper-pick > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.paper-pick label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+.paper-pick .low-input {
+  width: 100%;
+  min-height: 36px;
+}
+.paper-own {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.paper-pick p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.paper-scale {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--text-primary);
+}
+.paper-scale text {
+  font: 600 15px var(--font-sans);
+  fill: currentcolor;
+}
+.paper-scale .a4 text {
+  font-weight: 400;
+  opacity: 0.75;
 }
