@@ -58,7 +58,7 @@ export const MapCard: React.FC<CardProps & { card: NonNullable<Card> }> = ({ eng
     body = engine.tool === 'borders' ? (
       <form onSubmit={(e) => { e.preventDefault(); close(); engine.choose(null); }}>
         <NameField label="Name of this area" value={b.name} autoFocus onSave={(v) => engine.updateBorder(b.id, { name: v })} />
-        <BorderColors value={b.c} onPick={(c) => { engine.setOption('border', c); engine.updateBorder(b.id, { c }); }} />
+        <BorderColors engine={engine} border={b} />
         <div className="map-row">
           <button type="submit" className="low-btn primary">Done</button>
           <button type="button" className="low-btn" onClick={() => engine.removeBorder(b.id)}>Remove</button>

@@ -34,7 +34,7 @@ export interface Shift {
   still: MapDoc;
   fresh: MapDoc | null;
   moving: ((t: number) => MapDoc) | null;
-  borders: Array<{ c: number; at: (t: number) => Pt[] }>;
+  borders: Array<{ c: number; col?: string; at: (t: number) => Pt[] }>;
 }
 
 type Spot = MapPlace | MapPin | MapText;
@@ -67,9 +67,9 @@ export function shiftOf(was: MapDoc, now: MapDoc): Shift {
   for (const b of now.borders) {
     const o = old.get(b.id);
     (o === b ? kept : made).push(b);
-    if (!o || o === b || JSON.stringify(o.p) === JSON.stringify(b.p)) continue;
+    if (!o || o === b || o.more || b.more || JSON.stringify(o.p) === JSON.stringify(b.p)) continue;
     const [x, y] = pair(o.p, b.p);
-    borders.push({ c: b.c, at: (t) => x.map((q, i): Pt => [mix(q[0], y[i][0], t), mix(q[1], y[i][1], t)]) });
+    borders.push({ c: b.c, col: b.col, at: (t) => x.map((q, i): Pt => [mix(q[0], y[i][0], t), mix(q[1], y[i][1], t)]) });
   }
   still.borders = kept;
   fresh.borders = made;

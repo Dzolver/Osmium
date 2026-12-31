@@ -1,5 +1,7 @@
 /** What a map file (`.osmap`) holds (0.30). Positions are map pixels; the largest map is 7680 wide. */
 
+import type { Pt } from './mapMath';
+
 export type RoadKind = 'highway' | 'road' | 'street' | 'track' | 'trail' | 'sea' | 'wall';
 export const ROAD_KINDS: readonly RoadKind[] = ['highway', 'road', 'track', 'trail', 'street', 'sea', 'wall'];
 /** In the order of the paint channels; channel 7 says whether a cell has been painted. */
@@ -69,6 +71,14 @@ export interface MapBorder extends Item {
   c: number;
   /** The line runs along the coast too (0.39); otherwise it ends at the water. */
   coast?: boolean;
+  /** Other pieces and holes (0.40): what lies in an odd number of the outlines is inside. */
+  more?: number[][][];
+  /** Any color, #rrggbb; `c` still gives the rhythm of the strokes. */
+  col?: string;
+  /** Only the line, without the wash inside. */
+  plain?: boolean;
+  /** Where its name was put. */
+  at?: Pt;
 }
 export interface MapInk extends Item {
   /** Width of the pen. */
@@ -221,6 +231,24 @@ export const BORDER_COLORS = [
   { name: 'Purple', ink: '#5d3a68' },
   { name: 'Black', ink: '#2c211b' },
 ] as const;
+
+/** More colors for borders (0.40), besides any other one. They stay the same in every style. */
+export const MORE_BORDER_COLORS = [
+  { name: 'Crimson', ink: '#b3203a' },
+  { name: 'Orange', ink: '#c8651b' },
+  { name: 'Sand', ink: '#c09a4e' },
+  { name: 'Olive', ink: '#7b7a2e' },
+  { name: 'Moss', ink: '#2f5d3a' },
+  { name: 'Teal', ink: '#1f7a78' },
+  { name: 'Sky', ink: '#4d8fb8' },
+  { name: 'Navy', ink: '#20386b' },
+  { name: 'Violet', ink: '#7a4fa3' },
+  { name: 'Rose', ink: '#b85c86' },
+  { name: 'Slate', ink: '#5b6670' },
+  { name: 'White', ink: '#f4ecd8' },
+] as const;
+/** Which strokes a free color gets, so that two of them differ in more than color. */
+export const strokesOf = (col: string): number => [...col].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7) % BORDER_COLORS.length;
 
 export const MAP_SIZES = {
   '8k': { w: 7680, h: 4320 },

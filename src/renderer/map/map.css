@@ -425,6 +425,16 @@ html[data-motion='on'] .map-tip {
   gap: 9px;
   padding: 2px;
 }
+.map-inks.many {
+  flex-wrap: wrap;
+}
+.map-panel kbd {
+  padding: 1px 6px;
+  font: inherit;
+  font-size: 0.92em;
+  background: var(--fill-2);
+  border-radius: 5px;
+}
 .map-inks > button {
   width: 28px;
   height: 28px;

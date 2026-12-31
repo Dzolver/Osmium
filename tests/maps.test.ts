@@ -31,6 +31,18 @@ function landMap(seed = 5): MapDoc {
 }
 
 describe('map files', () => {
+  it('keeps pieces, holes, color, shading and the place of the name of a border, also over the years', () => {
+    const doc = emptyMap(3840, 2160, 1);
+    const at = (x: number, y: number, s: number) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
+    doc.borders = [{ id: 'b', name: 'Crown', p: at(0, 0, 900), c: 2, coast: true, more: [at(100, 100, 50), at(2000, 100, 300)], col: '#a1b2c3', plain: true, at: [700, 700], ch: [{ y: 500, p: at(0, 0, 400), more: [at(1000, 1000, 80)], at: null }] }];
+    const back = parseMap(serializeMap(doc))!;
+    expect(back.borders).toEqual(doc.borders);
+    expect(serializeMap(back)).toBe(serializeMap(doc));
+    expect(bordersAt(back.borders, 120, 120)).toHaveLength(0);
+    expect(bordersAt(back.borders, 2100, 200)).toHaveLength(1);
+    const bad = parseMap(serializeMap(doc).replace('#a1b2c3', 'red;x').replace('"at":[700,700]', '"at":["a",1]'))!;
+    expect([bad.borders[0].col, bad.borders[0].at]).toEqual([undefined, undefined]);
+  });
   it('keeps everything when written and read again', () => {
     const doc = landMap();
     doc.stamps = [{ id: 's1', n: 'Cottage', x: 100.5, y: 200, z: 38, v: 2, big: true, mod: 5 }];

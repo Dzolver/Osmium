@@ -1,12 +1,12 @@
 /** The osmium_map tool (0.30): Claude reads maps and changes them the way a person does with the tools in the app. */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { areaKm, describeMap, SKETCH_KEY, sketchMap } from '../../shared/map/describe';
-import { fitBorder } from '../../shared/map/borderFit';
+import { borderColorName, describeMap, SKETCH_KEY, sketchMap } from '../../shared/map/describe';
+import { borderArea, fitBorder, insideBorder, reshapeBorder, type Shape } from '../../shared/map/borderFit';
 import { bordersAt, locationTag, mapPaths, pinNames, spotOf, type MapFacts } from '../../shared/map/locations';
 import { cleanName, commitMap, copyGround, newMapId, parseMap, readText, serializeMap, takeLists, worldOf } from '../../shared/map/mapDoc';
 import { chaikin, polygonMiddle, resample, rng, simplify, type Pt } from '../../shared/map/mapMath';
-import { BORDER_COLORS, isMapPath, MAP_LISTS, MAP_LANDS, MAP_PAPERS, MAP_STYLES, STAMP_TINTS, ROAD_KINDS, type MapDoc, type MapLand, type MapPaper, type MapPlace, type MapStamp, type MapStyle, type RoadKind } from '../../shared/map/mapTypes';
+import { BORDER_COLORS, MORE_BORDER_COLORS, strokesOf, isMapPath, MAP_LISTS, MAP_LANDS, MAP_PAPERS, MAP_STYLES, STAMP_TINTS, ROAD_KINDS, type MapBorder, type MapDoc, type MapLand, type MapPaper, type MapPlace, type MapStamp, type MapStyle, type RoadKind } from '../../shared/map/mapTypes';
 import { changeYears, factsOf, recordMap, setTimes, viewAt, type Alive, type Year } from '../../shared/map/mapTime';
 import { newMap, withGround, type MapScale, type MapStart } from '../../shared/map/newMap';
 import { aboutPath, aboutText } from '../../shared/map/about';
@@ -69,10 +69,10 @@ interface Args {
   paint?: Array<{ points: Pt[]; radius: number; land: MapLand | 'bare'; shape?: BrushShape }>;
   addPlaces?: Array<{ name: string; x: number; y: number; size?: 'small' | 'medium' | 'large'; map?: string }>;
   updatePlaces?: Array<{ place: string; name?: string; x?: number; y?: number; size?: 'small' | 'medium' | 'large'; map?: string | null }>;
-  addBorders?: Array<{ name: string; points: Pt[]; color?: string; coast?: boolean; over?: boolean }>;
+  addBorders?: Array<{ name: string; points: Pt[]; color?: string; coast?: boolean; over?: boolean; shade?: boolean }>;
   putNotes?: Array<{ note: string; at: string | Pt }>;
-  addRoads?: Array<{ kind: RoadKind; from?: string | Pt; to?: string | Pt; direct?: boolean; points?: Pt[]; coast?: boolean; over?: boolean }>;
-  updateBorders?: Array<{ border: string; name?: string; color?: string; points?: Pt[]; coast?: boolean; over?: boolean }>;
+  addRoads?: Array<{ kind: RoadKind; from?: string | Pt; to?: string | Pt; direct?: boolean; points?: Pt[]; coast?: boolean; over?: boolean; shade?: boolean; add?: Pt[][]; cut?: Pt[][]; nameAt?: Pt | null }>;
+  updateBorders?: Array<{ border: string; name?: string; color?: string; points?: Pt[]; coast?: boolean; over?: boolean; shade?: boolean; add?: Pt[][]; cut?: Pt[][]; nameAt?: Pt | null }>;
   addStamps?: Array<{ stamp: string; x: number; y: number; size?: number } & StampLook>;
   scatterStamps?: Array<{ stamp: string; points: Pt[]; radius: number; size?: number; spacing?: number } & StampLook>;
   removeStamps?: Array<{ x: number; y: number; radius: number; stamp?: string }>;
@@ -153,7 +153,7 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
       path, year: year ?? 'always', changesInYears: changeYears(all), about: doc.settings.about ?? null, inGallery: doc.settings.gallery === true, style: doc.settings.style ?? 'ink', paper: doc.settings.paper ?? 'old', coastShadow: doc.settings.coast ?? 0, size: [doc.w, doc.h], kmWide: Math.round(doc.settings.km * doc.w * 100) / 100, location: names.join(' > '),
       land: { key: SKETCH_KEY, columnWidth: r(step), rowHeight: r(step * 2), rows },
       places: doc.places.map((p) => ({ id: p.id, name: p.name, at: spotOf(p).map(r), ...(p.map ? { leadsTo: p.map } : {}), inside: bordersAt(doc.borders, ...spotOf(p)).map((b) => b.name), ...when(p) })),
-      borders: doc.borders.map((b) => ({ id: b.id, name: b.name, color: BORDER_COLORS[b.c].name, middle: polygonMiddle(b.p).map(r), ...(b.coast ? { coast: true } : {}), km2: r(areaKm(doc, b.p)), ...when(b) })),
+      borders: doc.borders.map((b) => ({ id: b.id, name: b.name, color: borderColorName(b), middle: polygonMiddle(b.p).map(r), ...(b.coast ? { coast: true } : {}), ...(b.plain ? { shade: false } : {}), km2: r(borderArea(b) * doc.settings.km ** 2), ...when(b) })),
       texts: doc.texts.map((t) => ({ id: t.id, text: t.t, at: [r(t.x), r(t.y)], height: r(t.z), ...(t.a ? { turn: t.a } : {}), ...(t.b ? { arch: t.b } : {}), font: t.f, color: t.c, ...(t.o ? { opacity: t.o } : {}), ...when(t) })),
       notes: doc.notes.map((n) => ({ id: n.id, note: n.file, at: [r(n.x), r(n.y)], locationTag: locationTag([...names, ...pinNames(doc, n)]), ...when(n) })),
       roads: doc.roads.length > 60 ? `${doc.roads.length} roads` : doc.roads.map((q) => ({ id: q.id, kind: q.k, from: q.p[0].slice(0, 2).map(r), to: q.p[q.p.length - 1].slice(0, 2).map(r), ...when(q) })),
@@ -210,8 +210,8 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
         paint: z.array(z.object({ ...strokes, land: z.enum([...MAP_LANDS, 'bare']) })).max(200).optional().describe('Trees, mountains and dunes grow in the paint. rock = mountains'),
         addPlaces: z.array(z.object({ name: z.string().min(1).max(80), x: z.number(), y: z.number(), size: z.enum(['small', 'medium', 'large']).optional(), map: z.string().optional().describe('Path of a map behind this place') })).max(300).optional(),
         updatePlaces: z.array(z.object({ place: z.string().describe('Name or id'), name: z.string().min(1).max(80).optional(), x: z.number().optional(), y: z.number().optional(), size: z.enum(['small', 'medium', 'large']).optional(), map: z.string().nullable().optional() })).max(300).optional(),
-        addBorders: z.array(z.object({ name: z.string().min(1).max(80), points: z.array(xy).min(3).max(400), color: z.enum(BORDER_COLORS.map((c) => c.name) as [string, ...string[]]).optional(), coast: z.boolean().optional().describe('Reach to the coast and run along it; true for new borders'), over: z.boolean().optional().describe('Keep the line where it crosses other borders; normally it ends at them') })).max(60).optional().describe('Rough points are enough: the line is fitted to the coast and to its neighbors'),
-        updateBorders: z.array(z.object({ border: z.string().describe('Name or id'), name: z.string().min(1).max(80).optional(), color: z.enum(BORDER_COLORS.map((c) => c.name) as [string, ...string[]]).optional(), points: z.array(xy).min(3).max(400).optional(), coast: z.boolean().optional().describe('Reach to the coast and run along it'), over: z.boolean().optional().describe('Keep the line where it crosses other borders; normally it ends at them') })).max(60).optional(),
+        addBorders: z.array(z.object({ name: z.string().min(1).max(80), points: z.array(xy).min(3).max(400), color: z.string().max(20).optional().describe(`${[...BORDER_COLORS, ...MORE_BORDER_COLORS].map((c) => c.name).join(', ')}, or #rrggbb`), shade: z.boolean().optional().describe('false: only the line, without the wash inside'), coast: z.boolean().optional().describe('Reach to the coast and run along it; true for new borders'), over: z.boolean().optional().describe('Keep the line where it crosses other borders; normally it ends at them') })).max(60).optional().describe('Rough points are enough: the line is fitted to the coast and to its neighbors'),
+        updateBorders: z.array(z.object({ border: z.string().describe('Name or id'), name: z.string().min(1).max(80).optional(), color: z.string().max(20).optional().describe(`${[...BORDER_COLORS, ...MORE_BORDER_COLORS].map((c) => c.name).join(', ')}, or #rrggbb`), shade: z.boolean().optional().describe('false: only the line, without the wash inside'), add: z.array(z.array(xy).min(3).max(400)).max(20).optional().describe('Outlines of land to add; other borders give it up'), cut: z.array(z.array(xy).min(3).max(400)).max(20).optional().describe('Outlines of land to take away from this border only'), nameAt: xy.nullable().optional().describe('Where its name stands, inside the border; null: in the middle'), points: z.array(xy).min(3).max(400).optional(), coast: z.boolean().optional().describe('Reach to the coast and run along it'), over: z.boolean().optional().describe('Keep the line where it crosses other borders; normally it ends at them') })).max(60).optional(),
         putNotes: z.array(z.object({ note: z.string().describe('Note path or title'), at: where })).max(500).optional().describe('A note has one spot per map; putting it again moves it'),
         addRoads: z.array(z.object({ kind: z.enum(ROAD_KINDS as unknown as [string, ...string[]]), from: where.optional(), to: where.optional(), direct: z.boolean().optional().describe('Straight on instead of round mountains'), points: z.array(xy).min(2).max(400).optional().describe('Draw it by hand instead of from/to; needed for wall') })).max(200).optional(),
         addSettlements: z.array(z.object({ kind: z.enum(['village', 'town', 'city']), at: where, size: z.number().min(6).max(200).optional().describe('Height of a house, 26 unless set') })).max(100).optional(),
@@ -418,18 +418,27 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
         }
         if (a.addTexts?.length)
           put({ texts: [...doc.texts, ...a.addTexts.map((t) => readText({ t: t.text, x: t.x, y: t.y, ...lookOf(t) }, newMapId(), doc.w, doc.h)).filter((t) => t !== null)] });
+        const isLand = (x: number, y: number) => world.isLand(x, y);
+        const smooth = (points: Pt[]) => simplify(chaikin([...points, points[0]], 2), 1.5).slice(0, -1);
         /** A drawn outline, up to the coast and to the borders that are there. */
-        const outlineOf = (points: Pt[], coast: boolean, others: MapDoc['borders']) => {
-          const line = simplify(chaikin([...points, points[0]], 2), 1.5).slice(0, -1);
-          const p = fitBorder(line, { isLand: (x, y) => world.isLand(x, y), coast, others, reach: doc.w / 110 });
-          if (!p) throw new McpPolicyError('Other borders already cover this area. Use other points, or over: true.');
-          return p;
+        const outlineOf = (line: number[][] | Shape, coast: boolean, others: MapDoc['borders']) => {
+          const shape = fitBorder(line, { isLand, coast, others, reach: doc.w / 110 });
+          if (!shape) throw new McpPolicyError('Other borders already cover this area. Use other points, or over: true.');
+          return shape;
+        };
+        const inkOf = (color: string): { c: number; col?: string } => {
+          const named = BORDER_COLORS.findIndex((c) => c.name.toLowerCase() === color.toLowerCase());
+          if (named >= 0) return { c: named };
+          const col = MORE_BORDER_COLORS.find((c) => c.name.toLowerCase() === color.toLowerCase())?.ink ?? color.toLowerCase();
+          if (!/^#[0-9a-f]{6}$/.test(col)) throw new McpPolicyError(`"${color}" is not a color. Use a name from the list or #rrggbb.`);
+          return { c: strokesOf(col), col };
         };
         for (const b of a.addBorders ?? []) {
           const coast = b.coast !== false;
           put({
             borders: [...doc.borders, {
-              id: newMapId(), name: cleanName(b.name), p: outlineOf(b.points, coast, b.over ? [] : doc.borders), c: b.color ? BORDER_COLORS.findIndex((c) => c.name === b.color) : doc.borders.length % BORDER_COLORS.length, ...(coast ? { coast } : {}),
+              id: newMapId(), name: cleanName(b.name), ...outlineOf(smooth(b.points), coast, b.over ? [] : doc.borders),
+              ...(b.color ? inkOf(b.color) : { c: doc.borders.length % BORDER_COLORS.length }), ...(coast ? { coast } : {}), ...(b.shade === false ? { plain: true } : {}),
             }],
           });
         }
@@ -443,14 +452,35 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
           const low = u.border.trim().toLowerCase();
           const was = doc.borders.find((b) => b.id === u.border) ?? doc.borders.find((b) => b.name.toLowerCase() === low);
           if (!was) throw new McpPolicyError(`There is no border "${u.border}" on this map.`);
-          const { coast: had, ...rest } = was;
+          const { coast: had, plain, ...rest } = was;
           const coast = u.coast ?? had ?? false;
           const others = u.over ? [] : doc.borders.filter((b) => b !== was);
-          const next = {
-            ...rest, ...(coast ? { coast } : {}), ...(u.name ? { name: cleanName(u.name) } : {}), ...(u.color ? { c: BORDER_COLORS.findIndex((c) => c.name === u.color) } : {}),
-            ...(u.points || (coast && !had) ? { p: outlineOf(u.points ?? (was.p as Pt[]), coast, others) } : {}),
+          let next: MapBorder = { ...rest, ...(coast ? { coast } : {}), ...((u.shade ?? !plain) ? {} : { plain: true }), ...(u.name ? { name: cleanName(u.name) } : {}) };
+          if (u.color) {
+            const { col: _col, ...bare } = next;
+            next = { ...bare, ...inkOf(u.color) };
+          }
+          const shaped = (b: MapBorder, s: Shape): MapBorder => {
+            const { more: _more, at, ...bare } = b;
+            return { ...bare, ...s, ...(at && insideBorder(s, ...at) ? { at } : {}) };
           };
+          if (u.points || (coast && !had)) next = shaped(next, outlineOf(u.points ? smooth(u.points) : was, coast, others));
           put({ borders: doc.borders.map((b) => (b === was ? next : b)) });
+          for (const [how, list] of [['add', u.add ?? []], ['cut', u.cut ?? []]] as const)
+            for (const points of list) {
+              const now = doc.borders.find((b) => b.id === was.id)!;
+              const out = reshapeBorder(now, smooth(points), how, { isLand, others: doc.borders, reach: doc.w / 300 });
+              if (out.get(was.id) === null) throw new McpPolicyError(`Nothing would be left of "${was.name}". Use removeIds to remove it.`);
+              put({ borders: doc.borders.map((b) => { const s = out.get(b.id); return s ? shaped(b, s) : b; }) });
+              const also = doc.borders.filter((b) => b.id !== was.id && out.has(b.id)).map((b) => b.name);
+              if (also.length) notes.push(`${was.name} grew, so these changed too: ${also.join(', ')}.`);
+            }
+          if (u.nameAt !== undefined) {
+            const { at: _at, ...now } = doc.borders.find((b) => b.id === was.id)!;
+            const spot = u.nameAt;
+            if (spot && !insideBorder(now, ...spot)) throw new McpPolicyError(`The name of "${now.name}" has to stand inside the border.`);
+            put({ borders: doc.borders.map((b) => (b.id === was.id ? { ...now, ...(spot ? { at: spot } : {}) } : b)) });
+          }
         }
         const linked = (m: string) => mapFile(m);
         if (a.updatePlaces?.length)

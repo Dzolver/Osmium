@@ -163,6 +163,8 @@ export const STYLES: Record<MapStyle, StyleLook> = {
   },
 };
 
+/** The ink of a border: its own color, or the one of this style. */
+export const borderInk = (look: Pick<StyleLook, 'borders'>, b: { c: number; col?: string }): string => b.col ?? look.borders[b.c] ?? look.borders[0];
 export const styleOf = (s: Pick<MapSettings, 'style'>): StyleLook => STYLES[s.style ?? 'ink'] ?? INK_LOOK;
 /** The ground a map is drawn on, whether the style brings its own or someone chose a paper. */
 export const groundOf = (s: Pick<MapSettings, 'style' | 'paper'>): PaperLook => styleOf(s).paper ?? paperOf(s.paper);

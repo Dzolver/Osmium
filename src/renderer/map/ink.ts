@@ -2,15 +2,15 @@
  * Everything on a map that is drawn with the pen (0.30): rivers, roads, walls, borders, stamps and
  * what grows on the paint. Drawn in tiles that are kept, so moving around a full map stays fast.
  */
-import { boxOf, fillPolygon, gridOver, Lines, outline, parts, relaxRing, type Box } from '../../shared/map/borderFit';
-import { hash, insidePolygon, polygonArea, resample } from '../../shared/map/mapMath';
+import { borderArea, borderBox, fillRings, gridOver, insideBorder, Lines, outline, parts, relaxRing, ringsOf, type Box, type Shape } from '../../shared/map/borderFit';
+import { hash, resample } from '../../shared/map/mapMath';
 import { type MapBorder, type MapStamp, type RoadKind } from '../../shared/map/mapTypes';
 import { isNotation, notationReach } from '../../shared/map/notations';
 import { standIn } from '../../shared/map/stamps';
 import type { Growth, World } from '../../shared/map/world';
 import type { MapView2D } from './paint';
 import { stamps } from './stampStore';
-import { styleOf, STYLES, type StyleLook } from './styles';
+import { borderInk, styleOf, STYLES, type StyleLook } from './styles';
 
 const TILE = 512;
 /** x, y, width, number along the line. */
@@ -21,15 +21,17 @@ type Ctx = CanvasRenderingContext2D;
 export type Drawable = Pick<World, 'w' | 'h' | 'rivers' | 'roads' | 'bridges' | 'ink' | 'borders' | 'stamps' | 'settings' | 'isLand' | 'growth' | 'downhill'> & { cell?: number };
 
 /** What a border looks like next to the coast and to other borders. */
-interface Edge {
+interface Shore {
   /** Along the coast. */
   coast: Array<{ p: number[][] }>;
   /** The land inside, to keep the wash off the water. */
   land: number[][][];
+}
+interface Edge extends Shore {
   /** Lines of borders drawn before this one. */
   drawn: Lines | null;
   /** Areas before this one with a line along their coast. */
-  shores: Array<{ box: Box; p: number[][] }>;
+  shores: Array<{ box: Box; b: Shape }>;
 }
 /** Closer than this to an earlier border, both have the same line. */
 const SAME = 2.5;
@@ -163,6 +165,8 @@ export class Ink {
   private tiles = new Map<string, Tile>();
   private lines = new Map<object, Record<number, P[]>>();
   private edges = new Map<MapBorder, Edge>();
+  /** By outline, so that a new name or color needs no new shore. */
+  private shoresOf = new WeakMap<number[][], Shore>();
   private sorted: MapStamp[] = [];
   private clock = 0;
   /** Draw the borders. */
@@ -177,6 +181,7 @@ export class Ink {
     this.tiles.clear();
     this.lines.clear();
     this.edges.clear();
+    this.shoresOf = new WeakMap();
     this.sort();
   }
   sort(): void {
@@ -202,9 +207,10 @@ export class Ink {
     }
   }
   /** Something else to draw: everywhere, or only in some parts of the map. */
-  changed(areas?: ReadonlyArray<readonly [number, number, number, number]>): void {
+  changed(areas?: ReadonlyArray<readonly [number, number, number, number]>, sameLand = false): void {
     this.lines.clear();
     this.edges.clear();
+    if (!sameLand) this.shoresOf = new WeakMap();
     this.sort();
     if (areas) for (const a of areas) this.dirty(...a);
     else this.dirty();
@@ -424,67 +430,73 @@ export class Ink {
     ctx.stroke();
   }
 
-  /** Where a border runs along the coast, and what was drawn before it. */
+  /** Where a border runs along the coast. */
+  private shoreOf(b: MapBorder): Shore {
+    const known = this.shoresOf.get(b.p);
+    if (known) return known;
+    const { map } = this;
+    const out: Shore = { coast: [], land: [] };
+    this.shoresOf.set(b.p, out);
+    const box = borderBox(b);
+    // On the cells of the land, or finer when the area is small.
+    const cell = Math.min(map.cell ?? map.w / 960, Math.max(1, Math.max(box[2] - box[0], box[3] - box[1]) / 200));
+    const at = (v: number) => Math.floor(v / cell) * cell;
+    const g = gridOver([at(Math.max(0, box[0])) - cell, at(Math.max(0, box[1])) - cell, Math.min(map.w, box[2]) + cell * 2, Math.min(map.h, box[3]) + cell * 2], cell);
+    const land = new Uint8Array(g.w * g.h);
+    const own = fillRings(ringsOf(b), g);
+    for (let y = 0, i = 0; y < g.h; y++) for (let x = 0; x < g.w; x++, i++) land[i] = map.isLand(g.x + (x + 0.5) * cell, g.y + (y + 0.5) * cell) ? 1 : 0;
+    const { of, sizes } = parts(own.map((v, i) => v & land[i]), g.w, g.h);
+    for (const part of sizes) {
+      if ((part.n * cell ** 2) / map.settings.sym ** 2 < 260) break;
+      const ring = outline(of, part.id, part.first, g.w, g.h);
+      const soft = relaxRing(ring.map((q) => [g.x + q.x * cell, g.y + q.y * cell]), 3);
+      out.land.push(soft);
+      // Beside water, not beside the land of someone else.
+      const wet = ring.map((q) => q.out < 0 || !land[q.out]);
+      const start = wet.indexOf(false);
+      if (start < 0) {
+        out.coast.push({ p: [...soft, soft[0]] });
+        continue;
+      }
+      let run: number[][] = [];
+      for (let k = 1; k <= ring.length; k++) {
+        const i = (start + k) % ring.length;
+        if (wet[i]) run.push(soft[i]);
+        if (!wet[i] || k === ring.length) {
+          if (run.length > 6) out.coast.push({ p: run });
+          run = [];
+        }
+      }
+    }
+    return out;
+  }
+  /** That, and what was drawn before this border. */
   private edgeOf(b: MapBorder): Edge {
     const known = this.edges.get(b);
     if (known) return known;
-    const { map } = this;
-    const box = boxOf(b.p);
+    const box = borderBox(b);
     const earlier: MapBorder[] = [];
-    for (const o of map.borders) {
+    for (const o of this.map.borders) {
       if (o === b) break;
-      const c = boxOf(o.p);
+      const c = borderBox(o);
       if (c[0] < box[2] + SAME && c[2] > box[0] - SAME && c[1] < box[3] + SAME && c[3] > box[1] - SAME) earlier.push(o);
     }
-    const edge: Edge = { coast: [], land: [], drawn: null, shores: earlier.filter((o) => o.coast).map((o) => ({ box: boxOf(o.p), p: o.p })) };
+    const edge: Edge = { ...(b.coast ? this.shoreOf(b) : { coast: [], land: [] }), drawn: null, shores: earlier.filter((o) => o.coast).map((o) => ({ box: borderBox(o), b: o })) };
     if (earlier.length) {
       edge.drawn = new Lines(24);
-      for (const o of earlier) edge.drawn.add(o.p);
-    }
-    if (b.coast) {
-      // On the cells of the land, or finer when the area is small.
-      const cell = Math.min(map.cell ?? map.w / 960, Math.max(1, Math.max(box[2] - box[0], box[3] - box[1]) / 200));
-      const at = (v: number) => Math.floor(v / cell) * cell;
-      const g = gridOver([at(Math.max(0, box[0])) - cell, at(Math.max(0, box[1])) - cell, Math.min(map.w, box[2]) + cell * 2, Math.min(map.h, box[3]) + cell * 2], cell);
-      const land = new Uint8Array(g.w * g.h);
-      const own = fillPolygon(b.p, g);
-      for (let y = 0, i = 0; y < g.h; y++) for (let x = 0; x < g.w; x++, i++) land[i] = map.isLand(g.x + (x + 0.5) * cell, g.y + (y + 0.5) * cell) ? 1 : 0;
-      const mask = own.map((v, i) => v & land[i]);
-      const { of, sizes } = parts(mask, g.w, g.h);
-      for (const part of sizes) {
-        if ((part.n * cell ** 2) / map.settings.sym ** 2 < 260) break;
-        const ring = outline(of, part.id, part.first, g.w, g.h);
-        const soft = relaxRing(ring.map((q) => [g.x + q.x * cell, g.y + q.y * cell]), 3);
-        edge.land.push(soft);
-        // Beside water, not beside the land of someone else.
-        const wet = ring.map((q) => q.out < 0 || !land[q.out]);
-        const start = wet.indexOf(false);
-        if (start < 0) {
-          edge.coast.push({ p: [...soft, soft[0]] });
-          continue;
-        }
-        let run: number[][] = [];
-        for (let k = 1; k <= ring.length; k++) {
-          const i = (start + k) % ring.length;
-          if (wet[i]) run.push(soft[i]);
-          if (!wet[i] || k === ring.length) {
-            if (run.length > 6) edge.coast.push({ p: run });
-            run = [];
-          }
-        }
-      }
+      for (const o of earlier) for (const r of ringsOf(o)) edge.drawn.add(r);
     }
     this.edges.set(b, edge);
     return edge;
   }
 
   /** The largest piece of land in a border that runs along the coast. */
-  landOf = (b: MapBorder): number[][] | undefined => (b.coast ? this.edgeOf(b).land[0] : undefined);
+  landOf = (b: MapBorder): number[][] | undefined => (b.coast ? this.shoreOf(b).land[0] : undefined);
 
   /** A border: strokes along the line and a pale wash on its inner side. A line shared with an earlier border is drawn once. */
   private border(ctx: Ctx, b: MapBorder, x0: number, y0: number, x1: number, y1: number, one: number, m: number, y: number): void {
     const gap = Math.max(4 * one, 4);
-    const line = this.line(b, [...b.p, b.p[0]], gap);
+    const rings = ringsOf(b).map((r) => this.line(r, [...r, r[0]], gap));
     const edge = this.edgeOf(b);
     /** For the wash, and for the line on top of it. */
     const runs: P[][] = [];
@@ -498,23 +510,38 @@ export class Ink {
         } else run = null;
       }
     };
-    for (const c of cut(line, x0, y0, x1, y1)) split(c, (q) => this.map.isLand(q[0], q[1]), runs);
+    for (const line of rings) for (const c of cut(line, x0, y0, x1, y1)) split(c, (q) => this.map.isLand(q[0], q[1]), runs);
     for (const c of runs) split(c, (q) => !edge.drawn?.near(q[0], q[1], SAME), marks);
     const thick = Math.max(3.4 * y * m ** 0.6, 2 * one);
     for (const s of edge.coast)
       for (const c of cut(this.line(s, s.p, gap), x0, y0, x1, y1)) {
         runs.push(c);
         // The land is on the right of these lines; the stroke stays on it.
-        split(beside(c, () => thick * 0.75), (q) => !edge.shores.some((o) => q[0] > o.box[0] && q[0] < o.box[2] && q[1] > o.box[1] && q[1] < o.box[3] && insidePolygon(o.p, q[0], q[1])), marks);
+        split(beside(c, () => thick * 0.75), (q) => !edge.shores.some((o) => q[0] > o.box[0] && q[0] < o.box[2] && q[1] > o.box[1] && q[1] < o.box[3] && insideBorder(o.b, q[0], q[1])), marks);
       }
     if (!runs.length) return;
-    const color = this.look.borders[b.c] ?? this.look.borders[0];
-    const wide = Math.min(46 * y * m ** 0.7, Math.sqrt(polygonArea(b.p)) * 0.12);
+    const color = borderInk(this.look, b);
+    if (!b.plain) this.wash(ctx, b, rings, edge, runs, color, m, y);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineCap = 'butt';
+    ctx.globalAlpha = 0.95;
+    ctx.lineWidth = thick;
+    const beat = Math.max(1, Math.round((5.5 * m ** 0.7 * y) / gap));
+    for (const c of marks) if (c.length > 1) this.dashes(ctx, c, (BORDER_DASH[b.c] ?? BORDER_DASH[0]).map((d) => d * beat));
+    ctx.restore();
+  }
+
+  /** A pale edge on the inner side, darker towards the line. */
+  private wash(ctx: Ctx, b: MapBorder, rings: P[][], edge: Edge, runs: P[][], color: string, m: number, y: number): void {
+    const wide = Math.min(46 * y * m ** 0.7, Math.sqrt(borderArea(b)) * 0.12);
     ctx.save();
     ctx.beginPath();
-    trace(ctx, line);
-    ctx.closePath();
-    ctx.clip();
+    for (const line of rings) {
+      trace(ctx, line);
+      ctx.closePath();
+    }
+    ctx.clip('evenodd');
     if (edge.land.length) {
       ctx.beginPath();
       for (const p of edge.land) {
@@ -532,14 +559,6 @@ export class Ink {
       for (const c of runs) trace(ctx, c);
       ctx.stroke();
     }
-    ctx.restore();
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineCap = 'butt';
-    ctx.globalAlpha = 0.95;
-    ctx.lineWidth = thick;
-    const beat = Math.max(1, Math.round((5.5 * m ** 0.7 * y) / gap));
-    for (const c of marks) if (c.length > 1) this.dashes(ctx, c, (BORDER_DASH[b.c] ?? BORDER_DASH[0]).map((d) => d * beat));
     ctx.restore();
   }
 

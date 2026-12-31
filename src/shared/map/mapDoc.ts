@@ -1,6 +1,6 @@
 /** The map file (`.osmap`, 0.30): reading it safely, packing the ground, joining copies, undo. Pure. */
 import { deflateSync, inflateSync } from 'fflate';
-import { rng } from './mapMath';
+import { rng, type Pt } from './mapMath';
 import {
   BORDER_COLORS, MAP_LISTS, MAP_PAPERS, MAP_STYLES, STAMP_TINTS, ROAD_KINDS, type MapBorder, type MapDoc, type MapInk, type MapListName, type MapLists, type MapPin, type MapPlace, type MapRiver, type MapRoad,
   type MapSettings, type MapStamp, type MapText, type MapTile, type RoadKind, type Timed, type TileVersion,
@@ -15,6 +15,7 @@ export const TILE_CELLS = 60;
 const MAX_STAMPS = 60_000;
 const MAX_ITEMS = 5_000;
 const MAX_POINTS = 6_000;
+const MAX_RINGS = 60;
 const MAX_GONE = 2_000;
 const MAX_TILE_TEXT = 80_000;
 /** Years are whole numbers from 0, as in the chronology. */
@@ -183,7 +184,14 @@ export function parseMap(raw: string): MapDoc | null {
     }),
     borders: objects('borders', (o, id): MapBorder | null => {
       const p = readPoints(o.p, 2, w, h);
-      return p.length < 3 ? null : { id, name: cleanName(o.name) || 'Unnamed', p, c: Math.round(num(o.c, 0, 0, BORDER_COLORS.length - 1)), ...(o.coast === true ? { coast: true } : {}) };
+      if (p.length < 3) return null;
+      const more = list(o.more, MAX_RINGS).map((r) => readPoints(r, 2, w, h)).filter((r) => r.length > 2);
+      const at = Array.isArray(o.at) && o.at.length === 2 && o.at.every((v) => typeof v === 'number' && Number.isFinite(v)) ? ([num(o.at[0], 0, -w, 2 * w), num(o.at[1], 0, -h, 2 * h)] as Pt) : null;
+      const col = typeof o.col === 'string' && /^#[0-9a-f]{6}$/i.test(o.col) ? o.col.toLowerCase() : '';
+      return {
+        id, name: cleanName(o.name) || 'Unnamed', p, c: Math.round(num(o.c, 0, 0, BORDER_COLORS.length - 1)), ...(o.coast === true ? { coast: true } : {}),
+        ...(more.length ? { more } : {}), ...(col ? { col } : {}), ...(o.plain === true ? { plain: true } : {}), ...(at ? { at } : {}),
+      };
     }),
     ink: objects('ink', (o, id): MapInk | null => {
       const p = readPoints(o.p, 2, w, h);
@@ -237,8 +245,16 @@ const flat = (p: number[][]) => p.flatMap((q) => q.map(r1));
 /** One item per line, so that small edits stay small changes in the file. */
 export function serializeMap(doc: MapDoc): string {
   const rows = (name: string, items: unknown[]) => `"${name}":[${items.length ? `\n${items.map((i) => JSON.stringify(i)).join(',\n')}\n` : ''}]`;
-  const later = <T extends Timed>(o: T): T => (o.ch ? { ...o, ch: o.ch.map((c) => (Array.isArray(c.p) ? { ...c, p: flat(c.p as number[][]) } : c)) } : o);
-  const points = (o: { p: number[][] } & Timed) => ({ ...later(o), p: flat(o.p) });
+  const lines = (item: object) => {
+    const o = item as { p?: unknown; more?: unknown; at?: unknown };
+    return {
+    ...(Array.isArray(o.p) ? { p: flat(o.p as number[][]) } : {}),
+    ...(Array.isArray(o.more) ? { more: (o.more as number[][][]).map(flat) } : {}),
+    ...(Array.isArray(o.at) ? { at: (o.at as number[]).map(r1) } : {}),
+    };
+  };
+  const later = <T extends Timed>(o: T): T => (o.ch ? { ...o, ch: o.ch.map((c) => ({ ...c, ...lines(c) })) } : o);
+  const points = (o: { p: number[][] } & Timed) => ({ ...later(o), ...lines(o) });
   const gone = Object.entries(doc.gone).sort((a, b) => b[1] - a[1]).slice(0, MAX_GONE);
   const tiles = Object.entries(doc.ground).sort(([a], [b]) => (a < b ? -1 : 1));
   return `{\n${[

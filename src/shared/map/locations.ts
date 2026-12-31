@@ -4,7 +4,8 @@
  */
 import { extractFrontmatter } from '../parser/markdownParser';
 import { readNoteDetails, setFieldTags, setLifespan } from '../noteDetails';
-import { insidePolygon, polygonArea, type Pt } from './mapMath';
+import { borderArea, insideBorder } from './borderFit';
+import { type Pt } from './mapMath';
 import type { MapBorder, MapPin, MapPlace } from './mapTypes';
 
 /** The part of a map that decides locations. */
@@ -27,8 +28,8 @@ export const spotOf = (p: MapPlace): Pt => p.at ?? [p.x, p.y];
 /** The borders around a point, largest first. */
 export function bordersAt(borders: readonly MapBorder[], x: number, y: number): MapBorder[] {
   return borders
-    .filter((b) => insidePolygon(b.p, x, y))
-    .map((b) => ({ b, a: polygonArea(b.p) }))
+    .filter((b) => insideBorder(b, x, y))
+    .map((b) => ({ b, a: borderArea(b) }))
     .sort((p, q) => q.a - p.a || (p.b.id < q.b.id ? -1 : 1))
     .map((v) => v.b);
 }

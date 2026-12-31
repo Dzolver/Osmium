@@ -275,6 +275,17 @@ describe('Nebulore MCP bridge (end-to-end)', () => {
     expect(borders[1].middle[0]).toBeGreaterThan(2200);
     r = await call({ path: 'World', op: 'edit', addBorders: [{ name: 'Nothing', points: [[1900, 400], [2700, 400], [2700, 1700], [1900, 1700]], over: true }] });
     expect(r.isError).toBeFalsy();
+    // Land moves from one to the other; colors, shading and the place of the name.
+    r = await call({ path: 'World', op: 'edit', removeIds: borders.length > 1 ? [JSON.parse(textOf(await call({ path: 'World', op: 'read' }))).borders[2].id] : [] });
+    const area = async (name: string) => JSON.parse(textOf(await call({ path: 'World', op: 'read' }))).borders.find((b: { name: string }) => b.name === name);
+    const [ash, mill] = [await area('Ash Crown'), await area('Mill March')];
+    r = await call({ path: 'World', op: 'edit', updateBorders: [{ border: 'Ash Crown', add: [[[2100, 700], [2500, 700], [2500, 1200], [2100, 1200]]], color: '#12ab9F', shade: false, nameAt: [800, 1000] }] });
+    expect(textOf(r)).toContain('Mill March');
+    expect((await area('Ash Crown')).km2).toBeGreaterThan(ash.km2);
+    expect((await area('Mill March')).km2).toBeLessThan(mill.km2);
+    expect(await area('Ash Crown')).toMatchObject({ color: '#12ab9f', shade: false });
+    r = await call({ path: 'World', op: 'edit', updateBorders: [{ border: 'Mill March', nameAt: [10, 10] }] });
+    expect(r.isError).toBe(true);
     // A town behind a place gets the longer path.
     r = await call({ path: 'Maps/Oakport', op: 'create', scale: 'town', addPlaces: [{ name: 'Harbor', x: 400, y: 400 }], putNotes: [{ note: 'Aria', at: 'Harbor' }] });
     expect(r.isError).toBeFalsy();

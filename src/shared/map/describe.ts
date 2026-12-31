@@ -1,7 +1,7 @@
 /** A map in words (0.30), for Claude and for approving Claude's changes. */
 import { mapName, pinNames, spotOf } from './locations';
-import { polygonArea, polygonMiddle } from './mapMath';
-import { BORDER_COLORS, type MapDoc, type Timed } from './mapTypes';
+import { polygonMiddle } from './mapMath';
+import { BORDER_COLORS, MORE_BORDER_COLORS, type MapBorder, type MapDoc, type Timed } from './mapTypes';
 import type { World } from './world';
 
 /** When something is there and what changes about it, if it has years (0.34). */
@@ -12,6 +12,8 @@ const years = (i: Timed): string => {
 };
 
 /** One line for each thing on the map; the ground as a number of tiles. */
+/** Its name, or #rrggbb for a color of someone's own. */
+export const borderColorName = (b: Pick<MapBorder, 'c' | 'col'>): string => (b.col ? MORE_BORDER_COLORS.find((c) => c.ink === b.col)?.name ?? b.col : BORDER_COLORS[b.c].name);
 export function describeMap(doc: MapDoc): string {
   const at = (x: number, y: number) => `at ${Math.round(x)}, ${Math.round(y)}`;
   const count = <T,>(items: readonly T[], key: (i: T) => string) => {
@@ -26,7 +28,7 @@ export function describeMap(doc: MapDoc): string {
     `Map ${doc.w} × ${doc.h}, ${Math.round(doc.settings.km * doc.w * 100) / 100} km wide`,
     `Ground: ${Object.values(doc.ground).filter((t) => t.l).length} tiles with land (version ${sum.toString(36)})`,
     ...doc.places.map((p) => `Place: ${p.name} ${at(...spotOf(p))}${p.map ? `, leads to ${mapName(p.map)}` : ''}${years(p)}`),
-    ...doc.borders.map((b) => `Border: ${b.name} (${BORDER_COLORS[b.c].name}, ${b.p.length} points ${at(...polygonMiddle(b.p))})${years(b)}`),
+    ...doc.borders.map((b) => `Border: ${b.name} (${borderColorName(b)}, ${b.more ? `${b.more.length + 1} outlines` : `${b.p.length} points`} ${at(...polygonMiddle(b.p))})${years(b)}`),
     ...doc.texts.map((t) => `Text: “${t.t.replace(/\n/g, ' / ')}” ${at(t.x, t.y)}, ${Math.round(t.z)} high${t.a ? `, turned ${t.a}°` : ''}${t.b ? `, arched ${t.b}°` : ''}, ${t.f} ${t.c}${t.o ? `, ${Math.round(t.o * 100)}%` : ''}${years(t)}`),
     ...doc.notes.map((n) => `Note: ${n.file} ${pinNames(doc, n).join(' › ') || at(n.x, n.y)}${years(n)}`),
     ...count(doc.roads, (r) => `${r.k}${years(r)}`).map(([k, n]) => `Roads: ${n} × ${k}`),
@@ -52,4 +54,3 @@ export function sketchMap(world: World, columns = 64): { rows: string[]; step: n
   }
   return { rows, step };
 }
-export const areaKm = (doc: MapDoc, p: readonly number[][]): number => polygonArea(p) * doc.settings.km ** 2;

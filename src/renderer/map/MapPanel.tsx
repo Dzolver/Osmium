@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ChevronLeft, Copy, Download, ImagePlus, Trash2 } from 'lucide-react';
+import { ChevronLeft, Copy, Download, ImagePlus, RotateCcw, Trash2 } from 'lucide-react';
 import { mapName } from '../../shared/map/locations';
-import { BORDER_COLORS, type MapBorder, type MapPin, type MapPlace, type MapStamp, type RoadKind, STAMP_TINTS } from '../../shared/map/mapTypes';
+import { BORDER_COLORS, MORE_BORDER_COLORS, strokesOf, type MapBorder, type MapPin, type MapPlace, type MapStamp, type RoadKind, STAMP_TINTS } from '../../shared/map/mapTypes';
 import { isNotation, kmText, NOTATIONS, scaleOf } from '../../shared/map/notations';
 import { isOwnStamp, OWN_STAMP, STAMP_PACKS, STARTER_PACK } from '../../shared/map/stamps';
 import { World, type BrushShape, type Terrain } from '../../shared/map/world';
@@ -13,7 +13,7 @@ import { isStampPicture } from './ownStamps';
 import { NotePicker } from './NotePicker';
 import { PackList, useStamps } from './PackList';
 import { stamps } from './stampStore';
-import { styleOf } from './styles';
+import { borderInk, styleOf } from './styles';
 import { TextPanel } from './TextPanel';
 import { TimeFields } from './TimeBar';
 
@@ -470,38 +470,70 @@ export const NameField: React.FC<{ value: string; label: string; autoFocus?: boo
   );
 };
 
-export const BorderColors: React.FC<{ value: number; onPick: (c: number) => void }> = ({ value, onPick }) => (
-  <div className="map-inks" role="radiogroup" aria-label="Color">
-    {BORDER_COLORS.map((c, i) => <button key={c.name} type="button" role="radio" aria-checked={value === i} title={c.name} aria-label={c.name} style={{ background: c.ink }} onClick={() => onPick(i)} />)}
-  </div>
-);
+/** The colors that follow the style of the map, more of them, those used on this map, and any other. */
+export const BorderColors: React.FC<{ engine: MapEngine; border?: MapBorder }> = ({ engine, border }) => {
+  const look = styleOf(engine.doc.settings);
+  const col = border ? border.col : engine.o.borderCol ?? undefined;
+  const c = border ? border.c : engine.o.border;
+  const pick = (next: { c: number; col?: string }) => {
+    engine.setOption('border', next.c);
+    engine.setOption('borderCol', next.col ?? null);
+    if (border) engine.updateBorder(border.id, { c: next.c, col: next.col });
+  };
+  const known = new Set<string>(MORE_BORDER_COLORS.map((q) => q.ink));
+  const own = [...new Set(engine.doc.borders.map((q) => q.col).filter((q): q is string => !!q && !known.has(q)))].slice(0, 7);
+  // The picker reports every color on the way; only the last one is an edit.
+  const wait = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const free = (hex: string) => {
+    if (wait.current) clearTimeout(wait.current);
+    wait.current = setTimeout(() => pick({ c: strokesOf(hex), col: hex }), 220);
+  };
+  const dot = (name: string, ink: string, on: boolean, next: { c: number; col?: string }) => (
+    <button key={name} type="button" role="radio" aria-checked={on} title={name} aria-label={name} style={{ background: ink }} onClick={() => pick(next)} />
+  );
+  return (
+    <div className="map-inks many" role="radiogroup" aria-label="Color">
+      {BORDER_COLORS.map((q, i) => dot(q.name, look.borders[i], !col && c === i, { c: i }))}
+      {MORE_BORDER_COLORS.map((q) => dot(q.name, q.ink, col === q.ink, { c: strokesOf(q.ink), col: q.ink }))}
+      {own.map((q) => dot(q, q, col === q, { c: strokesOf(q), col: q }))}
+      <input key={`${border?.id}${col}`} type="color" aria-label="Any color" title="Any color" defaultValue={col ?? BORDER_COLORS[c].ink} onChange={(e) => free(e.target.value)} />
+    </div>
+  );
+};
 
 const Borders: React.FC<PanelProps> = ({ engine }) => {
   const b = engine.picked?.kind === 'border' ? (engine.find(engine.picked) as MapBorder | undefined) : undefined;
+  const { doc, o } = engine;
   if (b)
     return (
       <>
         <h2>Border</h2>
         <NameField key={b.id} label="Name" value={b.name} onSave={(name) => engine.updateBorder(b.id, { name })} />
-        <BorderColors value={b.c} onPick={(c) => { engine.setOption('border', c); engine.updateBorder(b.id, { c }); }} />
+        <BorderColors engine={engine} border={b} />
+        <Seg label="Drawing on the map" value={o.borderDraw} items={[['new', 'New border'], ['add', 'Add land'], ['cut', 'Take away']] as const} onPick={(v) => engine.setOption('borderDraw', v)} />
         <Check on={b.coast === true} onChange={(on) => engine.borderCoast(b, on)}>Follow the coast</Check>
+        <Check on={!b.plain} onChange={(on) => engine.updateBorder(b.id, { plain: on ? undefined : true })}>Shade the inside</Check>
+        {b.at && <button className="low-btn" onClick={() => engine.updateBorder(b.id, { at: undefined })}><RotateCcw size={14} /> Put the name back in the middle</button>}
         <TimeFields key={`${b.id}t`} item={b} onChange={(t) => engine.setTimes('borders', b.id, t)} />
         <button className="low-btn danger" onClick={() => engine.removeBorder(b.id)}><Trash2 size={14} /> Remove border</button>
-        <p>Notes and places inside get “{b.name}” in their location.</p>
+        <p>Land you add is taken from other borders. Drag the name on the map to move it.</p>
       </>
     );
+  const mixed = doc.borders.some((q) => !q.plain !== o.borderShade);
   return (
     <>
       <h2>Borders</h2>
-      <BorderColors value={engine.o.border} onPick={(c) => engine.setOption('border', c)} />
-      <Check on={engine.o.borderCoast} onChange={(on) => engine.setOption('borderCoast', on)}>Follow the coast</Check>
-      <Check on={engine.o.borderClear} onChange={(on) => engine.setOption('borderClear', on)}>Stop at other borders</Check>
-      <p>Draw around an area and let go near the start. A rough line is enough: at the coast you can draw through the sea, and at a neighbor you can draw a little over its border.</p>
-      <p>A border inside another one is a part of it. Notes on open land inside get the names of the borders around them as location.</p>
-      {engine.doc.borders.some((q) => !q.coast) && <button className="low-btn" onClick={() => engine.allToCoast()}>Fit all borders to the coast</button>}
-      {engine.doc.borders.length > 0 && (
+      <BorderColors engine={engine} />
+      <Check on={o.borderCoast} onChange={(on) => engine.setOption('borderCoast', on)}>Follow the coast</Check>
+      <Check on={o.borderClear} onChange={(on) => engine.setOption('borderClear', on)}>Stop at other borders</Check>
+      <Check on={o.borderShade} onChange={(on) => engine.setOption('borderShade', on)}>Shade the inside</Check>
+      {mixed && <button className="low-btn" onClick={() => engine.shadeAll(o.borderShade)}>{o.borderShade ? 'Shade all borders' : 'Remove the shading from all borders'}</button>}
+      <p>Draw around an area and let go near the start. A rough line is enough.</p>
+      <p><b>Change a border:</b> hold <kbd>Alt</kbd> over it. Drag with the left mouse button to add land, with the right one to take it away. Drag a name to move it.</p>
+      {doc.borders.some((q) => !q.coast) && <button className="low-btn" onClick={() => engine.allToCoast()}>Fit all borders to the coast</button>}
+      {doc.borders.length > 0 && (
         <div className="map-list">
-          {engine.doc.borders.map((q) => <button key={q.id} onClick={() => engine.choose({ kind: 'border', id: q.id })}><i style={{ background: styleOf(engine.doc.settings).borders[q.c] }} />{q.name}</button>)}
+          {doc.borders.map((q) => <button key={q.id} onClick={() => engine.choose({ kind: 'border', id: q.id })}><i style={{ background: borderInk(styleOf(doc.settings), q) }} />{q.name}</button>)}
         </div>
       )}
     </>

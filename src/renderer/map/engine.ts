@@ -3,7 +3,7 @@
  * to the next. React shows the panels around it (MapView.tsx) and reads the state from here.
  */
 import { drawFinished, pictureWidth } from './mapPicture';
-import { fitBorder, Lines } from '../../shared/map/borderFit';
+import { borderArea, borderBox, fitBorder, insideBorder, Lines, reshapeBorder, type Shape } from '../../shared/map/borderFit';
 import { bordersAt, locationTag, mapName, pinNames, spotOf } from '../../shared/map/locations';
 import { newMapId } from '../../shared/map/mapDoc';
 import { chaikin, clamp, polygonArea, polygonMiddle, relax, resample, simplify, step, type Pt } from '../../shared/map/mapMath';
@@ -21,7 +21,7 @@ import { acquireMap, releaseMap, type MapChange, type MapFile, type MapFileHooks
 import { drawNames, tag, type Hit, type Label } from './labels';
 import { mapPrefs } from './mapPrefs';
 import { Paint, SharedPaint, type MapView2D, type Painter } from './paint';
-import { groundOf, styleOf } from './styles';
+import { borderInk, groundOf, styleOf } from './styles';
 import { ownStamps } from './ownStamps';
 import { stamps } from './stampStore';
 import { shiftOf, type Shift } from './yearShift';
@@ -84,6 +84,11 @@ export interface MapOptions {
   /** New borders reach to the coast and run along it; they end at borders that are there already (0.39). */
   borderCoast: boolean;
   borderClear: boolean;
+  /** A free color for new borders, in place of `border`; and the wash inside (0.40). */
+  borderCol: string | null;
+  borderShade: boolean;
+  /** What drawing does while a border is chosen. */
+  borderDraw: 'new' | 'add' | 'cut';
   /** The note to put on the map with the next click. */
   note: string | null;
   /** How new text looks; the last one written. */
@@ -92,7 +97,7 @@ export interface MapOptions {
   textSize: number;
 }
 const options: MapOptions = {
-  count: 24, size: 50, spread: 55, brush: 70, raise: true, landShape: 'rough', terrainShape: 'rough', paintShape: 'smooth', terrain: 'hills', force: 50, level: 50, water: 'lake', paint: 'forest', road: 'road', roadMode: 'find', stamp: 'Cottage', stampMode: 'one', stampSize: 38, stampFlip: false, stampTint: 0, stampTurn: 0, gap: 45, pen: 4, border: 0, borderCoast: true, borderClear: true, note: null, text: { ...TEXT_DEFAULT, h: '#f3e6c8' }, textSize: 44,
+  count: 24, size: 50, spread: 55, brush: 70, raise: true, landShape: 'rough', terrainShape: 'rough', paintShape: 'smooth', terrain: 'hills', force: 50, level: 50, water: 'lake', paint: 'forest', road: 'road', roadMode: 'find', stamp: 'Cottage', stampMode: 'one', stampSize: 38, stampFlip: false, stampTint: 0, stampTurn: 0, gap: 45, pen: 4, border: 0, borderCoast: true, borderClear: true, borderCol: null, borderShade: true, borderDraw: 'new', note: null, text: { ...TEXT_DEFAULT, h: '#f3e6c8' }, textSize: 44,
 };
 
 export type Picked = { kind: 'place' | 'border' | 'pin' | 'text' | 'stamp'; id: string } | null;
@@ -121,6 +126,10 @@ interface Gesture {
   /** For two fingers. */
   d: number;
   drag?: { list: 'places' | 'notes' | 'borders' | 'texts' | 'stamps'; id: string };
+  /** Where the name of a border would be, also outside of it. */
+  name?: Pt;
+  /** The border whose shape is being changed. */
+  shape?: { id: string; how: 'add' | 'cut' };
   /** A handle of the chosen text, and the text as it was. */
   handle?: { kind: Handle; was: MapText; at: Pt };
 }
@@ -244,6 +253,25 @@ export class MapEngine {
       const p = this.pos(e);
       this.zoom(Math.exp(-clamp(e.deltaY * (e.deltaMode ? 30 : 1), -160, 160) * (e.ctrlKey ? 0.009 : 0.0022)), p.x, p.y);
     }, { passive: false });
+    // Alt over a border: draw to change its shape. Heard everywhere, because the panel may have the focus.
+    const alt = (e: KeyboardEvent) => {
+      if (e.key !== 'Alt') return;
+      if (e.type === 'keyup') {
+        if (this.altOn) this.focusOn(null);
+      } else if (this.tool === 'borders' && this.pointer && !this.busy && !this.hooks.readOnly) {
+        e.preventDefault();
+        if (!e.repeat) this.focusOn(this.borderUnder(this.pointer.x, this.pointer.y));
+      }
+    };
+    const left = () => this.altOn && this.focusOn(null);
+    window.addEventListener('keydown', alt);
+    window.addEventListener('keyup', alt);
+    window.addEventListener('blur', left);
+    this.off.push(() => {
+      window.removeEventListener('keydown', alt);
+      window.removeEventListener('keyup', alt);
+      window.removeEventListener('blur', left);
+    });
     on(this.top, 'keydown', (e) => this.key(e));
     on(this.top, 'keyup', (e) => {
       if (e.key === ' ') this.space = false;
@@ -447,9 +475,7 @@ export class MapEngine {
     let at: Pt;
     let z = clamp(this.fit() * 4, 0.4, 0.85);
     if (p.kind === 'border') {
-      const xs = (it as MapBorder).p.map((q) => q[0]);
-      const ys = (it as MapBorder).p.map((q) => q[1]);
-      const [x0, y0, x1, y1] = [xs.reduce((a, b) => Math.min(a, b)), ys.reduce((a, b) => Math.min(a, b)), xs.reduce((a, b) => Math.max(a, b)), ys.reduce((a, b) => Math.max(a, b))];
+      const [x0, y0, x1, y1] = borderBox(it as MapBorder);
       at = [(x0 + x1) / 2, (y0 + y1) / 2];
       z = Math.min(this.W / (x1 - x0), this.H / (y1 - y0)) * 0.72;
     } else if (p.kind === 'place') at = [...spotOf(it as MapPlace)];
@@ -612,7 +638,10 @@ export class MapEngine {
     if (this.live) {
       const p = this.live.map((q) => this.toScreen(q[0], q[1]));
       c.lineCap = c.lineJoin = 'round';
-      c.strokeStyle = this.tool === 'borders' ? styleOf(this.world.settings).borders[this.o.border] : styleOf(this.world.settings).ink;
+      const look = styleOf(this.world.settings);
+      const shape = this.gesture?.shape;
+      const of = shape && this.doc.borders.find((b) => b.id === shape.id);
+      c.strokeStyle = this.tool !== 'borders' ? look.ink : shape?.how === 'cut' ? RED : borderInk(look, of ?? { c: this.o.border, col: this.o.borderCol ?? undefined });
       if (this.tool === 'quill') pen(c, p.map((q, i) => [q[0], q[1], 0, i]), this.o.pen, 0.28, 60, 1);
       else {
         c.lineWidth = 3;
@@ -622,7 +651,7 @@ export class MapEngine {
         c.stroke();
         c.setLineDash([]);
         if (this.tool === 'borders' && p.length > 2) {
-          c.globalAlpha = 0.13;
+          c.globalAlpha = shape ? 0.24 : 0.13;
           c.fillStyle = c.strokeStyle;
           c.fill();
           c.globalAlpha = 0.5;
@@ -637,6 +666,7 @@ export class MapEngine {
         }
       }
     }
+    if (this.gesture?.shape && this.pointer) sign(c, this.pointer.x + 18, this.pointer.y - 18, this.gesture.shape.how === 'add');
     if (this.throwing) this.glass(c, this.throwing.m);
     if (this.pointer && !this.busy) this.cursor(c, this.pointer.x, this.pointer.y);
   }
@@ -720,7 +750,7 @@ export class MapEngine {
         b.at(s.t).forEach((q, i) => (i ? c.lineTo(...this.toScreen(...q)) : c.moveTo(...this.toScreen(...q))));
         c.closePath();
         c.lineJoin = 'round';
-        c.strokeStyle = c.fillStyle = styleOf(this.world.settings).borders[b.c];
+        c.strokeStyle = c.fillStyle = borderInk(styleOf(this.world.settings), b);
         const strong = 1 - step(s.t, 0.7, 1);
         c.globalAlpha = 0.14 * strong;
         c.fill();
@@ -734,7 +764,7 @@ export class MapEngine {
   /** Names of borders and places. `scale` is set when drawing the picture file. */
   private names(c: CanvasRenderingContext2D, scale?: number, doc: MapDoc = this.doc): void {
     this.labels = drawNames(c, {
-      doc, view: this.view, W: this.W, H: this.H, fit: this.fit(), picked: scale ? null : this.picked, spots: this.tool === 'places', borders: this.bordersOn, landOf: this.ink.landOf, scale,
+      doc, view: this.view, W: this.W, H: this.H, fit: this.fit(), picked: scale ? null : this.altOn ? { id: this.altOn } : this.picked, spots: this.tool === 'places', borders: this.bordersOn, everyBorder: this.tool === 'borders', landOf: this.ink.landOf, scale,
     });
   }
   /** Notes that aren't on a named place; ones close together share a tag. */
@@ -1002,6 +1032,7 @@ export class MapEngine {
     this.say(TIPS[tool]);
   }
   choose(p: Picked): void {
+    if (p?.kind !== 'border' || !this.picked || this.picked.id !== p.id) this.o.borderDraw = 'new';
     this.picked = p;
     this.redrawTop();
     this.emit();
@@ -1030,14 +1061,14 @@ export class MapEngine {
     this.file.redo();
   }
   /** One change to the lists or settings, with its own undo step. */
-  edit(change: () => void, redraw = true): void {
+  edit(change: () => void, redraw = true, sameLand = false): void {
     if (this.hooks.readOnly) return;
     this.endText();
     this.file.begin();
     change();
     if (redraw) {
       this.world.blocks();
-      this.ink.changed();
+      this.ink.changed(undefined, sameLand);
     }
     this.file.end(this);
   }
@@ -1581,7 +1612,9 @@ export class MapEngine {
   // Places, borders and notes
 
   private hit(x: number, y: number): Hit | null {
-    const l = this.labels.find(({ b }) => x > b[0] - 4 && x < b[0] + b[2] + 4 && y > b[1] - 4 && y < b[1] + b[3] + 6);
+    // The borders tool only takes hold of the names of borders, also where they lie under others.
+    const l = this.labels.find(({ b, hit }) => (this.tool !== 'borders' || hit.kind === 'border') && x > b[0] - 4 && x < b[0] + b[2] + 4 && y > b[1] - 4 && y < b[1] + b[3] + 6);
+    if (this.tool === 'borders') return l?.hit ?? null;
     if (l && l.hit.kind !== 'border') return l.hit;
     let near = 17;
     let best: MapPin[] | null = null;
@@ -1627,29 +1660,91 @@ export class MapEngine {
     this.edit(() => this.file.set({ places: this.doc.places.filter((p) => p.id !== id), notes: this.doc.notes.map((n) => (n.place === id ? withoutPlace(n) : n)) }), false);
   }
   updateBorder(id: string, change: Partial<MapBorder>): void {
-    this.edit(() => this.file.set({ borders: this.doc.borders.map((b) => (b.id === id ? { ...b, ...change } : b)) }));
+    this.edit(() => this.file.set({ borders: this.doc.borders.map((b) => (b.id === id ? { ...b, ...change } : b)) }), true, true);
   }
+  private readonly dry = (x: number, y: number): boolean => this.world.isLand(x, y);
   /** The outline, up to the coast and to these borders. */
-  private fitted(line: number[][], coast: boolean, others: readonly MapBorder[], reach = this.world.w / 110): number[][] | null {
-    return fitBorder(line, { isLand: (x, y) => this.world.isLand(x, y), coast, others, reach });
+  private fitted(line: number[][] | Shape, coast: boolean, others: readonly MapBorder[], reach = this.world.w / 110): Shape | null {
+    return fitBorder(line, { isLand: this.dry, coast, others, reach });
+  }
+  /** A border with another outline; its name stays where it was put, as long as that is inside. */
+  private reshaped(b: MapBorder, shape: Shape): MapBorder {
+    const { more: _more, at, ...rest } = b;
+    return { ...rest, ...shape, ...(at && insideBorder(shape, ...at) ? { at } : {}) };
   }
   borderCoast(b: MapBorder, on: boolean): void {
-    this.updateBorder(b.id, on ? { coast: true, p: this.fitted(b.p, true, this.doc.borders.filter((q) => q.id !== b.id)) ?? b.p } : { coast: undefined });
+    if (!on) return this.updateBorder(b.id, { coast: undefined });
+    const shape = this.fitted(b, true, this.doc.borders.filter((q) => q.id !== b.id));
+    this.edit(() => this.file.set({ borders: this.doc.borders.map((q) => (q.id === b.id ? { ...(shape ? this.reshaped(b, shape) : b), coast: true } : q)) }), true, true);
   }
   /** Every border that still ends at the water, largest first. */
   allToCoast(): void {
-    const list = this.doc.borders.filter((b) => !b.coast).sort((a, b) => polygonArea(b.p) - polygonArea(a.p));
+    const list = this.doc.borders.filter((b) => !b.coast).sort((a, b) => borderArea(b) - borderArea(a));
     let all = this.doc.borders;
     for (const b of list) {
-      const p = this.fitted(b.p, true, all.filter((q) => q.id !== b.id)) ?? b.p;
-      all = all.map((q) => (q.id === b.id ? { ...q, coast: true, p } : q));
+      const shape = this.fitted(b, true, all.filter((q) => q.id !== b.id));
+      all = all.map((q) => (q.id === b.id ? { ...(shape ? this.reshaped(b, shape) : b), coast: true } : q));
     }
-    this.edit(() => this.file.set({ borders: all }));
+    this.edit(() => this.file.set({ borders: all }), true, true);
+  }
+  /** With the wash inside or without, for every border. */
+  shadeAll(on: boolean): void {
+    this.edit(() => this.file.set({ borders: this.doc.borders.map(({ plain: _plain, ...b }) => (on ? b : { ...b, plain: true })) }), true, true);
+  }
+
+  // Changing the shape of a border (0.40)
+
+  /** The border that Alt was pressed over. */
+  altOn: string | null = null;
+  private focusOn(b: MapBorder | null): void {
+    this.altOn = b?.id ?? null;
+    if (b) this.say(`${b.name}: drag with the left mouse button to add land, with the right one to take it away.`);
+    this.redrawTop();
+    this.emit();
+  }
+  /** The smallest border at this point, or the chosen one when it is there too. */
+  private borderUnder(x: number, y: number): MapBorder | null {
+    const all = bordersAt(this.doc.borders, ...this.toMap(x, y));
+    return all.find((b) => this.picked?.kind === 'border' && b.id === this.picked.id) ?? all.pop() ?? null;
+  }
+  private startShape(e: PointerEvent, base: Gesture, p: { x: number; y: number }): boolean {
+    let shape: Gesture['shape'];
+    if (e.altKey && (e.button === 0 || e.button === 2)) {
+      if (!this.altOn) this.focusOn(this.borderUnder(p.x, p.y));
+      if (!this.altOn) {
+        this.say('Hold Alt while the pointer is on the border you want to change.');
+        this.gesture = { ...base, kind: 'borders' };
+        return true;
+      }
+      shape = { id: this.altOn, how: e.button === 0 ? 'add' : 'cut' };
+    } else if (e.button === 0 && this.o.borderDraw !== 'new' && this.picked?.kind === 'border' && this.hit(p.x, p.y)?.kind !== 'border') shape = { id: this.picked.id, how: this.o.borderDraw };
+    if (!shape) return false;
+    this.endText();
+    this.gesture = { ...base, kind: 'borders', shape };
+    const at = this.toMap(p.x, p.y);
+    this.edgeLines = null;
+    this.live = [this.edgeNear(at) ?? at];
+    return true;
+  }
+  private endShape({ id, how }: NonNullable<Gesture['shape']>): void {
+    const l = this.live!;
+    this.live = null;
+    const b = this.doc.borders.find((q) => q.id === id);
+    if (!b || l.length < 3) return;
+    const z = Math.max(this.view.z, this.fit());
+    const p = simplify(resample(chaikin(relax(l, 2), 2), 5 / z), 0.6 / z);
+    if (polygonArea(p) * z ** 2 < 120) return this.say('Draw around the land you mean and let go near where you started.');
+    const out = reshapeBorder(b, p, how, { isLand: this.dry, others: this.doc.borders, reach: 12 / z });
+    if (!out.size) return this.say(how === 'add' ? `${b.name} already covers this area.` : `${b.name} doesn’t reach there.`);
+    if (out.get(id) === null) return this.say(`Nothing would be left of ${b.name}. To remove it, choose it and press Delete.`);
+    this.edit(() => this.file.set({ borders: this.doc.borders.map((q) => { const s = out.get(q.id); return s ? this.reshaped(q, s) : q; }) }), true, true);
+    const others = this.doc.borders.filter((q) => q.id !== id && out.has(q.id)).map((q) => q.name);
+    if (others.length) this.say(`Also changed: ${others.slice(0, 4).join(', ')}${others.length > 4 ? ` and ${others.length - 4} more` : ''}.`);
   }
   removeBorder(id: string): void {
     this.picked = null;
     this.card = null;
-    this.edit(() => this.file.set({ borders: this.doc.borders.filter((b) => b.id !== id) }));
+    this.edit(() => this.file.set({ borders: this.doc.borders.filter((b) => b.id !== id) }), true, true);
   }
 
   // Text
@@ -1829,6 +1924,7 @@ export class MapEngine {
       return;
     }
     this.closeCard();
+    if (this.tool === 'borders' && !this.throwing && !this.hooks.readOnly && !this.space && this.startShape(e, base, p)) return this.redrawTop();
     if (e.button !== 0 || this.space || this.tool === 'look') {
       this.gesture = base;
       this.top.style.cursor = 'grabbing';
@@ -1853,7 +1949,10 @@ export class MapEngine {
       this.stampAt(p.x, p.y, true);
     } else if (this.tool === 'quill' || (this.tool === 'water' && this.o.water === 'draw') || this.tool === 'borders' || (this.tool === 'roads' && this.o.roadMode === 'draw')) {
       const h = this.tool === 'borders' ? this.hit(p.x, p.y) : null;
-      if (h?.kind === 'border') g.drag = { list: 'borders', id: h.border.id };
+      if (h?.kind === 'border') {
+        g.drag = { list: 'borders', id: h.border.id };
+        g.name = h.at;
+      }
       else {
         const at = this.toMap(p.x, p.y);
         this.edgeLines = null;
@@ -1902,7 +2001,7 @@ export class MapEngine {
     }
     this.redrawTop();
     if (!g) {
-      if (!this.busy) this.top.style.cursor = this.tool === 'look' ? (this.hit(p.x, p.y) ? 'pointer' : 'grab') : this.tool === 'text' ? this.textCursor(p.x, p.y) : this.tool === 'stamps' && this.o.stampMode === 'change' ? (this.stampUnder(p.x, p.y) ? 'move' : 'default') : 'crosshair';
+      if (!this.busy) this.top.style.cursor = this.tool === 'look' ? (this.hit(p.x, p.y) ? 'pointer' : 'grab') : this.tool === 'text' ? this.textCursor(p.x, p.y) : this.tool === 'stamps' && this.o.stampMode === 'change' ? (this.stampUnder(p.x, p.y) ? 'move' : 'default') : this.tool === 'borders' && !this.altOn && this.hit(p.x, p.y)?.kind === 'border' ? 'move' : 'crosshair';
       return;
     }
     if (!g.moved && Math.hypot(p.x - g.x, p.y - g.y) > 5) g.moved = true;
@@ -1924,12 +2023,12 @@ export class MapEngine {
       this.stampAt(p.x, p.y, false);
     } else if (this.live) {
       let q = this.toMap(p.x, p.y);
-      if (g.kind === 'borders' && this.o.borderClear) q = this.edgeNear(q) ?? q;
+      if (g.kind === 'borders' && (this.o.borderClear || g.shape)) q = this.edgeNear(q) ?? q;
       const l = this.live[this.live.length - 1];
       if (Math.hypot(q[0] - l[0], q[1] - l[1]) * this.view.z > 3) this.live.push(q);
     } else if (g.handle) {
       if (g.moved) this.dragHandle(g.handle, p, e.shiftKey);
-    } else if (g.drag && g.drag.list !== 'borders' && g.moved) this.dragItem(g.drag, (p.x - g.lx) / this.view.z, (p.y - g.ly) / this.view.z);
+    } else if (g.drag && g.moved) this.dragItem(g.drag, (p.x - g.lx) / this.view.z, (p.y - g.ly) / this.view.z);
     g.lx = p.x;
     g.ly = p.y;
   }
@@ -1940,7 +2039,15 @@ export class MapEngine {
   }
   private dragItem(d: NonNullable<Gesture['drag']>, dx: number, dy: number): void {
     if (!this.file.editing) this.file.begin();
-    if (d.list === 'texts') this.file.set({ texts: this.doc.texts.map((t) => (t.id === d.id ? { ...t, x: clamp(t.x + dx, 0, this.world.w), y: clamp(t.y + dy, 0, this.world.h) } : t)) });
+    if (d.list === 'borders') {
+      // A name stays inside its border.
+      const g = this.gesture;
+      const b = this.doc.borders.find((q) => q.id === d.id);
+      if (!g?.name || !b) return;
+      g.name = [g.name[0] + dx, g.name[1] + dy];
+      const at: Pt = [...g.name];
+      if (insideBorder(b, ...at)) this.file.set({ borders: this.doc.borders.map((q) => (q === b ? { ...b, at } : q)) });
+    } else if (d.list === 'texts') this.file.set({ texts: this.doc.texts.map((t) => (t.id === d.id ? { ...t, x: clamp(t.x + dx, 0, this.world.w), y: clamp(t.y + dy, 0, this.world.h) } : t)) });
     else if (d.list === 'stamps') {
       const s = this.doc.stamps.find((q) => q.id === d.id);
       if (s) this.updateStamp(s.id, { x: s.x + dx, y: s.y + dy }, true);
@@ -1991,8 +2098,11 @@ export class MapEngine {
     if (this.stroke) this.endStroke();
     if (g.kind === 'roads' && this.o.roadMode !== 'draw') this.roadClick(p.x, p.y);
     if (g.kind === 'water' && !g.moved && (this.o.water === 'spring' || this.o.water === 'remove')) this.waterClick(p.x, p.y);
-    if (this.live) this.endLine();
-    if (g.kind === 'borders' && g.drag) this.choose({ kind: 'border', id: g.drag.id });
+    if (this.live) g.shape ? this.endShape(g.shape) : this.endLine();
+    if (g.kind === 'borders' && g.drag) {
+      if (this.file.editing) this.file.end(this);
+      else this.choose({ kind: 'border', id: g.drag.id });
+    }
     if (g.kind === 'places' || g.kind === 'notes') this.endPlace(g, p);
     if (g.kind === 'stamps' && g.drag && this.file.editing) {
       this.world.blocks();
@@ -2057,7 +2167,7 @@ export class MapEngine {
       if (polygonArea(p) * view.z ** 2 < 900) return this.say('Draw around an area and let go near where you started.');
       const fitted = this.fitted(p, o.borderCoast, o.borderClear ? this.doc.borders : [], 16 / Math.max(view.z, this.fit()));
       if (!fitted) return this.say('Other borders already cover this area. Turn off “Stop at other borders” to draw over them.');
-      const b: MapBorder = { id: newMapId(), name: 'New border', p: fitted, c: o.border, ...(o.borderCoast ? { coast: true } : {}) };
+      const b: MapBorder = { id: newMapId(), name: 'New border', ...fitted, c: o.border, ...(o.borderCol ? { col: o.borderCol } : {}), ...(o.borderCoast ? { coast: true } : {}), ...(o.borderShade ? {} : { plain: true }) };
       this.edit(() => this.file.set({ borders: [...this.doc.borders, b] }));
       this.picked = { kind: 'border', id: b.id };
       return this.openCard({ kind: 'border', id: b.id, at: polygonMiddle(b.p) });
@@ -2189,6 +2299,23 @@ export class MapEngine {
   }
 }
 
+/** Beside the pointer: land is added or taken away. */
+function sign(c: CanvasRenderingContext2D, x: number, y: number, add: boolean): void {
+  c.save();
+  c.fillStyle = add ? '#2f6b3c' : RED;
+  c.strokeStyle = '#fff';
+  c.lineWidth = 2;
+  c.beginPath();
+  c.arc(x, y, 9, 0, 7);
+  c.fill();
+  c.stroke();
+  c.beginPath();
+  c.moveTo(x - 4, y);
+  c.lineTo(x + 4, y);
+  if (add) c.moveTo(x, y - 4), c.lineTo(x, y + 4);
+  c.stroke();
+  c.restore();
+}
 function withoutPlace(n: MapPin): MapPin {
   const { place: _place, ...rest } = n;
   return rest;

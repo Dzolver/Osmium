@@ -1,12 +1,13 @@
 /** The names on a map: places, borders, and the signs beside them (0.30). */
 import { spotOf } from '../../shared/map/locations';
-import { clamp, polygonArea, polygonMiddle, type Pt } from '../../shared/map/mapMath';
+import { borderArea, ringsOf } from '../../shared/map/borderFit';
+import { clamp, polygonMiddle, type Pt } from '../../shared/map/mapMath';
 import { type MapBorder, type MapDoc, type MapPin, type MapPlace } from '../../shared/map/mapTypes';
 import type { MapView2D } from './paint';
 import { drawTexts } from './drawText';
-import { groundOf, styleOf, STYLES, type StyleLook } from './styles';
+import { borderInk, groundOf, styleOf, STYLES, type StyleLook } from './styles';
 
-export type Hit = { kind: 'place'; place: MapPlace } | { kind: 'badge'; place: MapPlace } | { kind: 'border'; border: MapBorder } | { kind: 'pins'; pins: MapPin[] };
+export type Hit = { kind: 'place'; place: MapPlace } | { kind: 'badge'; place: MapPlace } | { kind: 'border'; border: MapBorder; at?: Pt } | { kind: 'pins'; pins: MapPin[] };
 export type Box = [number, number, number, number];
 export interface Label {
   b: Box;
@@ -23,6 +24,8 @@ export interface NamesInput {
   /** Mark where each place is. */
   spots: boolean;
   borders: boolean;
+  /** Also names of borders without room, so that they can be moved. */
+  everyBorder?: boolean;
   /** The largest piece of land in a border, where its name goes. */
   landOf?: (b: MapBorder) => number[][] | undefined;
   /** Set when drawing a picture file. */
@@ -41,20 +44,24 @@ export function drawNames(c: CanvasRenderingContext2D, o: NamesInput): Label[] {
   const toScreen = (x: number, y: number): Pt => [(x - view.x) * view.z, (y - view.y) * view.z];
   const chosen = (id: string) => pick?.id === id;
   const free = (b: Box) => !labels.some((l) => l.b[0] < b[0] + b[2] && l.b[0] + l.b[2] > b[0] && l.b[1] < b[1] + b[3] && l.b[1] + l.b[3] > b[1]);
-  const borderNames = () => {
+  const borderNames = (put: boolean) => {
     for (const b of doc.borders) {
+      // Names that someone put somewhere come first, and always.
+      if (Boolean(b.at) !== put) continue;
       if (!o.borders && !chosen(b.id)) continue;
-      const [mx, my] = polygonMiddle(o.landOf?.(b) ?? b.p);
+      const [mx, my] = b.at ?? polygonMiddle(o.landOf?.(b) ?? b.p);
       const [x, y] = toScreen(mx, my);
-      const room = Math.sqrt(polygonArea(b.p)) * view.z;
+      const room = Math.sqrt(borderArea(b)) * view.z;
       const on = chosen(b.id);
       if (on) {
-        c.strokeStyle = (look.borders[b.c] ?? look.borders[0]);
+        c.strokeStyle = borderInk(look, b);
         c.globalAlpha = 0.85;
         c.lineWidth = 3;
         c.beginPath();
-        b.p.forEach((q, i) => (i ? c.lineTo(...toScreen(q[0], q[1])) : c.moveTo(...toScreen(q[0], q[1]))));
-        c.closePath();
+        for (const r of ringsOf(b)) {
+          r.forEach((q, i) => (i ? c.lineTo(...toScreen(q[0], q[1])) : c.moveTo(...toScreen(q[0], q[1]))));
+          c.closePath();
+        }
         c.stroke();
         c.globalAlpha = 1;
       }
@@ -66,17 +73,18 @@ export function drawNames(c: CanvasRenderingContext2D, o: NamesInput): Label[] {
       let box: Box | null = null;
       for (const dy of [0, s * 1.7, -s * 1.7, s * 3.2, -s * 3.2]) {
         const t: Box = [x - w / 2 - 4, y + dy - s, w + 8, s * 1.4];
-        if (on || free(t)) {
+        if (on || put || free(t)) {
           box = t;
           break;
         }
       }
+      if (!box && o.everyBorder) box = [x - w / 2 - 4, y - s, w + 8, s * 1.4];
       if (box) {
-        labels.push({ b: box, hit: { kind: 'border', border: b } });
+        labels.push({ b: box, hit: { kind: 'border', border: b, at: [mx, my + (box[1] + s - y) / view.z] } });
         c.strokeStyle = `rgba(${halo},.7)`;
         c.lineWidth = Math.max(3, s * 0.2);
         c.strokeText(b.name, x, box[1] + s);
-        c.fillStyle = (look.borders[b.c] ?? look.borders[0]);
+        c.fillStyle = borderInk(look, b);
         c.fillText(b.name, x, box[1] + s);
       }
       c.letterSpacing = '0px';
@@ -105,11 +113,12 @@ export function drawNames(c: CanvasRenderingContext2D, o: NamesInput): Label[] {
     (a, b) => Number(chosen(b.id)) - Number(chosen(a.id)) || Number(Boolean(b.map)) - Number(Boolean(a.map)) || b.r - a.r || Number(notes.has(b.id)) - Number(notes.has(a.id))
   );
   // Large places first, then the names of borders, then everything smaller.
+  borderNames(true);
   let borders = false;
   for (const p of order) {
     if (!borders && p.r < 3 && !p.map && !chosen(p.id)) {
       borders = true;
-      borderNames();
+      borderNames(false);
     }
     const [x, y] = toScreen(p.x, p.y);
     const s = [0, 15, 19, 27][p.r] * big;
@@ -132,7 +141,7 @@ export function drawNames(c: CanvasRenderingContext2D, o: NamesInput): Label[] {
     if (p.map) sign(c, x - w / 2 + s * 0.45, y - s * 0.32, s * 0.86, look);
     if (badge) tag(c, x + w / 2 + 14, y - s * 0.32, count);
   }
-  if (!borders) borderNames();
+  if (!borders) borderNames(false);
   return labels;
 }
 
