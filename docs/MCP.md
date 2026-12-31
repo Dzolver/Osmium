@@ -71,7 +71,7 @@ Claude can never modify the hidden `.osmium/` folder (vault config, ownership, h
 | `osmium_gallery` | read / ui | List images and shown maps with the notes that use them; open the Gallery focused on one |
 | `osmium_graph_settings` | read / ui | Colour groups, node/label/link look, opacity, physics presets, saved views — applied live |
 | `osmium_find_empty_notes` | read | Notes with no text (empty or only a title), with backlink counts, for cleaning up |
-| `osmium_appearance` | ui | Flat / Frosted Glass / E-ink, glass colours, E-ink brightness, color theme, logo in color, interface size, default note font, text styles, note margins |
+| `osmium_appearance` | ui | Flat / Frosted Glass / E-ink, glass colours, E-ink brightness, color theme, logo in color, interface size, default note font, text styles, note margins, page of books |
 | `osmium_chronology_summary` | read | Compact timeline overview: calendar, eras, events, metrics, one short line per dated note with filled/hollow era marks |
 | `osmium_find_gaps` | read | Notes alive in an era with no milestone there (e.g. crops in the Second Age), grouped and capped |
 | `osmium_timeline_query` | read | Timeline query language: `tag:` `era:` `event:` `hollow` `population:>3000` `allied:[[Iron Pact]]` `@ 1300..1400` |

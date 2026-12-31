@@ -41,6 +41,8 @@ Lists can also fill themselves in from your notes: see [LISTS.md](LISTS.md).
 
 ## Text styles and margins
 
+Chapters of books have a page of their own, see [BOOKS.md](BOOKS.md).
+
 **Settings → Notes** sets, for every note:
 
 - **Space around the text:** left, right, top and bottom, and the longest line. The defaults are 32 px around and lines of up to 700 px, with extra space at the bottom so you can scroll past the end.

@@ -5,7 +5,7 @@ import { usePage } from '../../paper/usePage';
 import '../../paper/paper.css';
 import { extractFrontmatter } from '../../../shared/parser/markdownParser';
 import { setFrontmatter } from '../../../shared/parser/frontmatterEdit';
-import { AlertTriangle, FileDown, ListOrdered, Maximize2, Minimize2, Quote, Scissors, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, FileDown, ListOrdered, Maximize2, NotebookText, Minimize2, Quote, Scissors, SlidersHorizontal } from 'lucide-react';
 import type {
   EditorViewMode,
   ParsedNote,
@@ -25,6 +25,8 @@ import {
   resolveWhen,
   type ChronologyIndex,
 } from '../../../shared/chronology/chronology';
+import { bookPageVars, cleanBookPage, DEFAULT_BOOK_PAGE, type BookPage } from '../../../shared/book/page';
+import { PageSettings } from '../../book/PageSettings';
 import { BookRail } from '../../book/BookRail';
 import type { BookActions } from '../../book/useBooks';
 import type { Book } from '../../../shared/book/book';
@@ -49,6 +51,8 @@ interface NoteWorkspaceProps {
   /** The book this note is a chapter of (0.33). */
   book?: Book | null;
   bookActions?: BookActions;
+  bookPage?: BookPage;
+  onBookPage?: (p: BookPage) => void;
   onShowShelf?: () => void;
   onExportBook?: (b: Book) => void;
   /** Only the page: panels around it are hidden. */
@@ -100,6 +104,8 @@ interface NoteWorkspaceProps {
 export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   book = null,
   bookActions,
+  bookPage = DEFAULT_BOOK_PAGE,
+  onBookPage,
   onShowShelf,
   onExportBook,
   focused = false,
@@ -288,6 +294,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
   useEffect(() => setRailOver(false), [notePath, tight]);
   const [smart, setSmart] = useState(() => remembered('osmium.book.smart', true));
   const [details, setDetails] = useState(false);
+  const [pageOpen, setPageOpen] = useState(false);
   const chapter = book?.chapters.find((c) => c.path === notePath) ?? null;
   const go = (step: 1 | -1) => {
     const next = book?.chapters[(chapter?.number ?? 0) - 1 + step];
@@ -302,9 +309,13 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
     }
   };
 
+  // The page of a book has its own zoom; the text size of notes doesn't change it.
+  const textZoom = chapter ? 1 : editorZoom;
+  const zoomBy = chapter ? (d: number) => onBookPage?.(cleanBookPage({ ...bookPage, zoom: bookPage.zoom + d })) : adjustZoom;
+
   const page = (
     <div
-      className={chapter ? `chapter-pane${focused ? ' focused' : ''}` : undefined}
+      className={chapter ? `chapter-pane${focused ? ' focused' : ''}${bookPage.guides ? ' guides' : ''}` : undefined}
       style={
         {
           display: 'flex',
@@ -313,6 +324,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           minWidth: 0,
           minHeight: 0,
           ...(noteFont ? { '--note-font': noteFont.stack } : {}),
+          ...(chapter ? bookPageVars(bookPage) : {}),
         } as React.CSSProperties
       }
     >
@@ -324,11 +336,13 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
             <>
               <button type="button" className="icon-btn" aria-label="Cut out the selected passage" title="Move the selected passage to “Cut passages”" disabled={readOnly || viewMode !== 'live'} onMouseDown={(e) => e.preventDefault()} onClick={() => void bookActions?.cutOut(book, notePath)}><Scissors size={16} /></button>
               <button type="button" className={`icon-btn${smart ? ' active' : ''}`} aria-pressed={smart} aria-label="Curly quotes and long dashes" title="Curly quotes and long dashes while typing" onClick={() => keep('osmium.book.smart', setSmart)(!smart)}><Quote size={16} /></button>
+              <button type="button" data-page-settings className={`icon-btn${pageOpen ? ' active' : ''}`} aria-expanded={pageOpen} aria-label="Page: margins, line spacing and text size" title="Margins, line spacing and text size" onClick={() => setPageOpen((v) => !v)}><NotebookText size={16} /></button>
               <button type="button" className={`icon-btn${details ? ' active' : ''}`} aria-pressed={details} aria-label="Details" title="Tags, dates and other details" onClick={() => setDetails((v) => !v)}><SlidersHorizontal size={16} /></button>
               <button type="button" className="icon-btn" aria-label="Export the book" title="Export the book" onClick={() => onExportBook?.(book)}><FileDown size={16} /></button>
             </>
           )}
           <span>{(parsedNote?.wordCount ?? 0).toLocaleString()} words</span>
+          {pageOpen && !focused && <PageSettings page={bookPage} onChange={(p) => onBookPage?.(p)} onClose={() => setPageOpen(false)} />}
         </div>
       )}
       <NoteToolbar
@@ -409,8 +423,8 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           content={content}
           entries={entries}
           notes={notes}
-          editorZoom={editorZoom}
-          onZoomDelta={adjustZoom}
+          editorZoom={textZoom}
+          onZoomDelta={zoomBy}
           onNavigateLink={onNavigateLink}
         />
       ) : viewMode === 'reading' ? (
@@ -419,8 +433,8 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           content={content}
           entries={entries}
           notes={notes}
-          editorZoom={editorZoom}
-          onZoomDelta={adjustZoom}
+          editorZoom={textZoom}
+          onZoomDelta={zoomBy}
           onNavigateLink={onNavigateLink}
         />
       ) : (
@@ -431,7 +445,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           content={content}
           mode={viewMode}
           themeMode={themeMode}
-          editorZoom={editorZoom}
+          editorZoom={textZoom}
           entries={entries}
           notes={notes}
           allTags={allTags}
@@ -446,7 +460,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
           onUnlockSelection={onUnlockSelection}
           onLockedEditBlocked={onLockedEditBlocked}
           onSyncError={onSyncError}
-          onZoomDelta={adjustZoom}
+          onZoomDelta={zoomBy}
           onChange={onChangeContent}
           onNavigateLink={onNavigateLink}
           chronologyIndex={chronologyIndex}
@@ -513,7 +527,7 @@ export const NoteWorkspace: React.FC<NoteWorkspaceProps> = ({
         />
         <span className="count">
           {(parsedNote?.wordCount ?? 0).toLocaleString()} words
-          {editorZoom !== 1 && `, text at ${Math.round(editorZoom * 100)}%`}
+          {(chapter ? bookPage.zoom : editorZoom) !== 1 && `, ${chapter ? 'page' : 'text'} at ${Math.round((chapter ? bookPage.zoom : editorZoom) * 100)}%`}
         </span>
       </div>
     </div>

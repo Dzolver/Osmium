@@ -2,6 +2,8 @@
  * The map on screen (0.30): what is drawn, the tools under the pointer, and the journey from one map
  * to the next. React shows the panels around it (MapView.tsx) and reads the state from here.
  */
+import { drawFinished, pictureWidth } from './mapPicture';
+import { fitBorder, Lines } from '../../shared/map/borderFit';
 import { bordersAt, locationTag, mapName, pinNames, spotOf } from '../../shared/map/locations';
 import { newMapId } from '../../shared/map/mapDoc';
 import { chaikin, clamp, polygonArea, polygonMiddle, relax, resample, simplify, step, type Pt } from '../../shared/map/mapMath';
@@ -79,6 +81,9 @@ export interface MapOptions {
   gap: number;
   pen: number;
   border: number;
+  /** New borders reach to the coast and run along it; they end at borders that are there already (0.39). */
+  borderCoast: boolean;
+  borderClear: boolean;
   /** The note to put on the map with the next click. */
   note: string | null;
   /** How new text looks; the last one written. */
@@ -87,7 +92,7 @@ export interface MapOptions {
   textSize: number;
 }
 const options: MapOptions = {
-  count: 24, size: 50, spread: 55, brush: 70, raise: true, landShape: 'rough', terrainShape: 'rough', paintShape: 'smooth', terrain: 'hills', force: 50, level: 50, water: 'lake', paint: 'forest', road: 'road', roadMode: 'find', stamp: 'Cottage', stampMode: 'one', stampSize: 38, stampFlip: false, stampTint: 0, stampTurn: 0, gap: 45, pen: 4, border: 0, note: null, text: { ...TEXT_DEFAULT, h: '#f3e6c8' }, textSize: 44,
+  count: 24, size: 50, spread: 55, brush: 70, raise: true, landShape: 'rough', terrainShape: 'rough', paintShape: 'smooth', terrain: 'hills', force: 50, level: 50, water: 'lake', paint: 'forest', road: 'road', roadMode: 'find', stamp: 'Cottage', stampMode: 'one', stampSize: 38, stampFlip: false, stampTint: 0, stampTurn: 0, gap: 45, pen: 4, border: 0, borderCoast: true, borderClear: true, note: null, text: { ...TEXT_DEFAULT, h: '#f3e6c8' }, textSize: 44,
 };
 
 export type Picked = { kind: 'place' | 'border' | 'pin' | 'text' | 'stamp'; id: string } | null;
@@ -729,7 +734,7 @@ export class MapEngine {
   /** Names of borders and places. `scale` is set when drawing the picture file. */
   private names(c: CanvasRenderingContext2D, scale?: number, doc: MapDoc = this.doc): void {
     this.labels = drawNames(c, {
-      doc, view: this.view, W: this.W, H: this.H, fit: this.fit(), picked: scale ? null : this.picked, spots: this.tool === 'places', borders: this.bordersOn, scale,
+      doc, view: this.view, W: this.W, H: this.H, fit: this.fit(), picked: scale ? null : this.picked, spots: this.tool === 'places', borders: this.bordersOn, landOf: this.ink.landOf, scale,
     });
   }
   /** Notes that aren't on a named place; ones close together share a tag. */
@@ -1624,6 +1629,23 @@ export class MapEngine {
   updateBorder(id: string, change: Partial<MapBorder>): void {
     this.edit(() => this.file.set({ borders: this.doc.borders.map((b) => (b.id === id ? { ...b, ...change } : b)) }));
   }
+  /** The outline, up to the coast and to these borders. */
+  private fitted(line: number[][], coast: boolean, others: readonly MapBorder[], reach = this.world.w / 110): number[][] | null {
+    return fitBorder(line, { isLand: (x, y) => this.world.isLand(x, y), coast, others, reach });
+  }
+  borderCoast(b: MapBorder, on: boolean): void {
+    this.updateBorder(b.id, on ? { coast: true, p: this.fitted(b.p, true, this.doc.borders.filter((q) => q.id !== b.id)) ?? b.p } : { coast: undefined });
+  }
+  /** Every border that still ends at the water, largest first. */
+  allToCoast(): void {
+    const list = this.doc.borders.filter((b) => !b.coast).sort((a, b) => polygonArea(b.p) - polygonArea(a.p));
+    let all = this.doc.borders;
+    for (const b of list) {
+      const p = this.fitted(b.p, true, all.filter((q) => q.id !== b.id)) ?? b.p;
+      all = all.map((q) => (q.id === b.id ? { ...q, coast: true, p } : q));
+    }
+    this.edit(() => this.file.set({ borders: all }));
+  }
   removeBorder(id: string): void {
     this.picked = null;
     this.card = null;
@@ -1832,7 +1854,11 @@ export class MapEngine {
     } else if (this.tool === 'quill' || (this.tool === 'water' && this.o.water === 'draw') || this.tool === 'borders' || (this.tool === 'roads' && this.o.roadMode === 'draw')) {
       const h = this.tool === 'borders' ? this.hit(p.x, p.y) : null;
       if (h?.kind === 'border') g.drag = { list: 'borders', id: h.border.id };
-      else this.live = [this.toMap(p.x, p.y)];
+      else {
+        const at = this.toMap(p.x, p.y);
+        this.edgeLines = null;
+        this.live = [(this.tool === 'borders' && this.o.borderClear && this.edgeNear(at)) || at];
+      }
     } else if (this.tool === 'places' || this.tool === 'notes') {
       const h = this.o.note && this.tool === 'notes' ? null : this.hit(p.x, p.y);
       if (this.tool === 'places' && (h?.kind === 'place' || h?.kind === 'badge')) {
@@ -1897,7 +1923,8 @@ export class MapEngine {
       if (Math.hypot(p.x - g.lx, p.y - g.ly) <= 6) return;
       this.stampAt(p.x, p.y, false);
     } else if (this.live) {
-      const q = this.toMap(p.x, p.y);
+      let q = this.toMap(p.x, p.y);
+      if (g.kind === 'borders' && this.o.borderClear) q = this.edgeNear(q) ?? q;
       const l = this.live[this.live.length - 1];
       if (Math.hypot(q[0] - l[0], q[1] - l[1]) * this.view.z > 3) this.live.push(q);
     } else if (g.handle) {
@@ -2004,6 +2031,17 @@ export class MapEngine {
     const max = (this.W / this.view.z) * 1.8;
     this.toss(this.toMap(p.x, p.y), s > max ? [(v[0] * max) / s, (v[1] * max) / s] : v);
   }
+  /** While a border is drawn, the line clings to the borders that are there. */
+  private edgeLines: { near: Lines; far: number } | null = null;
+  private edgeNear(q: Pt): Pt | null {
+    if (!this.edgeLines) {
+      const far = 11 / this.view.z;
+      const near = new Lines(far * 2);
+      if (this.bordersOn) for (const b of this.doc.borders) near.add(b.p);
+      this.edgeLines = { near, far };
+    }
+    return this.edgeLines.near.near(...q, this.edgeLines.far);
+  }
   private endLine(): void {
     const l = this.live!;
     this.live = null;
@@ -2017,7 +2055,9 @@ export class MapEngine {
     }
     if (this.tool === 'borders') {
       if (polygonArea(p) * view.z ** 2 < 900) return this.say('Draw around an area and let go near where you started.');
-      const b: MapBorder = { id: newMapId(), name: 'New border', p: simplify(p, 1.2 / Math.max(view.z, 0.3)), c: o.border };
+      const fitted = this.fitted(p, o.borderCoast, o.borderClear ? this.doc.borders : [], 16 / Math.max(view.z, this.fit()));
+      if (!fitted) return this.say('Other borders already cover this area. Turn off “Stop at other borders” to draw over them.');
+      const b: MapBorder = { id: newMapId(), name: 'New border', p: fitted, c: o.border, ...(o.borderCoast ? { coast: true } : {}) };
       this.edit(() => this.file.set({ borders: [...this.doc.borders, b] }));
       this.picked = { kind: 'border', id: b.id };
       return this.openCard({ kind: 'border', id: b.id, at: polygonMiddle(b.p) });
@@ -2112,50 +2152,21 @@ export class MapEngine {
   // ---- The whole map as a picture ----
 
   async picture(onShare: (done: number) => void): Promise<Uint8Array> {
-    const m = this.world;
-    const P = 960;
-    const out = document.createElement('canvas');
-    out.width = m.w;
-    out.height = m.h;
-    const x = out.getContext('2d')!;
-    const glc = document.createElement('canvas');
-    await ownStamps.load(this.doc.stamps.map((s) => s.n));
-    const paint = new Paint(glc);
-    const t = document.createElement('canvas');
-    t.width = t.height = P;
-    const tx = t.getContext('2d')!;
-    try {
-      paint.all(m);
-      const all = Math.ceil(m.w / P) * Math.ceil(m.h / P);
-      let n = 0;
-      for (let b = 0; b < m.h; b += P)
-        for (let a = 0; a < m.w; a += P) {
-          paint.draw(m, { x: a, y: b, z: 1 }, P, P, 1, 1, false);
-          x.drawImage(glc, a, b);
-          tx.setTransform(1, 0, 0, 1, 0, 0);
-          tx.clearRect(0, 0, P, P);
-          tx.setTransform(1, 0, 0, 1, -a, -b);
-          this.ink.draw(tx, a, b, a + P, b + P, 1, 1);
-          x.drawImage(t, a, b);
-          onShare(++n / all);
-          await sleep();
-          if (this.dead) throw new Error('The map was closed.');
-        }
-      const v = { ...this.view };
-      const tool = this.tool;
-      try {
-        Object.assign(this.view, { x: 0, y: 0, z: 1 });
-        this.tool = 'look';
-        this.names(x, 1.25);
-      } finally {
-        Object.assign(this.view, v);
-        this.tool = tool;
-        this.redrawTop();
-      }
-    } finally {
-      paint.dispose();
-    }
-    const blob = await new Promise<Blob | null>((r) => out.toBlob(r, 'image/jpeg', 0.93));
+    const make = (width: number) =>
+      drawFinished(this.world, this.doc, width, {
+        borders: this.bordersOn,
+        onShare: (done) => {
+          onShare(done);
+          return !this.dead;
+        },
+      });
+    const blobOf = (c: HTMLCanvasElement) => new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.93));
+    let blob = await blobOf(await make(pictureWidth(this.doc))).catch((err) => {
+      if (this.dead) throw err;
+      return null;
+    });
+    // A computer with little memory gets the size of the map itself.
+    blob ??= await blobOf(await make(this.doc.w));
     if (!blob) throw new Error('The picture could not be made.');
     return new Uint8Array(await blob.arrayBuffer());
   }

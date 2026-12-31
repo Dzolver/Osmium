@@ -11,7 +11,7 @@ import { lookOf, shownText } from '../../shared/sheet/grid';
 import { cellKey, type SheetBook } from '../../shared/sheet/model';
 import { parseSheetTarget, type CellRange } from '../../shared/sheet/refs';
 import { viewAt } from '../../shared/map/mapTime';
-import { drawWholeMap, mapArtReady } from '../map/mapPicture';
+import { drawFinished, mapArtReady, pictureWidth } from '../map/mapPicture';
 import { mapFontsReady } from '../map/drawText';
 import { watchSheet } from '../sheet/sheetStore';
 import { FONT_CATALOG, resolveFont, type FontOption } from '../../shared/fonts';
@@ -168,8 +168,8 @@ async function mapImage(path: string, id: string): Promise<Picture> {
   if (!all) throw new Error('This map can’t be read.');
   const doc = viewAt(all, null);
   await mapFontsReady(doc);
-  const c = document.createElement('canvas');
-  drawWholeMap(c, worldOf(doc), doc, 2200);
+  // Enough for a sheet of A3 at 300 dots per inch.
+  const c = await drawFinished(worldOf(doc), doc, Math.min(4960, pictureWidth(doc)), { edge: true });
   // The torn edges of old paper are see-through; JPEG would make them black.
   const g = c.getContext('2d')!;
   g.setTransform(1, 0, 0, 1, 0, 0);

@@ -23,6 +23,17 @@ Each chapter is a note of its own with the tag `chapter`. Nebulore numbers them.
 
 Drag chapters in the list to change their order. Right-click one to move it, join it with the one before or move it to the trash. The list also shows the words of each chapter, and of the whole book against its goal.
 
+## The page
+
+Chapters are written on a page with visible edges. Thin lines mark where the margins end. The **Page** button above the chapter sets, for all books:
+
+- text size and line spacing
+- the width of the page, and the side, top and bottom margins
+- the zoom of the whole page (also Ctrl + mouse wheel over it); line breaks stay the same
+- whether the lines of the margins are shown
+
+Notes keep their own margins, in Settings, Notes. The size of the interface doesn't change the page. In a narrow window the side margins shrink first, then the page a little; only after that lines break earlier.
+
 ## While you write
 
 - **Only the page** hides everything but the text.

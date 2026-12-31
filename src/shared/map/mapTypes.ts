@@ -67,6 +67,8 @@ export interface MapBorder extends Item {
   p: number[][];
   /** One of BORDER_COLORS. */
   c: number;
+  /** The line runs along the coast too (0.39); otherwise it ends at the water. */
+  coast?: boolean;
 }
 export interface MapInk extends Item {
   /** Width of the pen. */

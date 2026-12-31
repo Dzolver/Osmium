@@ -399,6 +399,53 @@ html[data-appearance='eink'] .book-cover.made {
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
+.chapter-bar {
+  position: relative;
+}
+.page-settings {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 12px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: min(390px, calc(100% - 24px));
+  box-sizing: border-box;
+  padding: 16px 18px;
+  font-size: 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
+}
+.page-settings > label {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr) 58px;
+  gap: 10px;
+  align-items: center;
+}
+.page-settings output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.page-settings-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 4px;
+}
+.page-settings-foot label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.page-settings p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
 .chapter-pane.focused > :is(.note-tools, .note-foot) {
   display: none;
 }
@@ -409,29 +456,97 @@ html[data-appearance='eink'] .book-cover.made {
   opacity: 1;
 }
 
+/* The page lies on a desk, so its edges show; thin lines mark where the margins end. */
+.chapter-pane .note-body {
+  --desk: color-mix(in srgb, #000 42%, var(--bg-editor));
+  --sheet: color-mix(in srgb, var(--text-primary) 4%, var(--bg-editor));
+  --sheet-line: color-mix(in srgb, var(--text-primary) 20%, transparent);
+  --guide: transparent;
+  --head: 6.6em;
+}
+html[data-mode='light'] .chapter-pane .note-body {
+  --desk: color-mix(in srgb, #000 9%, var(--bg-editor));
+  --sheet: var(--bg-editor);
+}
+html[data-appearance='eink'] .chapter-pane .note-body {
+  --desk: var(--bg-editor);
+  --sheet-line: var(--text-primary);
+}
+html[data-mode] .chapter-pane .note-body.on-paper {
+  --desk: transparent;
+  --sheet: transparent;
+}
+.chapter-pane.guides .note-body {
+  --guide: color-mix(in srgb, var(--text-primary) 17%, transparent);
+}
+html[data-appearance='eink'] .chapter-pane.guides .note-body {
+  --guide: var(--text-muted);
+}
+.editor-host.chapter .cm-content,
+.chapter-pane .note-page > .markdown-reading {
+  --edge: 1px;
+  box-sizing: border-box;
+  background:
+    linear-gradient(var(--guide) 0 0) calc(var(--bk-side) - 8px) 0 / var(--edge) 100% no-repeat,
+    linear-gradient(var(--guide) 0 0) calc(100% - var(--bk-side) + 8px) 0 / var(--edge) 100% no-repeat,
+    linear-gradient(var(--guide) 0 0) 0 var(--bk-top) / 100% var(--edge) no-repeat,
+    linear-gradient(var(--guide) 0 0) 0 calc(100% - var(--bk-bottom)) / 100% var(--edge) no-repeat,
+    var(--sheet);
+  border: 1px solid var(--sheet-line);
+  border-radius: 3px;
+}
 .editor-host.chapter .cm-content {
-  --note-width: 640px;
-  padding-top: 236px;
+  flex: 0 1 auto;
+  width: var(--bk-width);
+  max-width: calc(100% - 24px);
+  min-height: calc(100% - 48px);
+  /* Lines have 6px and 2px of their own. */
+  padding: calc(var(--bk-top) + var(--head)) calc(var(--bk-side) - 2px) var(--bk-bottom) calc(var(--bk-side) - 6px);
+  margin: 24px auto;
   /* Paragraphs are apart by a small gap, not a whole empty line */
   line-height: var(--ts-body-spacing, 1.7);
 }
+.editor-host.chapter :is(.cm-editor, .cm-scroller),
+.chapter-pane .note-page {
+  background: var(--desk) !important;
+}
 .editor-host.chapter .cm-scroller {
   font-family: var(--note-font, 'Literata', Georgia, serif) !important;
-  font-size: 1.1em !important;
+}
+.chapter-pane .note-page {
+  padding: 24px 12px !important;
+}
+.chapter-pane .note-page > .markdown-reading {
+  width: var(--bk-width);
+  max-width: 100% !important;
+  min-height: 100%;
+  padding: var(--bk-top) var(--bk-side) var(--bk-bottom);
+  font-family: var(--note-font, 'Literata', Georgia, serif);
+}
+.chapter-pane .osmium-book-spread {
+  max-width: calc(1360 * var(--bk));
+}
+.chapter-pane .osmium-book-page {
+  padding: calc(44 * var(--bk)) calc(52 * var(--bk)) 16px;
+}
+.chapter-pane .osmium-book-page-body {
+  font-family: var(--note-font, 'Literata', Georgia, serif);
 }
 .chapter-head {
   position: absolute;
-  top: 0;
+  top: calc(25px + var(--bk-top));
   right: 0;
   left: 0;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0.4em;
   align-items: center;
-  justify-content: flex-end;
-  height: 200px;
-  padding: 0 24px;
+  justify-content: center;
+  height: calc(var(--head) - 1.6em);
+  max-width: var(--bk-width);
+  padding: 0 var(--bk-side);
+  margin: 0 auto;
 }
 .chapter-head[hidden] {
   display: none;
@@ -442,8 +557,7 @@ html[data-appearance='eink'] .book-cover.made {
 }
 .chapter-title {
   width: 100%;
-  max-width: 640px;
-  padding: 2px 8px;
+  padding: 0.05em 0.25em;
   font: inherit;
   font-size: 1.8em;
   line-height: 1.3;

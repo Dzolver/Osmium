@@ -2,6 +2,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { areaKm, describeMap, SKETCH_KEY, sketchMap } from '../../shared/map/describe';
+import { fitBorder } from '../../shared/map/borderFit';
 import { bordersAt, locationTag, mapPaths, pinNames, spotOf, type MapFacts } from '../../shared/map/locations';
 import { cleanName, commitMap, copyGround, newMapId, parseMap, readText, serializeMap, takeLists, worldOf } from '../../shared/map/mapDoc';
 import { chaikin, polygonMiddle, resample, rng, simplify, type Pt } from '../../shared/map/mapMath';
@@ -68,10 +69,10 @@ interface Args {
   paint?: Array<{ points: Pt[]; radius: number; land: MapLand | 'bare'; shape?: BrushShape }>;
   addPlaces?: Array<{ name: string; x: number; y: number; size?: 'small' | 'medium' | 'large'; map?: string }>;
   updatePlaces?: Array<{ place: string; name?: string; x?: number; y?: number; size?: 'small' | 'medium' | 'large'; map?: string | null }>;
-  addBorders?: Array<{ name: string; points: Pt[]; color?: string }>;
+  addBorders?: Array<{ name: string; points: Pt[]; color?: string; coast?: boolean; over?: boolean }>;
   putNotes?: Array<{ note: string; at: string | Pt }>;
-  addRoads?: Array<{ kind: RoadKind; from?: string | Pt; to?: string | Pt; direct?: boolean; points?: Pt[] }>;
-  updateBorders?: Array<{ border: string; name?: string; color?: string; points?: Pt[] }>;
+  addRoads?: Array<{ kind: RoadKind; from?: string | Pt; to?: string | Pt; direct?: boolean; points?: Pt[]; coast?: boolean; over?: boolean }>;
+  updateBorders?: Array<{ border: string; name?: string; color?: string; points?: Pt[]; coast?: boolean; over?: boolean }>;
   addStamps?: Array<{ stamp: string; x: number; y: number; size?: number } & StampLook>;
   scatterStamps?: Array<{ stamp: string; points: Pt[]; radius: number; size?: number; spacing?: number } & StampLook>;
   removeStamps?: Array<{ x: number; y: number; radius: number; stamp?: string }>;
@@ -152,7 +153,7 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
       path, year: year ?? 'always', changesInYears: changeYears(all), about: doc.settings.about ?? null, inGallery: doc.settings.gallery === true, style: doc.settings.style ?? 'ink', paper: doc.settings.paper ?? 'old', coastShadow: doc.settings.coast ?? 0, size: [doc.w, doc.h], kmWide: Math.round(doc.settings.km * doc.w * 100) / 100, location: names.join(' > '),
       land: { key: SKETCH_KEY, columnWidth: r(step), rowHeight: r(step * 2), rows },
       places: doc.places.map((p) => ({ id: p.id, name: p.name, at: spotOf(p).map(r), ...(p.map ? { leadsTo: p.map } : {}), inside: bordersAt(doc.borders, ...spotOf(p)).map((b) => b.name), ...when(p) })),
-      borders: doc.borders.map((b) => ({ id: b.id, name: b.name, color: BORDER_COLORS[b.c].name, middle: polygonMiddle(b.p).map(r), km2: r(areaKm(doc, b.p)), ...when(b) })),
+      borders: doc.borders.map((b) => ({ id: b.id, name: b.name, color: BORDER_COLORS[b.c].name, middle: polygonMiddle(b.p).map(r), ...(b.coast ? { coast: true } : {}), km2: r(areaKm(doc, b.p)), ...when(b) })),
       texts: doc.texts.map((t) => ({ id: t.id, text: t.t, at: [r(t.x), r(t.y)], height: r(t.z), ...(t.a ? { turn: t.a } : {}), ...(t.b ? { arch: t.b } : {}), font: t.f, color: t.c, ...(t.o ? { opacity: t.o } : {}), ...when(t) })),
       notes: doc.notes.map((n) => ({ id: n.id, note: n.file, at: [r(n.x), r(n.y)], locationTag: locationTag([...names, ...pinNames(doc, n)]), ...when(n) })),
       roads: doc.roads.length > 60 ? `${doc.roads.length} roads` : doc.roads.map((q) => ({ id: q.id, kind: q.k, from: q.p[0].slice(0, 2).map(r), to: q.p[q.p.length - 1].slice(0, 2).map(r), ...when(q) })),
@@ -209,8 +210,8 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
         paint: z.array(z.object({ ...strokes, land: z.enum([...MAP_LANDS, 'bare']) })).max(200).optional().describe('Trees, mountains and dunes grow in the paint. rock = mountains'),
         addPlaces: z.array(z.object({ name: z.string().min(1).max(80), x: z.number(), y: z.number(), size: z.enum(['small', 'medium', 'large']).optional(), map: z.string().optional().describe('Path of a map behind this place') })).max(300).optional(),
         updatePlaces: z.array(z.object({ place: z.string().describe('Name or id'), name: z.string().min(1).max(80).optional(), x: z.number().optional(), y: z.number().optional(), size: z.enum(['small', 'medium', 'large']).optional(), map: z.string().nullable().optional() })).max(300).optional(),
-        addBorders: z.array(z.object({ name: z.string().min(1).max(80), points: z.array(xy).min(3).max(400), color: z.enum(BORDER_COLORS.map((c) => c.name) as [string, ...string[]]).optional() })).max(60).optional(),
-        updateBorders: z.array(z.object({ border: z.string().describe('Name or id'), name: z.string().min(1).max(80).optional(), color: z.enum(BORDER_COLORS.map((c) => c.name) as [string, ...string[]]).optional(), points: z.array(xy).min(3).max(400).optional() })).max(60).optional(),
+        addBorders: z.array(z.object({ name: z.string().min(1).max(80), points: z.array(xy).min(3).max(400), color: z.enum(BORDER_COLORS.map((c) => c.name) as [string, ...string[]]).optional(), coast: z.boolean().optional().describe('Reach to the coast and run along it; true for new borders'), over: z.boolean().optional().describe('Keep the line where it crosses other borders; normally it ends at them') })).max(60).optional().describe('Rough points are enough: the line is fitted to the coast and to its neighbors'),
+        updateBorders: z.array(z.object({ border: z.string().describe('Name or id'), name: z.string().min(1).max(80).optional(), color: z.enum(BORDER_COLORS.map((c) => c.name) as [string, ...string[]]).optional(), points: z.array(xy).min(3).max(400).optional(), coast: z.boolean().optional().describe('Reach to the coast and run along it'), over: z.boolean().optional().describe('Keep the line where it crosses other borders; normally it ends at them') })).max(60).optional(),
         putNotes: z.array(z.object({ note: z.string().describe('Note path or title'), at: where })).max(500).optional().describe('A note has one spot per map; putting it again moves it'),
         addRoads: z.array(z.object({ kind: z.enum(ROAD_KINDS as unknown as [string, ...string[]]), from: where.optional(), to: where.optional(), direct: z.boolean().optional().describe('Straight on instead of round mountains'), points: z.array(xy).min(2).max(400).optional().describe('Draw it by hand instead of from/to; needed for wall') })).max(200).optional(),
         addSettlements: z.array(z.object({ kind: z.enum(['village', 'town', 'city']), at: where, size: z.number().min(6).max(200).optional().describe('Height of a house, 26 unless set') })).max(100).optional(),
@@ -417,12 +418,21 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
         }
         if (a.addTexts?.length)
           put({ texts: [...doc.texts, ...a.addTexts.map((t) => readText({ t: t.text, x: t.x, y: t.y, ...lookOf(t) }, newMapId(), doc.w, doc.h)).filter((t) => t !== null)] });
-        if (a.addBorders?.length)
+        /** A drawn outline, up to the coast and to the borders that are there. */
+        const outlineOf = (points: Pt[], coast: boolean, others: MapDoc['borders']) => {
+          const line = simplify(chaikin([...points, points[0]], 2), 1.5).slice(0, -1);
+          const p = fitBorder(line, { isLand: (x, y) => world.isLand(x, y), coast, others, reach: doc.w / 110 });
+          if (!p) throw new McpPolicyError('Other borders already cover this area. Use other points, or over: true.');
+          return p;
+        };
+        for (const b of a.addBorders ?? []) {
+          const coast = b.coast !== false;
           put({
-            borders: [...doc.borders, ...a.addBorders.map((b, i) => ({
-              id: newMapId(), name: cleanName(b.name), p: simplify(chaikin([...b.points, b.points[0]], 2), 1.5).slice(0, -1), c: b.color ? BORDER_COLORS.findIndex((c) => c.name === b.color) : (doc.borders.length + i) % BORDER_COLORS.length,
-            }))],
+            borders: [...doc.borders, {
+              id: newMapId(), name: cleanName(b.name), p: outlineOf(b.points, coast, b.over ? [] : doc.borders), c: b.color ? BORDER_COLORS.findIndex((c) => c.name === b.color) : doc.borders.length % BORDER_COLORS.length, ...(coast ? { coast } : {}),
+            }],
           });
+        }
         const place = (name: string): MapPlace => {
           const low = name.trim().toLowerCase();
           const p = doc.places.find((q) => q.id === name) ?? doc.places.find((q) => q.name.toLowerCase() === low);
@@ -433,7 +443,13 @@ export function registerMapTool(server: McpServer, h: MapToolHelpers): void {
           const low = u.border.trim().toLowerCase();
           const was = doc.borders.find((b) => b.id === u.border) ?? doc.borders.find((b) => b.name.toLowerCase() === low);
           if (!was) throw new McpPolicyError(`There is no border "${u.border}" on this map.`);
-          const next = { ...was, ...(u.name ? { name: cleanName(u.name) } : {}), ...(u.color ? { c: BORDER_COLORS.findIndex((c) => c.name === u.color) } : {}), ...(u.points ? { p: simplify(chaikin([...u.points, u.points[0]], 2), 1.5).slice(0, -1) } : {}) };
+          const { coast: had, ...rest } = was;
+          const coast = u.coast ?? had ?? false;
+          const others = u.over ? [] : doc.borders.filter((b) => b !== was);
+          const next = {
+            ...rest, ...(coast ? { coast } : {}), ...(u.name ? { name: cleanName(u.name) } : {}), ...(u.color ? { c: BORDER_COLORS.findIndex((c) => c.name === u.color) } : {}),
+            ...(u.points || (coast && !had) ? { p: outlineOf(u.points ?? (was.p as Pt[]), coast, others) } : {}),
+          };
           put({ borders: doc.borders.map((b) => (b === was ? next : b)) });
         }
         const linked = (m: string) => mapFile(m);

@@ -183,7 +183,7 @@ export function parseMap(raw: string): MapDoc | null {
     }),
     borders: objects('borders', (o, id): MapBorder | null => {
       const p = readPoints(o.p, 2, w, h);
-      return p.length < 3 ? null : { id, name: cleanName(o.name) || 'Unnamed', p, c: Math.round(num(o.c, 0, 0, BORDER_COLORS.length - 1)) };
+      return p.length < 3 ? null : { id, name: cleanName(o.name) || 'Unnamed', p, c: Math.round(num(o.c, 0, 0, BORDER_COLORS.length - 1)), ...(o.coast === true ? { coast: true } : {}) };
     }),
     ink: objects('ink', (o, id): MapInk | null => {
       const p = readPoints(o.p, 2, w, h);

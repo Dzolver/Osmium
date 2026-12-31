@@ -267,6 +267,14 @@ describe('Nebulore MCP bridge (end-to-end)', () => {
     expect(map.rivers.length).toBeGreaterThan(1);
     expect(map.land.rows.some((q: string) => q.includes('~'))).toBe(true);
     expect(map.land.rows.some((q: string) => q.includes('^'))).toBe(true);
+    // Borders reach to the coast and end at their neighbors.
+    r = await call({ path: 'World', op: 'edit', addBorders: [{ name: 'Mill March', points: [[1900, 400], [2700, 400], [2700, 1700], [1900, 1700]], coast: false }] });
+    expect(r.isError).toBeFalsy();
+    const borders = JSON.parse(textOf(await call({ path: 'World', op: 'read' }))).borders;
+    expect(borders.map((b: { coast?: boolean }) => !!b.coast)).toEqual([true, false]);
+    expect(borders[1].middle[0]).toBeGreaterThan(2200);
+    r = await call({ path: 'World', op: 'edit', addBorders: [{ name: 'Nothing', points: [[1900, 400], [2700, 400], [2700, 1700], [1900, 1700]], over: true }] });
+    expect(r.isError).toBeFalsy();
     // A town behind a place gets the longer path.
     r = await call({ path: 'Maps/Oakport', op: 'create', scale: 'town', addPlaces: [{ name: 'Harbor', x: 400, y: 400 }], putNotes: [{ note: 'Aria', at: 'Harbor' }] });
     expect(r.isError).toBeFalsy();

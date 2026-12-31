@@ -144,6 +144,7 @@ export interface McpVaultReader {
       uiScale?: number;
       textStyles?: Record<string, { font?: string; size?: number; weight?: number; italic?: boolean; spacing?: number }>;
       noteMargins?: { left?: number; right?: number; top?: number; bottom?: number; width?: number };
+      bookPage?: Partial<import('../../shared/book/page').BookPage>;
     }) => Promise<{ style: string; editorFont: string; theme?: string; uiScale?: number }>;
   };
 }
@@ -1750,6 +1751,11 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
           .partial()
           .optional()
           .describe('Space around the text of notes in px; width is the widest a line gets (0 = no limit).'),
+        bookPage: z
+          .object({ size: z.number(), width: z.number(), side: z.number(), top: z.number(), bottom: z.number(), spacing: z.number(), zoom: z.number(), guides: z.boolean() })
+          .partial()
+          .optional()
+          .describe('The page chapters of books are written on, apart from noteMargins: text size, page width and margins in px, line spacing (1 to 3), zoom (0.5 to 2), and whether the margins are shown.'),
       },
     },
     guarded(async (a: Record<string, unknown> & { listFonts?: boolean; listThemes?: boolean }) => {

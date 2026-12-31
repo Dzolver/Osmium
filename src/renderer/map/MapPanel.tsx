@@ -451,18 +451,21 @@ export const NameField: React.FC<{ value: string; label: string; autoFocus?: boo
   const [text, setText] = useState(value);
   const latest = useRef({ text, value, onSave });
   latest.current = { text, value, onSave };
+  // The same name can stand in two fields; only the one that was typed in saves it.
+  const typed = useRef(false);
   useEffect(() => setText(value), [value]);
   const save = () => {
+    typed.current = false;
     const { text: t, value: v, onSave: done } = latest.current;
     if (t.trim() && t.trim() !== v) done(t.trim());
     else setText(v);
   };
   // Another place is chosen before the field loses the focus.
-  useEffect(() => () => { const { text: t, value: v, onSave: done } = latest.current; if (t.trim() && t.trim() !== v) done(t.trim()); }, []);
+  useEffect(() => () => { const { text: t, value: v, onSave: done } = latest.current; if (typed.current && t.trim() && t.trim() !== v) done(t.trim()); }, []);
   return (
     <label className="map-field">
       <span>{label}</span>
-      <input className="low-input" autoFocus={autoFocus} value={text} maxLength={80} onFocus={(e) => autoFocus && e.target.select()} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') save(); }} />
+      <input className="low-input" autoFocus={autoFocus} value={text} maxLength={80} onFocus={(e) => autoFocus && e.target.select()} onChange={(e) => { typed.current = true; setText(e.target.value); }} onBlur={save} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') save(); }} />
     </label>
   );
 };
@@ -481,6 +484,7 @@ const Borders: React.FC<PanelProps> = ({ engine }) => {
         <h2>Border</h2>
         <NameField key={b.id} label="Name" value={b.name} onSave={(name) => engine.updateBorder(b.id, { name })} />
         <BorderColors value={b.c} onPick={(c) => { engine.setOption('border', c); engine.updateBorder(b.id, { c }); }} />
+        <Check on={b.coast === true} onChange={(on) => engine.borderCoast(b, on)}>Follow the coast</Check>
         <TimeFields key={`${b.id}t`} item={b} onChange={(t) => engine.setTimes('borders', b.id, t)} />
         <button className="low-btn danger" onClick={() => engine.removeBorder(b.id)}><Trash2 size={14} /> Remove border</button>
         <p>Notes and places inside get “{b.name}” in their location.</p>
@@ -490,8 +494,11 @@ const Borders: React.FC<PanelProps> = ({ engine }) => {
     <>
       <h2>Borders</h2>
       <BorderColors value={engine.o.border} onPick={(c) => engine.setOption('border', c)} />
-      <p>Draw around a kingdom, a province or a forest. Let go near the start to close it. You can draw through the sea: the coast is the border there.</p>
-      <p>Every note put on open land inside a border gets its name as location. A border inside another one works too.</p>
+      <Check on={engine.o.borderCoast} onChange={(on) => engine.setOption('borderCoast', on)}>Follow the coast</Check>
+      <Check on={engine.o.borderClear} onChange={(on) => engine.setOption('borderClear', on)}>Stop at other borders</Check>
+      <p>Draw around an area and let go near the start. A rough line is enough: at the coast you can draw through the sea, and at a neighbor you can draw a little over its border.</p>
+      <p>A border inside another one is a part of it. Notes on open land inside get the names of the borders around them as location.</p>
+      {engine.doc.borders.some((q) => !q.coast) && <button className="low-btn" onClick={() => engine.allToCoast()}>Fit all borders to the coast</button>}
       {engine.doc.borders.length > 0 && (
         <div className="map-list">
           {engine.doc.borders.map((q) => <button key={q.id} onClick={() => engine.choose({ kind: 'border', id: q.id })}><i style={{ background: styleOf(engine.doc.settings).borders[q.c] }} />{q.name}</button>)}

@@ -554,6 +554,8 @@ export interface AppConfig {
   textStyles?: TextStyles;
   /** Space around the text of notes (0.15). */
   noteMargins?: NoteMargins;
+  /** The page chapters of books are written on (0.39). */
+  bookPage?: import('./book/page').BookPage;
   /** Which speech model dictation uses (0.15); the built-in one when unset. */
   speechModel?: string;
   /** How dictated text is cleaned up (0.32); everything on when unset. */

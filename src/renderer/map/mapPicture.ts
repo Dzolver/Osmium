@@ -6,7 +6,8 @@ import type { World } from '../../shared/map/world';
 import { mapFontsReady } from './drawText';
 import { Ink } from './ink';
 import { drawNames } from './labels';
-import { SharedPaint } from './paint';
+import { Paint, SharedPaint } from './paint';
+import { ownStamps } from './ownStamps';
 import { stamps } from './stampStore';
 import { worldTime } from './worldTime';
 
@@ -34,10 +35,61 @@ export function drawWholeMap(canvas: HTMLCanvasElement, world: World, doc: MapDo
     c.setTransform(z, 0, 0, z, -left * z, -top * z);
     ink.draw(c, left, top, left + wide, top + high, z, z);
     c.setTransform(1, 0, 0, 1, 0, 0);
-    drawNames(c, { doc, view: { x: left, y: top, z }, W: w, H: h, fit: width / doc.w, picked: null, spots: false, borders: true, scale: Math.max(0.62, Math.min(1.25, width / 1500)) });
+    drawNames(c, { doc, view: { x: left, y: top, z }, W: w, H: h, fit: width / doc.w, picked: null, spots: false, borders: true, landOf: ink.landOf, scale: Math.max(0.62, Math.min(1.25, width / 1500)) });
   } finally {
     world.settings = settings;
   }
+}
+
+/** For printing: up to twice the size of the map, so that small stamps stay readable. */
+export const pictureWidth = (doc: Pick<MapDoc, 'w'>): number => Math.min(doc.w * 2, 11520);
+
+/**
+ * The whole map as someone would print it (0.39): every stamp at its own size, as when zoomed in,
+ * without the tags of notes. Drawn piece by piece. `edge`: for a document, with the edge of the paper and larger names. `onShare` returns false to stop.
+ */
+export async function drawFinished(world: World, doc: MapDoc, width: number, o: { borders?: boolean; edge?: boolean; onShare?: (done: number) => boolean } = {}): Promise<HTMLCanvasElement> {
+  const { borders = true, edge = false, onShare = () => true } = o;
+  await ownStamps.load(doc.stamps.map((s) => s.n));
+  const z = width / doc.w;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(width);
+  canvas.height = Math.round(doc.h * z);
+  const c = canvas.getContext('2d');
+  if (!c) throw new Error('There is not enough memory for this picture.');
+  const SIDE = 1024;
+  const ground = document.createElement('canvas');
+  const paint = new Paint(ground);
+  const sheet = document.createElement('canvas');
+  sheet.width = sheet.height = SIDE;
+  const x = sheet.getContext('2d')!;
+  const ink = new Ink();
+  ink.borders = borders;
+  ink.setMap(world);
+  try {
+    paint.all(world);
+    const all = Math.ceil(canvas.width / SIDE) * Math.ceil(canvas.height / SIDE);
+    let n = 0;
+    for (let b = 0; b < canvas.height; b += SIDE)
+      for (let a = 0; a < canvas.width; a += SIDE) {
+        // `z` of the view is in map pixels, as on a screen that shows the map at this size.
+        paint.draw(world, { x: a / z, y: b / z, z }, SIDE, SIDE, 1, 1, edge);
+        c.drawImage(ground, a, b);
+        x.setTransform(1, 0, 0, 1, 0, 0);
+        x.clearRect(0, 0, SIDE, SIDE);
+        x.setTransform(z, 0, 0, z, -a, -b);
+        ink.draw(x, a / z, b / z, (a + SIDE) / z, (b + SIDE) / z, z, z, true);
+        c.drawImage(sheet, a, b);
+        if (!onShare(++n / all)) throw new Error('The map was closed.');
+        await new Promise((r) => setTimeout(r));
+      }
+  } finally {
+    paint.dispose();
+  }
+  // On a sheet of paper the names have to be larger than in a picture to zoom into.
+  const scale = Math.max(1, width / (edge ? 1760 : 3072));
+  drawNames(c, { doc: { ...doc, notes: [] }, view: { x: 0, y: 0, z }, W: canvas.width, H: canvas.height, fit: z, picked: null, spots: false, borders, landOf: ink.landOf, scale });
+  return canvas;
 }
 
 export interface MapPicture {

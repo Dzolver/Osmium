@@ -29,6 +29,7 @@ import type {
 import { cleanNoteMargins, cleanTextStyles } from '../shared/textStyles';
 import { isSpeechModelId } from '../shared/speechModels';
 import { cleanupOf } from '../shared/speechCleanup';
+import { cleanBookPage } from '../shared/book/page';
 import { clampUiScale } from '../shared/uiScale';
 import { currentTheme, DEFAULT_THEME_SETTINGS, isColorSafeTheme, resolveTheme } from '../shared/themes';
 import { createSampleWorldbuildingVault } from './services/sampleVault';
@@ -267,6 +268,7 @@ async function readAppConfig(): Promise<AppConfig> {
       editorFont: typeof parsed.editorFont === 'string' ? parsed.editorFont : undefined,
       textStyles: cleanTextStyles(parsed.textStyles),
       noteMargins: cleanNoteMargins(parsed.noteMargins),
+      bookPage: cleanBookPage(parsed.bookPage),
       speechModel: isSpeechModelId(parsed.speechModel) ? parsed.speechModel : undefined,
       dictation: cleanupOf(parsed.dictation),
       updateFeedUrl: typeof parsed.updateFeedUrl === 'string' ? parsed.updateFeedUrl : '',
@@ -659,6 +661,7 @@ function registerIpcHandlers(): void {
         editorFont?: string;
         textStyles?: unknown;
         noteMargins?: unknown;
+        bookPage?: unknown;
         speechModel?: unknown;
         dictation?: unknown;
         updateFeedUrl?: string;
@@ -688,6 +691,7 @@ function registerIpcHandlers(): void {
         ...(typeof partial.editorFont === 'string' ? { editorFont: partial.editorFont.slice(0, 64) } : {}),
         ...(partial.textStyles !== undefined ? { textStyles: cleanTextStyles(partial.textStyles) } : {}),
         ...(partial.noteMargins !== undefined ? { noteMargins: cleanNoteMargins(partial.noteMargins) } : {}),
+        ...(partial.bookPage !== undefined ? { bookPage: cleanBookPage(partial.bookPage) } : {}),
         ...(isSpeechModelId(partial.speechModel) ? { speechModel: partial.speechModel } : {}),
         ...(partial.dictation ? { dictation: cleanupOf(partial.dictation) } : {}),
         ...(partial.updateFeedUrl !== undefined ? { updateFeedUrl: partial.updateFeedUrl } : {}),

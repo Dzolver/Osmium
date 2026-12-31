@@ -51,6 +51,7 @@ export interface OsmiumAPI {
     editorFont?: string;
     textStyles?: TextStyles;
     noteMargins?: NoteMargins;
+    bookPage?: import('./book/page').BookPage;
     speechModel?: string;
     dictation?: import('./speechCleanup').DictationCleanup;
     updateFeedUrl?: string;

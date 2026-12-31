@@ -24,6 +24,7 @@ import { MAX_IMAGE_BYTES, sniffImageType } from '../../shared/images';
 import { resolveAppearance } from '../../shared/themes';
 import { resolveFont } from '../../shared/fonts';
 import { cleanNoteMargins, cleanTextStyles, type TextStyleId } from '../../shared/textStyles';
+import { cleanBookPage } from '../../shared/book/page';
 import { clampUiScale } from '../../shared/uiScale';
 import { getRevisionContent, listNoteRevisions } from '../services/syncHistoryService';
 import type { VaultService } from '../services/vaultService';
@@ -221,7 +222,7 @@ export function setupMcpIntegration(deps: McpIntegrationDeps) {
       setAppearance: async (patch) => {
         const cfg = await deps.readAppConfig();
         const theme = cfg.theme ?? ({} as NonNullable<AppConfig['theme']>);
-        const { editorFont, theme: presetId, uiScale, textStyles, noteMargins, ...appearancePatch } = patch;
+        const { editorFont, theme: presetId, uiScale, textStyles, noteMargins, bookPage, ...appearancePatch } = patch;
         const appearance = resolveAppearance({ ...resolveAppearance(theme.appearance), ...appearancePatch });
         const next: AppConfig = {
           ...cfg,
@@ -236,6 +237,7 @@ export function setupMcpIntegration(deps: McpIntegrationDeps) {
               }
             : {}),
           ...(noteMargins ? { noteMargins: cleanNoteMargins({ ...cleanNoteMargins(cfg.noteMargins), ...noteMargins }) } : {}),
+          ...(bookPage ? { bookPage: cleanBookPage({ ...cleanBookPage(cfg.bookPage), ...bookPage }) } : {}),
           ...(editorFont !== undefined ? { editorFont: fontSettingValue(editorFont) ?? cfg.editorFont } : {}),
         };
         await deps.writeAppConfig(next);

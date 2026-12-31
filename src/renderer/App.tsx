@@ -44,6 +44,7 @@ import { shownColor } from '../shared/colorVision';
 import { applyThemeToDocument } from './theme/applyTheme';
 import { setColorVision } from '../shared/colorVision';
 import { cleanNoteMargins, cleanTextStyles, noteMarginVars, textStyleVars } from '../shared/textStyles';
+import { cleanBookPage } from '../shared/book/page';
 import { clampUiScale, DEFAULT_UI_SCALE, stepUiScale } from '../shared/uiScale';
 import type {
   AppConfig,
@@ -314,10 +315,14 @@ export const App: React.FC = () => {
     for (const [name, value] of Object.entries(vars)) document.documentElement.style.setProperty(name, value);
     window.dispatchEvent(new Event('resize')); // the editor measures its lines again
   }, [textStyles, noteMargins]);
+  const bookPage = useMemo(() => cleanBookPage(appConfig.bookPage), [appConfig.bookPage]);
+  useEffect(() => {
+    window.dispatchEvent(new Event('resize'));
+  }, [bookPage]);
   const saveNoteLookTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingNoteLook = useRef<Partial<AppConfig>>({});
   /** Shown at once, saved when the slider stops. */
-  const updateNoteLook = (patch: Partial<Pick<AppConfig, 'editorFont' | 'textStyles' | 'noteMargins'>>) => {
+  const updateNoteLook = (patch: Partial<Pick<AppConfig, 'editorFont' | 'textStyles' | 'noteMargins' | 'bookPage'>>) => {
     setAppConfig((prev) => ({ ...prev, ...patch }));
     pendingNoteLook.current = { ...pendingNoteLook.current, ...patch };
     if (saveNoteLookTimer.current) clearTimeout(saveNoteLookTimer.current);
@@ -2674,6 +2679,8 @@ export const App: React.FC = () => {
                     <NoteWorkspace
                       book={bookActions.byChapter.get(colTab.path) ?? null}
                       bookActions={bookActions}
+                      bookPage={bookPage}
+                      onBookPage={(next) => updateNoteLook({ bookPage: next })}
                       onShowShelf={openBooksTab}
                       onExportBook={(b) => startExport(bookActions.exportPreset(b))}
                       focused={pageOnly !== null}

@@ -32,14 +32,14 @@ The tools are at the bottom; their settings are on the right. The letter is the 
 | **Roads** (R) | Click start and end: Nebulore finds a way around mountains and along roads that are there, and says how long it takes on foot. Or draw by hand. Also walls and sea routes |
 | **Stamps** (S) | Place one, scatter many, line them up along a road, or put down a whole village, town or city. **Compass and scale** has a compass rose, a wind rose, a north arrow and scales across and down; their kilometres always fit the map. **Change** picks up a stamp that is there. See [Stamps](#stamps) |
 | **Quill** (Q) | Draw anything |
-| **Borders** (B) | Draw around a kingdom, a province or a forest and name it |
+| **Borders** (B) | Draw around a kingdom, a province or a forest and name it. A rough line is enough: with **Follow the coast** it reaches to the sea and runs along it, and with **Stop at other borders** it ends at its neighbors, so both share one line. A border inside a larger one is a part of it |
 | **Places** (O) | Name a spot, and link another map to it |
 | **Text** (X) | Write names of seas, lands and landmarks anywhere on the map. See [below](#text-on-the-map) |
 | **Notes** (N) | Put notes on the map |
 
 Ctrl+Z and Ctrl+Y undo and redo. `[` and `]` change the brush, `0` shows the whole map, the arrow keys move it, Esc goes back.
 
-The buttons at the top right undo, redo, show or hide the borders, open the note about this map, open **Map settings**, show the whole map and save a picture. Whether borders are shown is your own choice; it isn't saved in the map.
+The buttons at the top right undo, redo, show or hide the borders, open the note about this map, open **Map settings**, show the whole map and save a picture. The picture shows every stamp at its own size, without the tags of notes; maps in exported documents look the same. Whether borders are shown is your own choice; it isn't saved in the map.
 
 ## Map settings
 

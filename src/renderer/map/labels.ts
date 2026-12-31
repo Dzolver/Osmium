@@ -23,6 +23,8 @@ export interface NamesInput {
   /** Mark where each place is. */
   spots: boolean;
   borders: boolean;
+  /** The largest piece of land in a border, where its name goes. */
+  landOf?: (b: MapBorder) => number[][] | undefined;
   /** Set when drawing a picture file. */
   scale?: number;
 }
@@ -42,7 +44,7 @@ export function drawNames(c: CanvasRenderingContext2D, o: NamesInput): Label[] {
   const borderNames = () => {
     for (const b of doc.borders) {
       if (!o.borders && !chosen(b.id)) continue;
-      const [mx, my] = polygonMiddle(b.p);
+      const [mx, my] = polygonMiddle(o.landOf?.(b) ?? b.p);
       const [x, y] = toScreen(mx, my);
       const room = Math.sqrt(polygonArea(b.p)) * view.z;
       const on = chosen(b.id);

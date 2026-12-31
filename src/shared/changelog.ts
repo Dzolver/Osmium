@@ -19,6 +19,55 @@ export interface ReleaseNoteEntry {
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.39.0',
+    date: '2026-12-31',
+    title: 'Pages for books, better borders and map pictures',
+    highlights: [
+      {
+        category: 'New: a real page for books',
+        description:
+          'Chapters are written on a page with visible edges, and thin lines show where the margins end. Turn the lines off under “Show the margins”.',
+        shots: ['0.39.0-page'],
+      },
+      {
+        category: 'New: margins and spacing for books',
+        description:
+          'The new Page button above a chapter sets text size, line spacing, page width and the side, top and bottom margins. They count for all books. Notes keep their own margins.',
+        shots: ['0.39.0-page-settings'],
+      },
+      {
+        category: 'Changed: books keep their size',
+        description:
+          'Making the interface larger or smaller no longer changes the text, margins or line breaks of a book. In a narrow window the side margins shrink first. Ctrl + mouse wheel over the page zooms the whole page.',
+        shots: ['0.39.0-page-large'],
+      },
+      {
+        category: 'Changed: borders follow the coast',
+        description:
+          'Draw roughly around an area, and its border reaches to the coast and runs along it. Turn “Follow the coast” off to keep the line as you drew it. Older borders: press “Fit all borders to the coast”.',
+        shots: ['0.39.0-border-draw', '0.39.0-borders'],
+      },
+      {
+        category: 'Changed: borders stop at borders',
+        description:
+          'A new border ends at the ones that are there and closes small gaps, so neighbors share one line. A border inside a larger one stays inside it. “Stop at other borders” turns this off.',
+        shots: ['0.39.0-borders-near'],
+      },
+      {
+        category: 'Fixed: maps in pictures and exports',
+        description:
+          'Saved pictures, PDF, Word, EPUB and web page exports now show every stamp at its own size, as when you zoom in, instead of fewer large ones. Saved pictures also have more detail.',
+        shots: ['0.39.0-map-picture'],
+      },
+      {
+        category: 'Changed: no note tags on exported maps',
+        description:
+          'The paper tags of notes are left out of saved pictures and exported maps. Names of places and borders stay.',
+        shots: ['0.39.0-map-whole'],
+      },
+    ],
+  },
+  {
     version: '0.38.0',
     date: '2026-12-30',
     title: 'A new name: Nebulore',
