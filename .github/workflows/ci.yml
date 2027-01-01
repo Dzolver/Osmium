@@ -73,7 +73,7 @@ jobs:
       - run: npx electron-builder --mac dmg zip --x64 --arm64 --publish never
       - name: Signatures, contents and start
         run: node scripts/check-mac-app.mjs mac-check
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mac-check
