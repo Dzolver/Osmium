@@ -71,6 +71,7 @@ export function cleanCanvasNode(raw: unknown): CanvasNode | null {
     text: str(raw.text, 100_000),
     file: str(raw.file, 1000),
     label: str(raw.label, 500),
+    target: str(raw.target, 200),
     shape: SHAPES.includes(raw.shape as string) ? (raw.shape as CanvasShape) : undefined,
     style: cleanStyle(raw.style),
     files: Array.isArray(raw.files) ? raw.files.filter((f): f is string => typeof f === 'string' && f.length < 1000).slice(0, 50) : undefined,

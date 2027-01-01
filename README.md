@@ -46,6 +46,19 @@ Get the latest version from **[Releases](https://github.com/Dzolver/Osmium/relea
 
 Once installed, Nebulore checks GitHub for new versions and updates inside the app (**Settings → Updates**). Every update is verified before it runs.
 
+## What's new in 0.41.0
+
+- **Fixed: black window:** The whole window could turn black when you emptied a card on a moodboard and then switched to another app. An error in one view now stays in that view, and if the window itself stops, it starts again by itself.
+- **New: split view:** View up to six tabs at the same time, beside or below each other. Drag a tab to the edge of a view, or right-click it. Ctrl+\ puts the open tab on the right, Ctrl+Shift+\ below. Drag the line between two views to resize them.
+- **New: search in sheets:** Press Ctrl+F in a sheet. It searches all sheets of the file and marks what it finds. Enter goes to the next result, Shift+Enter to the previous one.
+- **New: cards from a list:** On a moodboard, press L or the list button, and paste a list. Each line becomes a card, all with the same format: that of the selected card, or a shape and color you choose. A card with several lines can be split the same way.
+- **New: sheets on a moodboard:** Press H, or drag an .xlsx or .csv file onto the board. Click the card to scroll, search and switch sheets in it. Double-click opens the sheet. Changes to the file show on the board.
+- **Changed: empty views close:** In a split view, a view closes when you close its last tab.
+
+![A moodboard, a sheet and a note at the same time](src/renderer/whatsnew/shots/0.41.0-split-3.webp)
+
+Guides: [docs/MOODBOARD.md](docs/MOODBOARD.md#cards-from-a-list), [docs/SHEETS.md](docs/SHEETS.md#search-in-a-sheet), [docs/NOTES.md](docs/NOTES.md#split-view).
+
 ## What's new in 0.40.0
 
 - **New: pages go on by themselves:** When a page of a chapter is full, the text continues on a new page below it, while you type. Every page has its margins and a number. The number of pages is next to the word count.

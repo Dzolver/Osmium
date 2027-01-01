@@ -119,6 +119,7 @@ else if (part === 'paper') await paper();
 else if (part === 'licenses') await licenses();
 else if (part === 'brand') await brand();
 else if (part === 'pages') await pages();
+else if (part === 'split') await split();
 else if (part === 'borders') await borders();
 else if (part === 'years' || part === 'news') await years(part === 'years');
 else {
@@ -701,6 +702,65 @@ async function pages() {
   await win.selectOption('.paper-pick select', 'Trade');
   await wait(600);
   await picture(app, '0.40.0-paper-new', news);
+  await app.close();
+}
+/** Split view, search in a sheet, sheets and lists on a board (0.41). */
+async function split() {
+  const { app, win, wait, mod, open, command } = await openWorld();
+  await command('Show or hide the right');
+  const world = path.join(home, 'Aethelgard');
+  const card = (id, x, y, text, more = {}) => ({ id, type: 'text', x, y, width: 216, height: 60, text, ...more });
+  await fs.writeFile(path.join(world, 'Winter stores.canvas'), JSON.stringify({ nodes: [
+    { id: 's', type: 'file', file: 'Harvest.xlsx', x: 0, y: 0, width: 620, height: 300 },
+    card('a', 700, 0, 'Who feeds the mountain towns?', { color: 'amber', width: 240, height: 72 }),
+    card('b', 700, 132, 'Varden trades fish for grain', { width: 240, height: 72 }), card('c', 700, 264, 'Ships leave before the frost', { width: 240, height: 72 }),
+  ], edges: [{ id: 'e', fromNode: 's', fromSide: 'right', toNode: 'a', toSide: 'left' }, { id: 'f', fromNode: 'a', fromSide: 'bottom', toNode: 'b', toSide: 'top' }, { id: 'g', fromNode: 'b', fromSide: 'bottom', toNode: 'c', toSide: 'top' }] }));
+  await wait(2500);
+  await open('Winter stores');
+  await wait(2500);
+  await win.click('.bd-dock [aria-label="Show everything"]');
+  await wait(900);
+  await picture(app, '0.41.0-board-sheet', news);
+  await win.click('[data-node="b"]');
+  await win.click('.bd-dock [aria-label="Cards from a list"]');
+  await win.fill('.bd-list textarea', '- Salt\n- Dried fish\n- Barley\n- Lamp oil\n- Wool blankets\n- Firewood\n- Cheese\n- Honey');
+  await wait(400);
+  await picture(app, '0.41.0-list-1', news);
+  await win.click('.bd-list .primary');
+  await wait(500);
+  await win.click('.bd-dock [aria-label="Show everything"]');
+  await wait(900);
+  await picture(app, '0.41.0-list-2', news);
+  await open('Harvest.xlsx');
+  await wait(4500);
+  await win.click('.sheet-search input');
+  await win.keyboard.type('val');
+  await wait(300);
+  await win.fill('.sheet-search input', '20');
+  await wait(1800);
+  await picture(app, '0.41.0-search', news);
+  await win.keyboard.press('Escape');
+  await win.keyboard.press(`${mod}+Backslash`);
+  await wait(3500);
+  await win.locator('.pane-column').first().locator('.bd-dock [aria-label="Show everything"]').click();
+  await wait(1200);
+  await win.mouse.move(5, 400);
+  await picture(app, '0.41.0-split-1', news);
+  await open('Harvest report');
+  await wait(1500);
+  const tab = await win.locator('.tab-item:has-text("Harvest report")').first().boundingBox();
+  const to = await win.locator('.pane-sheet').first().boundingBox();
+  await win.mouse.move(tab.x + 20, tab.y + 12);
+  await win.mouse.down();
+  await win.mouse.move(tab.x + 40, tab.y + 16, { steps: 4 });
+  await win.mouse.move(to.x + to.width / 2, to.y + to.height - 90, { steps: 14 });
+  await wait(300);
+  await picture(app, '0.41.0-split-2', news);
+  await win.mouse.up();
+  await wait(2000);
+  await win.mouse.move(5, 400);
+  await picture(app, '0.41.0-split-3', news);
+  await picture(app, 'split');
   await app.close();
 }
 /** Borders drawn by hand on the sample map, and the map saved as a picture. */

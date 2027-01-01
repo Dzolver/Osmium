@@ -2,7 +2,7 @@
 import type { CanvasDocument, CanvasEdge, CanvasNode, CanvasShape } from '../types';
 import { kinEdge, layoutFamily, newPerson, PERSON_H, PERSON_W } from './family';
 
-export type CanvasElementId = CanvasShape | 'group' | 'file' | 'map' | 'image' | 'person';
+export type CanvasElementId = CanvasShape | 'group' | 'file' | 'map' | 'image' | 'person' | 'sheet';
 
 export interface CanvasElement {
   id: CanvasElementId;
@@ -26,12 +26,16 @@ export const CANVAS_ELEMENTS: readonly CanvasElement[] = [
   { id: 'plain', name: 'Text', key: 'T', width: 264, height: 48, words: 'heading title label words' },
   { id: 'group', name: 'Frame', key: 'F', width: 480, height: 336, words: 'section group slide page present' },
   { id: 'file', name: 'Note', key: 'N', width: 264, height: 144, color: 'teal', words: 'link vault file markdown existing' },
+  { id: 'sheet', name: 'Sheet', key: 'H', width: 576, height: 384, words: 'spreadsheet table data xlsx csv excel cells' },
   { id: 'map', name: 'Note map', key: 'M', width: 360, height: 288, words: 'graph links local node connections' },
   { id: 'person', name: 'Person', key: 'P', width: PERSON_W, height: PERSON_H, words: 'family tree character relative parent child portrait' },
   { id: 'image', name: 'Image', key: 'I', width: 288, height: 216, words: 'picture photo drawing' },
 ];
 
 export const canvasElement = (id: CanvasElementId): CanvasElement => CANVAS_ELEMENTS.find((e) => e.id === id)!;
+
+/** How large a sheet starts. */
+export const SHEET_CARD = { width: 576, height: 384 };
 
 /** Elements for a search, best match first. */
 export function findElements(query: string): CanvasElement[] {
@@ -52,6 +56,7 @@ export function newElement(kind: CanvasElementId, id: string, x: number, y: numb
   const box = { id, x, y, width: e.width, height: e.height, ...(e.color ? { color: e.color } : {}) };
   if (kind === 'person') return newPerson(id, x, y, more);
   if (kind === 'group') return { ...box, type: 'group', label: '', ...more };
+  if (kind === 'sheet') return { ...box, type: 'file', ...more };
   if (kind === 'file' || kind === 'image' || kind === 'map') return { ...box, type: kind, ...more };
   return { ...box, type: 'text', text: '', ...(kind === 'card' ? {} : { shape: kind }), ...more };
 }
@@ -65,6 +70,7 @@ export interface CanvasTemplate {
 }
 
 export const CANVAS_TEMPLATES: readonly CanvasTemplate[] = [
+  { id: 'list', name: 'Cards from a list…', about: 'One card for each line, all with the same look' },
   { id: 'flowchart', name: 'Flowchart', about: 'Steps with a decision' },
   { id: 'mindmap', name: 'Mind map', about: 'One idea with branches' },
   { id: 'storyboard', name: 'Storyboard', about: 'Six frames in order' },

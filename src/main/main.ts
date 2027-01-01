@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { recoverWindow } from './windowRecovery';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, net, protocol, shell, screen } from 'electron';
@@ -466,6 +467,7 @@ async function createWindow(): Promise<void> {
 
   // Chromium keeps its own zoom per page, so set ours again once the page is there.
   const win = mainWindow;
+  recoverWindow(win);
   win.webContents.on('did-finish-load', () => applyUiScale(win, currentUiScale));
 
   // Hand the resolved look to the page so the very first frame (splash, vault picker) already

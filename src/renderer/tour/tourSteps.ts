@@ -46,6 +46,16 @@ export const TOUR_STEPS: TourStep[] = [
     action: { label: 'Open the graph', run: 'graph' },
   },
   {
+    id: 'split',
+    part: 'Notes',
+    title: 'See two things at once',
+    body: [
+      'Drag a tab to the edge of a view to put it beside or below what is there. `Ctrl+\\` does it for the open tab.',
+      'It works for everything that has a tab: notes, moodboards, sheets, maps and the graph. Drag the line between two views to change their size.',
+    ],
+    shot: shot('split'),
+  },
+  {
     id: 'templates',
     part: 'Notes',
     title: 'Start from a template',

@@ -1,11 +1,12 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import {
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignJustify, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical,
-  ArrowDownToLine, ArrowLeftRight, ArrowUpToLine, Bold, Check, Copy, FilePlus2, Frame, Italic, LayoutGrid, MoreHorizontal, Strikethrough, Trash2, FoldVertical,
+  ArrowDownToLine, ArrowLeftRight, ArrowUpToLine, Bold, Check, Copy, FilePlus2, Frame, Italic, LayoutGrid, ListPlus, MoreHorizontal, Strikethrough, Trash2, FoldVertical,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, BringToFront, SendToBack, Network, FileText, ImageOff, ImagePlus, Plus, Square, UserRound, UserRoundPlus, Users,
 } from 'lucide-react';
 import { CANVAS_CARD_COLORS } from '../../../shared/constants';
 import { CANVAS_FONT_SIZES, textStyleOf } from '../../../shared/canvas/canvasDoc';
+import { listLines } from '../../../shared/canvas/cardList';
 import type { Relative } from '../../../shared/canvas/family';
 import { resolveFont } from '../../../shared/fonts';
 import type { CanvasEdge, CanvasNode, CanvasShape, CanvasTextStyle } from '../../../shared/types';
@@ -33,6 +34,8 @@ interface Props {
   onMakeNote: () => void;
   onEditMap: () => void;
   onDelete: () => void;
+  /** One card for each line of the chosen one. */
+  onSplitLines: () => void;
   /** Add a relative to the chosen person, or a child to the chosen couple. */
   onRelative: (as: Relative) => void;
   onPortrait: (remove?: boolean) => void;
@@ -352,6 +355,7 @@ export const BoardToolbar: React.FC<Props> = (p) => {
                 {!people.length && nodes.every((n) => (n.type === 'text' && !n.ink) || n.type === 'file') && item(nodes.length > 1 ? 'Turn into people' : 'Turn into a person', UserRound, () => p.onPerson(true))}
                 {people.length > 0 && item(people.length > 1 ? 'Turn into cards' : 'Turn into a card', Square, () => p.onPerson(false))}
                 {nodes.length === 1 && nodes[0].type === 'text' && !nodes[0].ink && item('Turn into a note', FilePlus2, p.onMakeNote)}
+                {nodes.length === 1 && texts.length === 1 && listLines(nodes[0].text ?? '').length > 1 && item('A card for each line', ListPlus, p.onSplitLines)}
                 {nodes.length === 1 && nodes[0].type === 'map' && item('Choose other notes…', Network, p.onEditMap)}
                 {item('Put in a frame', Frame, p.onFrame)}
                 {item('Duplicate', Copy, p.onDuplicate)}

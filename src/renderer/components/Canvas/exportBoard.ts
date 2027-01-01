@@ -10,6 +10,9 @@ import type { QuillLine } from '../../../shared/quill';
 import { drawTile } from '../../paper/texture';
 import { frameLine, quillHead, quillPath } from './QuillFrame';
 import type { CanvasDocument, CanvasNode, ParsedNote, VaultSnapshot } from '../../../shared/types';
+import { getPosixBasename } from '../../../shared/constants';
+import { isSheetPath, type SheetBook } from '../../../shared/sheet/model';
+import { drawSheet, readBook, sheetColorsOf } from '../../sheet/drawSheet';
 import { linkName } from '../Kanban/kanbanParts';
 import { boardHex, paperHex } from './boardLook';
 import { noteMapData } from './noteMapData';
@@ -98,6 +101,10 @@ export function exportArea(nodes: readonly CanvasNode[]): Box | null {
 
 export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook, wanted = 2): Promise<HTMLCanvasElement> {
   const scale = Math.min(wanted, MAX_SIDE / area.width, MAX_SIDE / area.height, Math.sqrt(MAX_PIXELS / (area.width * area.height)));
+  /** The sheets on it; null when a file can't be read. */
+  const books = new Map<CanvasNode, SheetBook | null>();
+  await Promise.all(doc.nodes.filter((n) => n.type === 'file' && !n.person && n.file && isSheetPath(n.file)).map(async (n) => books.set(n, await readBook(n.file!).catch(() => null))));
+  const sheetColors = books.size ? sheetColorsOf() : null;
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(area.width * scale));
   canvas.height = Math.max(1, Math.round(area.height * scale));
@@ -282,6 +289,16 @@ export async function drawBoard(doc: CanvasDocument, area: Box, look: ExportLook
         if (s.strike) ctx.fillRect(x, y, ctx.measureText(r.text).width, Math.max(1, s.size / 14));
         ctx.wordSpacing = '0px';
       });
+    } else if (books.has(n)) {
+      line(getPosixBasename(n.file!), n.x + 14, n.y + 25, 14, n.width - 28, ink, 600);
+      const book = books.get(n);
+      ctx.save();
+      ctx.translate(n.x + 2, n.y + 40);
+      ctx.beginPath();
+      ctx.roundRect(0, 0, n.width - 4, n.height - 42, [0, 0, 8, 8]);
+      ctx.clip();
+      if (book) drawSheet(ctx, book, n.target ?? '', n.width - 4, n.height - 42, sheetColors!);
+      ctx.restore();
     } else if (n.type === 'file' && n.file) {
       const note = look.notes[n.file];
       line(note?.title || linkName(n.file), n.x + 14, n.y + 27, 14, n.width - 28, ink, 600);

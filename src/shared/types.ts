@@ -503,6 +503,10 @@ export interface VaultColumnSession {
   id: string;
   tabs: string[];
   activeTabId: string | null;
+  /** Below the pane before it, and shares of the room (0.41). */
+  under?: boolean;
+  w?: number;
+  h?: number;
 }
 
 export interface VaultChronologySettings {
@@ -646,6 +650,8 @@ export interface CanvasNode {
   text?: string;
   file?: string;
   subpath?: string;
+  /** For a sheet (0.41): the cells it starts with, as in a link ("Crew!A1:F20"). */
+  target?: string;
   shape?: CanvasShape;
   style?: CanvasTextStyle;
   /** Name of a frame. */

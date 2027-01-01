@@ -7,6 +7,7 @@ import { sheetLink } from '../../shared/sheet/links';
 import type { UserProfile } from '../../shared/types';
 import { useSheetPeers } from './sheetPeers';
 import { holdSave, messageOf, onGoTo, openSheets, sheetSaved, sheetTask, takePlace, watchSheet, type SheetState } from './sheetStore';
+import { SheetFind, type SheetFindHandle } from './SheetFind';
 import type { SheetHost } from './univerHost';
 
 interface SheetViewProps {
@@ -19,6 +20,9 @@ interface SheetViewProps {
   onCreated: (path: string) => void;
   onToast: (message: string) => void;
 }
+
+/** The sheet editor that was used last, for keys pressed while the cell editor has the focus. */
+let lastUsed: HTMLElement | null = null;
 
 const SAVE_AFTER = 900;
 const LIVE_SAVE_AFTER = 2000;
@@ -41,6 +45,29 @@ function beyondCsv(b: SheetBook): boolean {
 export const SheetView: React.FC<SheetViewProps> = ({ path, live, readOnly, profile, onReveal, onCreated, onToast }) => {
   const box = useRef<HTMLDivElement>(null);
   const host = useRef<SheetHost | null>(null);
+  const find = useRef<SheetFindHandle>(null);
+  const root = useRef<HTMLDivElement>(null);
+  // Cells are typed into an element outside this one, so the keys are caught on the window.
+  useEffect(() => {
+    const el = root.current!;
+    const used = () => void (lastUsed = el);
+    const key = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== 'KeyF') return;
+      const at = document.activeElement;
+      if (!el.contains(at) && !(lastUsed === el && (at === document.body || at?.closest('[id*="univer"], [class*="univer-"]')))) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      find.current?.open();
+    };
+    el.addEventListener('pointerdown', used, true);
+    el.addEventListener('focusin', used, true);
+    window.addEventListener('keydown', key, true);
+    used();
+    return () => {
+      window.removeEventListener('keydown', key, true);
+      if (lastUsed === el) lastUsed = null;
+    };
+  }, []);
   /** The version on screen: the file it came from and the one last written. */
   const base = useRef<{ book: SheetBook; bytes: Uint8Array; stamp: string } | null>(null);
   const dirty = useRef(false);
@@ -118,6 +145,7 @@ export const SheetView: React.FC<SheetViewProps> = ({ path, live, readOnly, prof
 
   const changed = useCallback((byPerson = true) => {
     dirty.current = true;
+    find.current?.changed();
     if (byPerson) {
       claim(true);
       if (idle.current) clearTimeout(idle.current);
@@ -138,6 +166,7 @@ export const SheetView: React.FC<SheetViewProps> = ({ path, live, readOnly, prof
       setUnseen(s.book.unseen);
       setCsvLoss(false);
       host.current.open(s.book, name);
+      find.current?.changed();
     },
     [name]
   );
@@ -305,7 +334,7 @@ export const SheetView: React.FC<SheetViewProps> = ({ path, live, readOnly, prof
           : null;
 
   return (
-    <div className="sheet-editor">
+    <div ref={root} className="sheet-editor">
       <div className="sheet-editor-bar">
         <FileSpreadsheet size={15} aria-hidden />
         <span className="sheet-editor-name" title={path}>{name}</span>
@@ -313,6 +342,7 @@ export const SheetView: React.FC<SheetViewProps> = ({ path, live, readOnly, prof
           {readOnly ? 'View only' : status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : ''}
         </span>
         <span className="grow" />
+        <SheetFind ref={find} host={host} disabled={phase !== 'open'} />
         {unseen.length > 0 && (
           <span className="sheet-editor-note" title="They stay in the file and are still there in Excel and Google Sheets.">
             Not shown here: {unseen.join(', ')}

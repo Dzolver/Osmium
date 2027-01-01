@@ -13,9 +13,15 @@ A moodboard is a `.canvas` file in your vault. Create one with **New moodboard**
 | Click a dot on a card | The next card in that direction, connected |
 | Drag a dot to another card | An arrow |
 | Drag a dot to empty space | The list; what you choose is connected |
-| Drop or paste | Notes from the file list, images, text |
+| Drop or paste | Notes and sheets from the file list, images, text |
 
-Keys: **C** card, **R** step, **D** decision, **E** start or end, **O** ellipse, **S** sticky note, **T** text, **F** frame, **N** note, **P** person, **M** note map, **I** image. **Q** draws with the [quill](#paper-and-quill).
+Keys: **C** card, **R** step, **D** decision, **E** start or end, **O** ellipse, **S** sticky note, **T** text, **F** frame, **N** note, **P** person, **H** sheet, **M** note map, **I** image, **L** [cards from a list](#cards-from-a-list). **Q** draws with the [quill](#paper-and-quill).
+
+## Cards from a list
+
+Press **L**, or choose the list button next to **Add**, and type or paste a list. Each line becomes a card. Bullets and numbers are left out when every line has one. All cards get the same look and size, with room for the longest line. If a card was selected, they look like it; otherwise choose a shape and a color. They are placed as a grid, a row or a column where nothing else is, and undone in one step. Up to 500 at a time.
+
+A card that has several lines can be split: choose **A card for each line** in its ⋯ menu.
 
 ## Move around
 
@@ -62,6 +68,10 @@ One side is enough: a child that names its mother appears below her. **Add relat
 
 **Year** at the top opens the time scale: people who aren't alive in that year fade. Maps, Chronology and Strata show the same year.
 
+## Sheets
+
+Press **H** and choose a sheet, or drag an `.xlsx` or `.csv` file from the file list onto the board. Click the card once to select it; then the mouse works inside the sheet: the wheel scrolls, a click selects a cell, **Ctrl+C** copies, **Ctrl+F** searches, and the names below change the sheet. Drag the card by its title. The pin makes what you see the view it starts with, for everyone; otherwise your place in it is kept on your computer. A double-click opens the sheet to edit it. When the file changes, the card shows it. Exports include the cells.
+
 ## Note maps
 
 A note map shows the notes linked with the ones you choose. Point at a note to see its links. Click the graph to open it; click the title to select the card.
@@ -76,4 +86,4 @@ In a live session you see where others point and what they selected. Every item 
 
 ## File format
 
-[JSON Canvas](https://jsoncanvas.org) with additions: text items can have a `shape` and a `style`; `type: "map"` with `files` is a note map and `type: "image"` an image; arrows can have `path`, `dash` and `thick`. A person is a text or file item with `person: true` and maybe a `portrait`; the lines of a family are arrows with `kin`: `partner`, or `child` from a parent to a child. Versions before 0.35 show them as cards and arrows and keep these fields. A drawing is a text item with `ink` (the size it was drawn at and its strokes); versions before 0.37 keep it and show an empty card. The paper, ink and quill of the board are in `look`. Fields that Nebulore doesn't know are kept. Other apps show the shapes as plain cards.
+[JSON Canvas](https://jsoncanvas.org) with additions: text items can have a `shape` and a `style`; `type: "map"` with `files` is a note map and `type: "image"` an image; arrows can have `path`, `dash` and `thick`. A person is a text or file item with `person: true` and maybe a `portrait`; the lines of a family are arrows with `kin`: `partner`, or `child` from a parent to a child. Versions before 0.35 show them as cards and arrows and keep these fields. A drawing is a text item with `ink` (the size it was drawn at and its strokes); versions before 0.37 keep it and show an empty card. A sheet is a file item, with the cells it starts with in `target`. The paper, ink and quill of the board are in `look`. Fields that Nebulore doesn't know are kept. Other apps show the shapes as plain cards.

@@ -1,10 +1,11 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check, Circle, Diamond, FileText, Frame, ImagePlus, LayoutTemplate, Network, RectangleHorizontal, Square, StickyNote, Type, UserRound,
+  Check, Circle, Diamond, FileSpreadsheet, FileText, Frame, ImagePlus, LayoutTemplate, ListPlus, Network, RectangleHorizontal, Square, StickyNote, Type, UserRound,
 } from 'lucide-react';
 import { CANVAS_TEMPLATES, findElements, type CanvasElementId } from '../../../shared/canvas/canvasElements';
 import { namesRelatives } from '../../../shared/canvas/family';
 import type { ParsedNote, VaultEntry } from '../../../shared/types';
+import { isSheetPath } from '../../../shared/sheet/model';
 import { linkName } from '../Kanban/kanbanParts';
 
 const PillIcon: React.FC<{ size?: number }> = ({ size = 16 }) => (
@@ -14,12 +15,12 @@ const PillIcon: React.FC<{ size?: number }> = ({ size = 16 }) => (
 );
 const ICONS: Record<CanvasElementId, React.ComponentType<{ size?: number }>> = {
   person: UserRound, card: Square, step: RectangleHorizontal, decision: Diamond, pill: PillIcon, ellipse: Circle, sticky: StickyNote,
-  plain: Type, group: Frame, file: FileText, map: Network, image: ImagePlus,
+  plain: Type, group: Frame, file: FileText, sheet: FileSpreadsheet, map: Network, image: ImagePlus,
 };
 
 export interface BoardMenuState {
   /** `person`: the note of someone; `family`: whose family to build. */
-  mode: 'elements' | 'file' | 'map' | 'person' | 'family';
+  mode: 'elements' | 'file' | 'sheet' | 'map' | 'person' | 'family';
   /** Where it opens, in the stage. */
   x: number;
   y: number;
@@ -62,7 +63,7 @@ export const BoardMenu: React.FC<Props> = ({ state, stage, entries, notes, onEle
     const words = q.split(/\s+/).filter(Boolean);
     const out: Array<{ id: string; name: string; note: string; keyName: string; template: boolean; rank: number }> = [];
     for (const e of entries) {
-      if (e.kind !== 'markdown' && (many || people || (e.kind !== 'canvas' && e.kind !== 'kanban'))) continue;
+      if (state.mode === 'sheet' ? !isSheetPath(e.path) : e.kind !== 'markdown' && (many || people || (e.kind !== 'canvas' && e.kind !== 'kanban'))) continue;
       const name = notes[e.path]?.title || linkName(e.path);
       const lower = name.toLowerCase();
       if (!words.every((w) => lower.includes(w) || e.path.toLowerCase().includes(w))) continue;
@@ -115,7 +116,7 @@ export const BoardMenu: React.FC<Props> = ({ state, stage, entries, notes, onEle
         aria-expanded="true"
         aria-controls="bd-menu-list"
         value={query}
-        placeholder={state.mode === 'elements' ? (state.connect ? 'Add and connect…' : 'Add…') : many ? 'Choose one or more notes…' : state.mode === 'family' ? 'Whose family?' : 'Choose a note…'}
+        placeholder={state.mode === 'elements' ? (state.connect ? 'Add and connect…' : 'Add…') : many ? 'Choose one or more notes…' : state.mode === 'sheet' ? 'Choose a sheet…' : state.mode === 'family' ? 'Whose family?' : 'Choose a note…'}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
           e.stopPropagation();
@@ -133,7 +134,7 @@ export const BoardMenu: React.FC<Props> = ({ state, stage, entries, notes, onEle
       />
       <div className="bd-menu-list" id="bd-menu-list" role="listbox">
         {rows.map((r, i) => {
-          const Icon = r.template ? LayoutTemplate : state.mode === 'elements' ? ICONS[r.id as CanvasElementId] : picked.includes(r.id) ? Check : FileText;
+          const Icon = r.id === 'list' ? ListPlus : r.template ? LayoutTemplate : state.mode === 'elements' ? ICONS[r.id as CanvasElementId] : picked.includes(r.id) ? Check : state.mode === 'sheet' ? FileSpreadsheet : FileText;
           return (
             <React.Fragment key={`${r.template}${r.id}`}>
               {r.template && !rows[i - 1]?.template && <div className="bd-menu-head">Templates</div>}
@@ -148,7 +149,7 @@ export const BoardMenu: React.FC<Props> = ({ state, stage, entries, notes, onEle
             </React.Fragment>
           );
         })}
-        {rows.length === 0 && <p>Nothing matches “{query.trim()}”.</p>}
+        {rows.length === 0 && <p>{state.mode === 'sheet' && !query.trim() ? 'There are no sheets in this vault yet. Right-click the files to make one.' : `Nothing matches “${query.trim()}”.`}</p>}
       </div>
       {many && (
         <button className="low-btn primary" disabled={!picked.length} onClick={() => onNotes(picked)}>

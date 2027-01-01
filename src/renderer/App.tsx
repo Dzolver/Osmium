@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
   Columns2,
+  Rows2,
   FolderTree,
   GitFork,
   SquareTerminal,
@@ -26,6 +27,10 @@ import { shortcutKeys, type Command } from './commands/commands';
 import { NewNoteModal } from './components/Modals/NewNoteModal';
 import { NOTE_TEMPLATES, templateContent, type TemplateId } from '../shared/noteTemplates';
 import { WelcomeTour } from './tour/WelcomeTour';
+import { addPane, dropEmpty, layoutPanes, maySplit, moveEdge, MOST_ACROSS, MOST_DOWN, MOST_PANES, removePane, splitTab, type PaneEdge, type Side } from './panes';
+import { MenuButton, MenuItem } from './components/Common/MenuButton';
+import { PaneDrop } from './components/Common/PaneDrop';
+import { ErrorBoundary } from './components/Common/ErrorBoundary';
 import { closeTabsInColumn, moveTab, type CloseMode } from './tabOps';
 import {
   DEFAULT_SYNC_PREFERENCES,
@@ -126,6 +131,10 @@ interface WorkspaceColumn {
   id: string;
   tabs: OpenTab[];
   activeTabId: string | null;
+  /** Below the one before it, and its share of the room (see panes.ts). */
+  under?: boolean;
+  w?: number;
+  h?: number;
 }
 
 // three.js is large; load the 3D city only when someone opens it.
@@ -393,6 +402,9 @@ export const App: React.FC = () => {
         id: col.id,
         tabs: col.tabs.map((t) => t.id),
         activeTabId: col.activeTabId,
+        ...(col.under ? { under: true } : {}),
+        ...(col.w ? { w: col.w } : {}),
+        ...(col.h ? { h: col.h } : {}),
       }));
       const flatTabs = Array.from(
         new Set(columns.flatMap((col) => col.tabs.map((t) => t.id)))
@@ -530,61 +542,59 @@ export const App: React.FC = () => {
     );
   }, [activeColumnId]);
 
-  const closeTab = useCallback((colId: string, tabId: string) => {
-    setColumns((prev) =>
-      prev.map((col) => {
-        if (col.id !== colId) return col;
-        const idx = col.tabs.findIndex((t) => t.id === tabId);
-        const nextTabs = col.tabs.filter((t) => t.id !== tabId);
-        let nextActive = col.activeTabId;
-        if (col.activeTabId === tabId) {
-          const fallback = nextTabs[Math.min(idx, nextTabs.length - 1)] ?? null;
-          nextActive = fallback?.id ?? null;
-        }
-        return { ...col, tabs: nextTabs, activeTabId: nextActive };
-      })
-    );
-  }, []);
+  const without = (col: WorkspaceColumn, tabId: string): WorkspaceColumn => {
+    const idx = col.tabs.findIndex((t) => t.id === tabId);
+    if (idx < 0) return col;
+    const tabs = col.tabs.filter((t) => t.id !== tabId);
+    return { ...col, tabs, activeTabId: col.activeTabId === tabId ? tabs[Math.min(idx, tabs.length - 1)]?.id ?? null : col.activeTabId };
+  };
+  const closeTab = useCallback((colId: string, tabId: string) => setColumns((prev) => dropEmpty(prev.map((c) => (c.id === colId ? without(c, tabId) : c)))), []);
+  const closeTabAcrossColumns = useCallback((tabId: string) => setColumns((prev) => dropEmpty(prev.map((c) => without(c, tabId)))), []);
 
-  const closeTabAcrossColumns = useCallback((tabId: string) => {
-    setColumns((prev) =>
-      prev.map((col) => {
-        if (!col.tabs.some((t) => t.id === tabId)) return col;
-        const idx = col.tabs.findIndex((t) => t.id === tabId);
-        const nextTabs = col.tabs.filter((t) => t.id !== tabId);
-        let nextActive = col.activeTabId;
-        if (col.activeTabId === tabId) {
-          const fallback = nextTabs[Math.min(idx, nextTabs.length - 1)] ?? null;
-          nextActive = fallback?.id ?? null;
-        }
-        return { ...col, tabs: nextTabs, activeTabId: nextActive };
-      })
-    );
-  }, []);
+  // ---- Split view ----
 
-  const addWorkspaceColumn = () => {
-    if (columns.length >= 3) {
-      showToast('Maximum 3 vertical columns reached');
+  /** A tab is being dragged: every pane shows where it can go. */
+  const [dragging, setDragging] = useState(false);
+  const panesRef = useRef<HTMLElement>(null);
+  const placed = useMemo(() => layoutPanes(columns), [columns]);
+  // The pane in use was closed: go on in the nearest one.
+  useEffect(() => {
+    if (!columns.some((c) => c.id === activeColumnId)) setActiveColumnId(columns[0].id);
+  }, [columns, activeColumnId]);
+  const splitAt = (from: string, tabId: string | null, beside: string, side: Side) => {
+    if (!tabId) return;
+    if (!maySplit(columns, beside, side)) {
+      showToast(`At most ${MOST_ACROSS} views fit beside and ${MOST_DOWN} below each other, ${MOST_PANES} in all.`);
       return;
     }
-    const newId = `col-${Date.now()}`;
-    const seedTab = activeTab ? [activeTab] : [];
-    setColumns((prev) => [
-      ...prev,
-      { id: newId, tabs: seedTab, activeTabId: seedTab[0]?.id ?? null },
-    ]);
-    setActiveColumnId(newId);
+    const id = `col-${Date.now()}`;
+    setColumns((prev) => splitTab(prev, from, tabId, beside, side, id));
+    setActiveColumnId(id);
   };
-
-  const removeWorkspaceColumn = (colId: string) => {
-    if (columns.length <= 1) return;
-    setColumns((prev) => {
-      const next = prev.filter((c) => c.id !== colId);
-      if (activeColumnId === colId && next[0]) {
-        setActiveColumnId(next[0].id);
-      }
-      return next;
-    });
+  const splitView = (side: Side) => splitAt(activeColumn.id, activeColumn.activeTabId, activeColumn.id, side);
+  /** Opens a file next to what is on screen; in another pane that is there when there's no more room. */
+  const openBeside = async (path: string, side: Side = 'right') => {
+    const other = columns.find((c) => c.id !== activeColumn.id);
+    if (!maySplit(columns, activeColumn.id, side)) return openFileTab(path, undefined, other?.id);
+    if (!activeColumn.tabs.length) return openFileTab(path);
+    const id = `col-${Date.now()}`;
+    setColumns((prev) => addPane(prev, activeColumn.id, side, { id, tabs: [], activeTabId: null }));
+    await openFileTab(path, undefined, id);
+  };
+  const closePane = (id: string) => setColumns((prev) => removePane(prev, id));
+  const dragEdge = (e: React.PointerEvent, edge: PaneEdge) => {
+    e.preventDefault();
+    const handle = e.currentTarget as HTMLElement;
+    const box = panesRef.current!.getBoundingClientRect();
+    const begin = columns;
+    handle.setPointerCapture(e.pointerId);
+    const move = (m: PointerEvent) => setColumns((prev) => (prev.length === begin.length ? moveEdge(prev, edge, edge.across ? (m.clientX - box.left) / box.width : (m.clientY - box.top) / box.height) : prev));
+    const up = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('lostpointercapture', up);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('lostpointercapture', up);
   };
 
   const applyVaultOpened = useCallback(async (snap: VaultSnapshot) => {
@@ -606,7 +616,7 @@ export const App: React.FC = () => {
     const filesToLoad = new Set<string>();
 
     if (snap.config.columns && snap.config.columns.length > 0) {
-      for (const savedCol of snap.config.columns.slice(0, 3)) {
+      for (const savedCol of snap.config.columns.slice(0, MOST_PANES)) {
         const tabs: OpenTab[] = [];
         for (const tid of savedCol.tabs) {
           const tab = createTabFromId(tid, snap.entries);
@@ -626,8 +636,9 @@ export const App: React.FC = () => {
           savedCol.activeTabId && tabs.some((t) => t.id === savedCol.activeTabId)
             ? savedCol.activeTabId
             : tabs[0]?.id ?? null;
-        restoredCols.push({ id: savedCol.id, tabs, activeTabId: activeId });
+        restoredCols.push({ id: savedCol.id, tabs, activeTabId: activeId, under: savedCol.under, w: savedCol.w, h: savedCol.h });
       }
+      restoredCols = dropEmpty(restoredCols);
     } else if (snap.config.lastOpenTabs && snap.config.lastOpenTabs.length > 0) {
       const tabs: OpenTab[] = [];
       for (const tid of snap.config.lastOpenTabs) {
@@ -930,6 +941,8 @@ export const App: React.FC = () => {
     setAppConfig(nextCfg);
   };
 
+  const splitRef = useRef(splitView);
+  splitRef.current = splitView;
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -962,6 +975,9 @@ export const App: React.FC = () => {
       } else if (e.ctrlKey && (e.key === '`' || e.code === 'Backquote')) {
         e.preventDefault();
         setTerminalOpen((v) => !v);
+      } else if (mod && !e.altKey && e.code === 'Backslash') {
+        e.preventDefault();
+        splitRef.current(e.shiftKey ? 'down' : 'right');
       } else if (mod && e.key === ',') {
         e.preventDefault();
         setShowSettings((v) => !v);
@@ -1615,6 +1631,7 @@ export const App: React.FC = () => {
   const mcpViewsRef = useRef<{ chronology: () => void; strata: () => void; export: (preset: ExportPreset) => void } | null>(null);
   const mcpCtxRef = useRef({
     openFileTab,
+    openBeside,
     openGalleryTab,
     openBooksTab,
     openGlobalGraphTab,
@@ -1627,6 +1644,7 @@ export const App: React.FC = () => {
   });
   mcpCtxRef.current = {
     openFileTab,
+    openBeside,
     openGalleryTab, openBooksTab,
     openGlobalGraphTab,
     setRightOpen,
@@ -1668,7 +1686,8 @@ export const App: React.FC = () => {
             return reply({ ok: true, result });
           }
           case 'openNote':
-            await ctx.openFileTab(cmd.path);
+            if (cmd.beside) await ctx.openBeside(cmd.path, cmd.beside);
+            else await ctx.openFileTab(cmd.path);
             return reply({ ok: true });
           case 'openGraph':
             if (cmd.localPath) {
@@ -1784,7 +1803,7 @@ export const App: React.FC = () => {
   const closeTabs = (mode: CloseMode) => {
     if (!activeColumn?.activeTabId) return;
     const tabId = activeColumn.activeTabId;
-    setColumns((prev) => prev.map((c) => (c.id === activeColumn.id ? closeTabsInColumn(c, tabId, mode) : c)));
+    setColumns((prev) => dropEmpty(prev.map((c) => (c.id === activeColumn.id ? closeTabsInColumn(c, tabId, mode) : c))));
   };
   const buildCommands = (): Command[] => {
     const list: Command[] = [];
@@ -1829,6 +1848,11 @@ export const App: React.FC = () => {
     add({ id: 'view.reading', section: 'Views', title: 'Switch between reading and editing', shortcut: 'Mod+E', keywords: 'preview read live', run: () => setViewMode((m) => (m === 'reading' ? 'live' : 'reading')) });
     add({ id: 'view.left', section: 'Views', title: 'Show or hide the left sidebar', keywords: 'files explorer panel', run: () => setLeftOpen((v) => !v) });
     add({ id: 'view.right', section: 'Views', title: 'Show or hide the right sidebar', keywords: 'backlinks outline panel', run: () => setRightOpen((v) => !v) });
+    if (activeColumn.activeTabId) {
+      add({ id: 'split.right', section: 'Views', title: 'Split the view: this tab on the right', shortcut: 'Mod+\\', keywords: 'side by side two tabs column vertical pane', run: () => splitView('right') });
+      add({ id: 'split.down', section: 'Views', title: 'Split the view: this tab below', shortcut: 'Mod+Shift+\\', keywords: 'two tabs row horizontal stacked pane', run: () => splitView('down') });
+    }
+    if (columns.length > 1) add({ id: 'split.close', section: 'Views', title: 'Close this pane', keywords: 'split view unsplit', run: () => closePane(activeColumn.id) });
     add({ id: 'view.terminal', section: 'Views', title: 'Show or hide the terminal', shortcut: 'Ctrl+Backquote', keywords: 'console shell', run: () => setTerminalOpen((v) => !v) });
     const dockTerminal = (dock: TerminalDock) => {
       const next = { ...terminalLayout, dock };
@@ -1962,7 +1986,7 @@ export const App: React.FC = () => {
           const run = (mode: CloseMode | 'this') => {
             setTabMenu(null);
             if (mode === 'this') closeTab(col.id, tabMenu.tabId);
-            else setColumns((prev) => prev.map((c) => (c.id === col.id ? closeTabsInColumn(c, tabMenu.tabId, mode) : c)));
+            else setColumns((prev) => dropEmpty(prev.map((c) => (c.id === col.id ? closeTabsInColumn(c, tabMenu.tabId, mode) : c))));
           };
           return (
             <>
@@ -1970,8 +1994,22 @@ export const App: React.FC = () => {
               <div
                 className="context-menu"
                 role="menu"
-                style={{ left: Math.min(tabMenu.x, window.innerWidth - 210), top: Math.min(tabMenu.y, window.innerHeight - 180) }}
+                style={{ left: Math.min(tabMenu.x, window.innerWidth - 210), top: Math.min(tabMenu.y, window.innerHeight - 260) }}
               >
+                {(['right', 'down'] as const).map((side) => (
+                  <button
+                    key={side}
+                    className="context-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setTabMenu(null);
+                      splitAt(col.id, tabMenu.tabId, col.id, side);
+                    }}
+                  >
+                    {side === 'right' ? 'Show on the right' : 'Show below'}
+                  </button>
+                ))}
+                <hr className="context-menu-line" />
                 <button className="context-menu-item" role="menuitem" onClick={() => run('this')}>Close</button>
                 {col.tabs.length > 1 && (
                   <button className="context-menu-item" role="menuitem" onClick={() => run('others')}>Close other tabs</button>
@@ -2244,6 +2282,7 @@ export const App: React.FC = () => {
                   sortMode={sortMode}
                   onSortChange={setSortMode}
                   onOpenFile={(p) => void openFileTab(p)}
+                  onOpenBeside={(p) => void openBeside(p)}
                   onCreateNote={(dir) => startNewNote(dir)}
                   onCreateFolder={(dir) => void handleCreateFolder(dir)}
                   onCreateCanvas={(dir) => void handleCreateCanvas(dir)}
@@ -2322,11 +2361,11 @@ export const App: React.FC = () => {
           </>
         )}
 
-        {/* Center Workspace (up to 3 vertical split columns) */}
+        {/* The panes of the split view: beside and below each other (panes.ts) */}
         <div className={`center-column${terminalOpen ? ` term-${terminalLayout.dock}` : ''}`}>
         <main
-          className="center-pane"
-          style={{ flexDirection: 'row', minWidth: 0, minHeight: 0 }}
+          ref={panesRef}
+          className={`center-pane${columns.length > 1 ? ' split' : ''}`}
         >
           {!snapshot ? (
             <div
@@ -2349,13 +2388,20 @@ export const App: React.FC = () => {
                 : undefined;
               const colParsedNote = colFilePath ? snapshot.notes[colFilePath] : undefined;
               const isFocusedCol = col.id === activeColumnId;
+              const at = placed.boxes.find((b) => b.id === col.id)!;
+              const last = { x: at.x + at.w > 0.999, y: at.y + at.h > 0.999 };
+              const gap = { l: at.x > 0.001 ? 3 : 0, r: last.x ? 0 : 3, t: at.y > 0.001 ? 3 : 0, b: last.y ? 0 : 3 };
 
               return (
                 <div
                   key={col.id}
-                  className={`pane-column${isFocusedCol ? ' focused' : ''}${columns.length > 1 ? ' split' : ''}`}
-                  onMouseDown={() => setActiveColumnId(col.id)}
-                  style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}
+                  className={`pane-column${isFocusedCol ? ' focused' : ''}${columns.length > 1 ? ' split' : ''}${last.y ? '' : ' above'}`}
+                  // Also when what was pressed keeps the event to itself (a sheet, a map).
+                  onPointerDownCapture={() => setActiveColumnId(col.id)}
+                  style={{
+                    left: `calc(${at.x * 100}% + ${gap.l}px)`, top: `calc(${at.y * 100}% + ${gap.t}px)`,
+                    width: `calc(${at.w * 100}% - ${gap.l + gap.r}px)`, height: `calc(${at.h * 100}% - ${gap.t + gap.b}px)`,
+                  }}
                 >
                   {/* Column Tab Bar */}
                   <div className="tab-strip">
@@ -2371,7 +2417,7 @@ export const App: React.FC = () => {
                       const d = dragTab.current;
                       if (!d || (e.target as HTMLElement).closest('.tab-item')) return;
                       e.preventDefault();
-                      setColumns((prev) => moveTab(prev, d.colId, d.tabId, col.id, col.tabs.length));
+                      setColumns((prev) => dropEmpty(moveTab(prev, d.colId, d.tabId, col.id, col.tabs.length)));
                       setActiveColumnId(col.id);
                       dragTab.current = null;
                       setDropMark(null);
@@ -2391,10 +2437,13 @@ export const App: React.FC = () => {
                             dragTab.current = { colId: col.id, tabId: tab.id };
                             e.dataTransfer.effectAllowed = 'move';
                             e.dataTransfer.setData('application/x-osmium-tab', tab.id);
+                            // Changing the page while a drag begins would end it.
+                            setTimeout(() => dragTab.current && setDragging(true), 0);
                           }}
                           onDragEnd={() => {
                             dragTab.current = null;
                             setDropMark(null);
+                            setDragging(false);
                           }}
                           onDragOver={(e) => {
                             if (!dragTab.current) return;
@@ -2411,7 +2460,7 @@ export const App: React.FC = () => {
                             e.stopPropagation();
                             const r = e.currentTarget.getBoundingClientRect();
                             const index = e.clientX < r.left + r.width / 2 ? tabIdx : tabIdx + 1;
-                            setColumns((prev) => moveTab(prev, d.colId, d.tabId, col.id, index));
+                            setColumns((prev) => dropEmpty(moveTab(prev, d.colId, d.tabId, col.id, index)));
                             setActiveColumnId(col.id);
                             dragTab.current = null;
                             setDropMark(null);
@@ -2450,21 +2499,27 @@ export const App: React.FC = () => {
                       );
                     })}
                   </TabBar>
-                    {columns.length < 3 && (
-                      <button
-                        className="icon-btn"
-                        title="Add Vertical Column (max 3)"
-                        onClick={addWorkspaceColumn}
-                      >
-                        <Columns2 size={13} />
-                      </button>
-                    )}
+                    <MenuButton title="Split the view" align="right" icon={<Columns2 size={14} />}>
+                      {(close) => (
+                        <>
+                          {(['right', 'down'] as const).map((side) => (
+                            <MenuItem
+                              key={side}
+                              icon={side === 'right' ? <Columns2 size={14} /> : <Rows2 size={14} />}
+                              disabled={!col.activeTabId || !maySplit(columns, col.id, side)}
+                              onPick={() => {
+                                close();
+                                splitAt(col.id, col.activeTabId, col.id, side);
+                              }}
+                            >
+                              {side === 'right' ? 'Show this tab on the right' : 'Show this tab below'}
+                            </MenuItem>
+                          ))}
+                        </>
+                      )}
+                    </MenuButton>
                     {columns.length > 1 && (
-                      <button
-                        className="icon-btn"
-                        title="Close Column"
-                        onClick={() => removeWorkspaceColumn(col.id)}
-                      >
+                      <button className="icon-btn" title="Close this pane" aria-label="Close this pane" onClick={() => closePane(col.id)}>
                         <X size={13} />
                       </button>
                     )}
@@ -2472,6 +2527,27 @@ export const App: React.FC = () => {
 
                   {/* Column Active Content */}
                   <div className="pane-sheet">
+                  {dragging && (
+                    <PaneDrop
+                      onOver={() => setDropMark(null)}
+                      onDrop={(side) => {
+                        const d = dragTab.current;
+                        dragTab.current = null;
+                        setDragging(false);
+                        setDropMark(null);
+                        if (!d) return;
+                        if (side !== 'middle') {
+                          const from = columns.find((c) => c.id === d.colId);
+                          // The only tab of a pane dropped on its own edge would change nothing.
+                          if (d.colId !== col.id || (from?.tabs.length ?? 0) > 1) splitAt(d.colId, d.tabId, col.id, side);
+                        } else if (d.colId !== col.id) {
+                          setColumns((prev) => dropEmpty(moveTab(prev, d.colId, d.tabId, col.id, col.tabs.length)));
+                          setActiveColumnId(col.id);
+                        }
+                      }}
+                    />
+                  )}
+                  <ErrorBoundary key={colTab?.id ?? 'none'} onRecover={() => showToast('This view had a problem and was started again.')}>
                   {!colTab ? (
                     <div className="empty-pane">
                       <VaultCloud city={city} place="center" onPick={(path) => void openFileTab(path, undefined, col.id)} themeKey={cityTheme} />
@@ -2744,11 +2820,25 @@ export const App: React.FC = () => {
                       onOpenLocalGraph={() => setRightOpen(true)}
                     />
                   ) : null}
+                  </ErrorBoundary>
                   </div>
                 </div>
               );
             })
           )}
+          {snapshot &&
+            placed.edges.map((edge) => (
+              <div
+                key={`${edge.a} ${edge.b}`}
+                className={`pane-edge ${edge.across ? 'across' : 'down'}`}
+                role="separator"
+                aria-orientation={edge.across ? 'vertical' : 'horizontal'}
+                title="Drag to change the size, double-click for the same size"
+                style={{ left: `${edge.x * 100}%`, top: `${edge.y * 100}%`, [edge.across ? 'height' : 'width']: `${edge.size * 100}%` }}
+                onPointerDown={(e) => dragEdge(e, edge)}
+                onDoubleClick={() => setColumns((prev) => moveEdge(prev, edge, edge.from + edge.span / 2))}
+              />
+            ))}
         </main>
         {terminalOpen && (
           <TerminalPanel

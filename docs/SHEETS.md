@@ -39,6 +39,14 @@ Open the file from the file list, a link or a panel. There is a formula bar with
 
 A `.csv` or `.tsv` file only holds values. For colors, merged cells and formulas Nebulore offers to save it as `.xlsx`.
 
+## Search in a sheet
+
+Press **Ctrl+F** or click **Search** at the top. All sheets of the file are searched, by what the cells show and by their values. The cells found are marked. **Enter** goes to the next one, **Shift+Enter** to the previous one, and **Escape** ends the search.
+
+## On a moodboard
+
+A sheet can also be [a card on a moodboard](MOODBOARD.md#sheets).
+
 ## Paste from Google Sheets or Excel
 
 Copy cells and paste them into a note. Choose **Sheet** (a new `.xlsx` file next to the note, with colors, merged cells and formulas that stay inside the copied cells), **Markdown table** or **Plain text**. You can also drop a sheet file onto a note.

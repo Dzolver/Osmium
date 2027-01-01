@@ -139,3 +139,13 @@ Rest the pointer on a link to see the start of the note it leads to. **Settings 
 Click the vault's name at the top left, or run **Start screen** from the command palette. Each tower is a note: folders stand together, a dated note rises from its start to its end, and others are taller the longer they are. Up to 160 notes are shown, the best linked first. **Show this when Nebulore opens** begins there instead of in your notes.
 
 To draw the city while the vault is still opening, Nebulore keeps its shape and colors on this computer, without any names, paths or text.
+
+## Split view
+
+View two or more tabs at the same time, of any kind: notes, moodboards, sheets, maps, the graph.
+
+- **Drag a tab** to the left, right, top or bottom edge of a view. In the middle, it moves to that view.
+- Right-click a tab and choose **Show on the right** or **Show below**, or right-click a file and choose **Open on the Right**.
+- **Ctrl+\** puts the open tab on the right, **Ctrl+Shift+\** below. The button at the end of the tabs does the same.
+
+Up to three views fit beside each other and three below each other, six in all. Drag the line between two views to change their size; a double-click makes them equal. A view closes with its last tab, or with the × at the end of its tabs. The layout is kept when you close Nebulore.

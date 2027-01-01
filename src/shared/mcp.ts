@@ -117,7 +117,7 @@ export interface ExportPreset {
 /** Commands Claude can ask the Nebulore UI (renderer) to perform. */
 export type McpUiCommand =
   | { kind: 'getActiveContext' }
-  | { kind: 'openNote'; path: string; newTab?: boolean }
+  | { kind: 'openNote'; path: string; newTab?: boolean; beside?: 'right' | 'down' }
   | { kind: 'openGraph'; localPath?: string | null }
   | { kind: 'setViewMode'; mode: 'live' | 'source' | 'reading' | 'book' }
   | { kind: 'replaceSelection'; text: string }

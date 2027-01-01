@@ -419,6 +419,12 @@ describe('Nebulore MCP bridge (end-to-end)', () => {
     expect(r.isError).toBe(true);
     expect(await vault.readFile('Maps/Broken.canvas')).toBe('{"nodes": [');
     // A family tree (0.35): people by name, arranged by generation.
+    r = await client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/List', op: 'create', cardList: { lines: ['Lamp', 'Quay', 'Salt'], shape: 'sticky', color: 'teal', arrange: 'column' }, addNodes: [{ type: 'file', file: 'Crew.xlsx', target: 'Crew!A1:B4' }] } });
+    expect(r.isError, JSON.stringify(r.content)).toBeFalsy();
+    const list = JSON.parse(await vault.readFile('Maps/List.canvas')) as { nodes: Array<{ text?: string; shape?: string; color?: string; x: number; target?: string; width: number }> };
+    expect(list.nodes.map((n) => n.text)).toEqual(['Lamp', 'Quay', 'Salt', undefined]);
+    expect(list.nodes.slice(0, 3).every((n) => n.shape === 'sticky' && n.color === 'teal' && n.x === list.nodes[0].x)).toBe(true);
+    expect(list.nodes[3]).toMatchObject({ target: 'Crew!A1:B4', width: 576 });
     r = await client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/Sketch', op: 'create', look: { paper: 'old', quill: 'book' }, drawings: [{ strokes: [[[0, 0], [40, 30]], [[10, 60]]], color: 'rose' }] } });
     expect(r.isError).toBeFalsy();
     r = await client.callTool({ name: 'osmium_canvas', arguments: { path: 'Maps/Sketch', op: 'edit', look: { paper: 'none', ink: 'blue' } } });

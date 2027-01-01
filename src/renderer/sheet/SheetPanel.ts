@@ -16,6 +16,8 @@ export interface SheetPanelOptions {
   target: string;
   /** Which panel of the note this is, so two views of one file keep their own places. */
   slot: string;
+  /** As large as what it is in (a card on a board), instead of a height of its own. */
+  fill?: boolean;
   onOpen: (path: string) => void;
   /** Write a new default view into the note. Missing where the note can't be changed. */
   onSetDefault?: (target: string) => void;
@@ -191,7 +193,11 @@ export class SheetPanel {
     const grip = document.createElement('div');
     grip.className = 'sheet-grip';
     grip.title = 'Drag to change the height';
-    el.append(this.view, foot, grip);
+    el.append(this.view, foot);
+    if (o.fill) {
+      el.classList.add('sheet-fill');
+      name.hidden = true;
+    } else el.append(grip);
     this.setHeight(this.savedView()?.height ?? this.guessHeight());
 
     this.listen(grip);
@@ -214,7 +220,7 @@ export class SheetPanel {
   }
   private setHeight(h: number): void {
     this.height = Math.round(Math.min(MAX_H, Math.max(MIN_H, h)));
-    this.el.style.height = `${this.height}px`;
+    if (!this.o.fill) this.el.style.height = `${this.height}px`;
   }
 
   // ---- The file ----
@@ -602,7 +608,8 @@ export class SheetPanel {
         const step = e.deltaMode === 1 ? 33 : 1;
         if (zooming) {
           const box = canvas.getBoundingClientRect();
-          this.zoomAt(Math.exp(-Math.max(-120, Math.min(120, e.deltaY * step)) / 500), e.clientX - box.left, e.clientY - box.top);
+          const scale = box.width / Math.max(1, view.clientWidth);
+          this.zoomAt(Math.exp(-Math.max(-120, Math.min(120, e.deltaY * step)) / 500), (e.clientX - box.left) / scale, (e.clientY - box.top) / scale);
         } else if (e.shiftKey && !e.deltaX) this.pan(e.deltaY * step, 0);
         else this.pan(e.deltaX * step, e.deltaY * step);
       },
@@ -744,6 +751,14 @@ export class SheetPanel {
 
   // ---- Drawing ----
 
+  private sharp = 1;
+  /** Drawn larger, for a board that is zoomed in. */
+  setSharp(by: number): void {
+    if (by === this.sharp) return;
+    this.sharp = by;
+    this.draw();
+  }
+
   themeChanged(): void {
     this.colors = null;
     this.draw();
@@ -772,7 +787,7 @@ export class SheetPanel {
     const h = this.view.clientHeight;
     if (!w || !h) return;
     this.stale = false;
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const dpr = Math.min(3, (window.devicePixelRatio || 1) * this.sharp);
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
       this.canvas.width = Math.round(w * dpr);
       this.canvas.height = Math.round(h * dpr);

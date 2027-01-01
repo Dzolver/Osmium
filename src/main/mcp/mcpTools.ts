@@ -75,7 +75,8 @@ import { isSheetPath, isTextSheet } from '../../shared/sheet/model';
 import { readXlsx } from '../../shared/sheet/xlsxRead';
 import { findFreeSpot } from '../../shared/canvasLayout';
 import { boundsOf, commitCanvas, emptyCanvas, framesInOrder, isInside, parseCanvas, serializeCanvas, tidyCanvas } from '../../shared/canvas/canvasDoc';
-import { buildTemplate, newElement } from '../../shared/canvas/canvasElements';
+import { cardsFromList, type CardArrange } from '../../shared/canvas/cardList';
+import { buildTemplate, newElement, SHEET_CARD } from '../../shared/canvas/canvasElements';
 import { familyFromNotes, isAncestor, isPerson, kinEdge, kinOf, layoutFamilies, newPerson, personText } from '../../shared/canvas/family';
 import { facingSide, OPPOSITE } from '../../shared/canvas/canvasRoute';
 import type {
@@ -916,7 +917,8 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
       align: z.enum(['left', 'center', 'right', 'justify']).optional(), valign: z.enum(['top', 'middle', 'bottom']).optional(),
     }).optional().describe('Text style; font is a bundled font id or an installed font.'),
     label: z.string().max(500).optional().describe('Name of a group (frame).'),
-    file: z.string().optional().describe('Vault path of a note (type file) or image (type image).'),
+    file: z.string().optional().describe('Vault path of a note or sheet (type file) or image (type image). A sheet (.xlsx, .csv) is shown with its cells.'),
+    target: z.string().max(200).optional().describe('For a sheet: the cells it starts with, e.g. "Crew!A1:F20".'),
     files: z.array(z.string()).min(1).max(50).optional().describe('Notes in the middle of a map.'),
     color: boardColor.optional(),
   };
@@ -972,6 +974,14 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
           }))
           .max(500)
           .optional(),
+        cardList: z
+          .object({
+            lines: z.array(z.string().min(1).max(2000)).min(1).max(500).describe('One card for each.'),
+            shape: cardLook.shape, color: boardColor.optional(), style: cardLook.style,
+            width: z.number().min(24).max(20_000).optional(), arrange: z.enum(['grid', 'row', 'column']).optional().describe('grid unless set'),
+          })
+          .optional()
+          .describe('Many cards that look the same, from a list of texts. They are placed below what is on the board.'),
         addEdges: z.array(z.object({ id: z.string().min(1).max(100).optional(), fromNode: z.string(), toNode: z.string(), ...arrowLook })).max(1000).optional(),
         updateNodes: z
           .array(z.object({
@@ -1008,6 +1018,7 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
     guarded(async (a: {
       path: string; op: 'read' | 'create' | 'edit'; template?: string; familyOf?: string;
       family?: Array<{ name: string; note?: string; about?: string; portrait?: string; parents?: string[]; partners?: string[]; color?: string }>;
+      cardList?: { lines: string[]; shape?: CanvasNode['shape']; color?: string; style?: CanvasNode['style']; width?: number; arrange?: CardArrange };
       addNodes?: BoardNodeInput[]; addEdges?: BoardEdgeInput[];
       updateNodes?: Array<Partial<CanvasNode> & { id: string }>; updateEdges?: Array<BoardEdgeInput & { id: string }>;
       look?: { paper?: string; ink?: string; quill?: string }; drawings?: Array<{ strokes: number[][][]; width?: number; color?: string }>;
@@ -1045,6 +1056,7 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
         ...(n.shape !== undefined ? { shape: n.shape === 'card' ? undefined : n.shape } : {}),
         ...(n.style !== undefined ? { style: { ...was?.style, ...n.style } } : {}),
         ...(n.file !== undefined ? { file: vaultFile(n.file) } : {}),
+        ...(n.target !== undefined ? { target: n.target || undefined } : {}),
         ...(n.files !== undefined ? { files: n.files.map(noteFile) } : {}),
         ...(n.color !== undefined ? { color: n.color === 'default' ? undefined : n.color } : {}),
       });
@@ -1068,11 +1080,20 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
         board.edges.push(...t.edges);
         made.push(...t.nodes.map((n) => n.id));
       }
+      if (a.cardList) {
+        const { lines, arrange, shape, ...rest } = a.cardList;
+        const below = boundsOf(board.nodes);
+        const cards = cardsFromList(lines, { ...rest, shape: shape ?? 'card' }, arrange ?? 'grid', rid).map((n) => ({ ...n, x: n.x + (below?.x ?? 0), y: n.y + (below ? below.y + below.height + 96 : 0) }));
+        board.nodes.push(...cards);
+        made.push(...cards.map((n) => n.id));
+      }
       for (const n of a.addNodes ?? []) {
         if (n.id && board.nodes.some((b) => b.id === n.id)) throw new McpPolicyError(`There is already an item with id ${n.id}.`);
         if (n.type === 'map' && !n.files?.length) throw new McpPolicyError('A note map needs `files`.');
         if ((n.type === 'file' || n.type === 'image') && !n.file) throw new McpPolicyError(`An item of type ${n.type} needs \`file\`.`);
         const base = newElement(n.type === 'text' ? n.shape ?? 'card' : n.type!, n.id ?? rid(), 0, 0);
+        const sheet = n.type === 'file' && isSheetPath(n.file!);
+        if (sheet) Object.assign(base, SHEET_CARD, { color: undefined });
         const w = n.width ?? base.width;
         // Room for the text that is given: about 20 px for each line.
         const lines = (n.text ?? '').split('\n').reduce((t, l) => t + 1 + Math.floor((l.length * (n.style?.size ?? 14) * 0.52) / Math.max(40, w - (n.shape === 'decision' ? w * 0.44 : 28))), 0);
@@ -1483,12 +1504,12 @@ export function registerOsmiumTools(server: McpServer, ctx: ToolContext): void {
     'osmium_open',
     {
       title: 'Open in Nebulore',
-      description: 'Open a note, canvas or board in the Nebulore window so the user sees it.',
-      inputSchema: { path: z.string() },
+      description: 'Open a note, moodboard, map, sheet or board in the Nebulore window so the user sees it. `beside` opens it in a split view, next to or below what is open.',
+      inputSchema: { path: z.string(), beside: z.enum(['right', 'down']).optional() },
     },
-    guarded(async ({ path }: { path: string }) => {
+    guarded(async ({ path, beside }: { path: string; beside?: 'right' | 'down' }) => {
       const p = resolveNotePath(path);
-      await runtime.ui({ kind: 'openNote', path: p });
+      await runtime.ui({ kind: 'openNote', path: p, ...(beside ? { beside } : {}) });
       runtime.note('osmium_open', 'ui', `Opened ${p}`, p);
       return text(`Opened ${p} in Nebulore.`);
     })

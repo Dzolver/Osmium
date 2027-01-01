@@ -1,10 +1,13 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
-import { ExternalLink, FileText, Network, UserRound } from 'lucide-react';
+import { ExternalLink, FileSpreadsheet, FileText, Network, UserRound } from 'lucide-react';
+import { getPosixBasename } from '../../../shared/constants';
 import { SIDES } from '../../../shared/canvas/canvasRoute';
 import type { CanvasNode, ParsedNote, VaultSnapshot } from '../../../shared/types';
 import { linkName } from '../Kanban/kanbanParts';
 import { boardTint, textCss } from './boardLook';
 import { inkLines } from '../../../shared/canvas/canvasInk';
+import { isSheetPath } from '../../../shared/sheet/model';
+import { SheetCard } from './SheetCard';
 import { NoteMap } from './NoteMap';
 import { QuillFrame } from './QuillFrame';
 import { initials } from './people';
@@ -14,6 +17,8 @@ export interface CardActions {
   onText: (id: string, text: string, needs: number) => void;
   onDone: () => void;
   onOpen: (path: string) => void;
+  /** Other cells of a sheet became its first view. */
+  onTarget: (id: string, target: string) => void;
 }
 
 interface Props {
@@ -36,6 +41,10 @@ interface Props {
   away?: boolean;
   /** Outlines drawn with a quill. */
   quill?: boolean;
+  /** For a sheet: the board it is on, and how much that is enlarged. */
+  board?: string;
+  sharp?: number;
+  readOnly?: boolean;
 }
 
 const DOTS = { top: 'Add a parent, or drag to one', bottom: 'Add a child, or drag to one', left: 'Add a partner, or drag to one', right: 'Add a partner, or drag to one' };
@@ -54,14 +63,16 @@ const EditableText: React.FC<{ node: CanvasNode; value: string; hint: string; ed
     sel?.removeAllRanges();
     sel?.addRange(range);
   }, [editing]);
+  // Two elements, not one that changes: what was typed has replaced the text React put there, and taking that away again fails (0.41).
   if (!editing)
     return (
-      <div className="bd-text" style={style} data-hint={hint}>
+      <div key="shown" className="bd-text" style={style} data-hint={hint}>
         {value}
       </div>
     );
   return (
     <div
+      key="typed"
       ref={ref}
       className="bd-text editing"
       style={style}
@@ -117,9 +128,10 @@ const InkCard: React.FC<{ node: CanvasNode; selected: boolean; single: boolean }
   );
 };
 
-export const BoardCard: React.FC<Props> = React.memo(({ node, selected, single, editing, target, hints, notes, backlinks, actions, name, about, picture, away, quill }) => {
+export const BoardCard: React.FC<Props> = React.memo(({ node, selected, single, editing, target, hints, notes, backlinks, actions, name, about, picture, away, quill, board, sharp, readOnly }) => {
   if (node.ink) return <InkCard node={node} selected={selected} single={single} />;
-  const shape = node.person ? 'person' : node.type === 'text' ? node.shape ?? 'card' : node.type;
+  const sheet = node.type === 'file' && !node.person && isSheetPath(node.file ?? '');
+  const shape = sheet ? 'sheet-card' : node.person ? 'person' : node.type === 'text' ? node.shape ?? 'card' : node.type;
   const note = node.file ? notes[node.file] : undefined;
   const hub = node.files?.[0];
   return (
@@ -160,7 +172,19 @@ export const BoardCard: React.FC<Props> = React.memo(({ node, selected, single, 
         {node.type === 'group' && (
           <EditableText node={node} value={node.label ?? ''} hint="Name this frame" editing={editing} style={{ fontSize: node.style?.size }} actions={actions} />
         )}
-        {node.type === 'file' && !node.person && (
+        {sheet && (
+          <>
+            <header>
+              <FileSpreadsheet size={14} />
+              <b>{getPosixBasename(node.file!)}</b>
+              <button className="icon-btn" title="Open this sheet" aria-label="Open this sheet" onClick={() => actions.onOpen(node.file!)}>
+                <ExternalLink size={13} />
+              </button>
+            </header>
+            <SheetCard node={node} board={board ?? ''} sharp={sharp ?? 1} onOpen={actions.onOpen} onTarget={readOnly ? undefined : actions.onTarget} />
+          </>
+        )}
+        {node.type === 'file' && !node.person && !sheet && (
           <>
             <header>
               <FileText size={14} />

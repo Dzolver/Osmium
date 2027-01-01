@@ -38,6 +38,11 @@ export interface SheetHost {
   /** The selection as in a link: "Sheet1!A1:C3". */
   selection: () => string | null;
   goTo: (target: string) => void;
+  /** The selected cell. */
+  place: () => { sheet: string; r: number; c: number } | null;
+  /** Show what a search found and go to one of them, without taking the cursor out of the search field. */
+  mark: (hits: Array<{ sheet: string; r: number; c: number }>, at: number) => void;
+  focus: () => void;
   dispose: () => void;
 }
 
@@ -150,8 +155,15 @@ export function createHost(container: HTMLElement, onChange: (byPerson: boolean)
     }
   };
 
+  /** Marks of a search; only those near the one that is shown, as there can be thousands. */
+  let marks: Array<{ dispose: () => void }> = [];
+  const unmark = () => {
+    for (const m of marks.splice(0)) m.dispose();
+  };
+
   const host: SheetHost = {
     open(book, name) {
+      unmark();
       quiet = true;
       edited = false;
       const old = wb();
@@ -265,7 +277,35 @@ export function createHost(container: HTMLElement, onChange: (byPerson: boolean)
         }
       }, 60);
     },
+    place() {
+      const now = wb();
+      const range = now?.getActiveRange()?.getRange();
+      return now && range ? { sheet: now.getActiveSheet().getSheetName(), r: range.startRow, c: range.startColumn } : null;
+    },
+    mark(hits, at) {
+      unmark();
+      const now = wb();
+      const hit = hits[at];
+      if (!now || !hit) return;
+      const typing = document.activeElement;
+      if (typing instanceof HTMLElement && !container.contains(typing)) {
+        typingElsewhere = typing;
+        setTimeout(() => typingElsewhere === typing && (typingElsewhere = null), 400);
+        mayFocus(false);
+      }
+      host.goTo(`${quoteSheet(hit.sheet)}!${rangeName({ r1: hit.r, c1: hit.c, r2: hit.r, c2: hit.c })}`);
+      const tab = now.getActiveSheet();
+      const { mark } = plainColors(container, { mark: 'var(--sheet-mark)' });
+      const near = hits.slice(Math.max(0, at - 150), at + 150).filter((h) => h !== hit && h.sheet === hit.sheet);
+      const fill = `rgba(${rgbOf(mark).join(',')},0.3)`;
+      for (const h of near) marks.push(tab.getRange(h.r, h.c).highlight({ stroke: mark, strokeWidth: 1, fill, rowHeaderFill: 'rgba(0,0,0,0)', columnHeaderFill: 'rgba(0,0,0,0)' } as never));
+    },
+    focus() {
+      mayFocus(true);
+      wb()?.getActiveRange()?.activate();
+    },
     dispose() {
+      unmark();
       themes.disconnect();
       watch.dispose();
       for (const c of calc) c.dispose();

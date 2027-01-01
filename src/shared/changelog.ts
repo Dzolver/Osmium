@@ -19,6 +19,49 @@ export interface ReleaseNoteEntry {
  */
 export const CHANGELOG_ENTRIES: ReleaseNoteEntry[] = [
   {
+    version: '0.41.0',
+    date: '2027-01-01',
+    title: 'Split view, search in sheets and cards from a list',
+    highlights: [
+      {
+        category: 'Fixed: black window',
+        description:
+          'The whole window could turn black when you emptied a card on a moodboard and then switched to another app. An error in one view now stays in that view, and if the window itself stops, it starts again by itself.',
+        shots: ['0.41.0-board-sheet'],
+      },
+      {
+        category: 'New: split view',
+        description:
+          'View up to six tabs at the same time, beside or below each other. Drag a tab to the edge of a view, or right-click it. Ctrl+\\ puts the open tab on the right, Ctrl+Shift+\\ below. Drag the line between two views to resize them.',
+        shots: ['0.41.0-split-1', '0.41.0-split-2', '0.41.0-split-3'],
+      },
+      {
+        category: 'New: search in sheets',
+        description:
+          'Press Ctrl+F in a sheet. It searches all sheets of the file and marks what it finds. Enter goes to the next result, Shift+Enter to the previous one.',
+        shots: ['0.41.0-search'],
+      },
+      {
+        category: 'New: cards from a list',
+        description:
+          'On a moodboard, press L or the list button, and paste a list. Each line becomes a card, all with the same format: that of the selected card, or a shape and color you choose. A card with several lines can be split the same way.',
+        shots: ['0.41.0-list-1', '0.41.0-list-2'],
+      },
+      {
+        category: 'New: sheets on a moodboard',
+        description:
+          'Press H, or drag an .xlsx or .csv file onto the board. Click the card to scroll, search and switch sheets in it. Double-click opens the sheet. Changes to the file show on the board.',
+        shots: ['0.41.0-board-sheet'],
+      },
+      {
+        category: 'Changed: empty views close',
+        description:
+          'In a split view, a view closes when you close its last tab.',
+        shots: ['0.41.0-split-1'],
+      },
+    ],
+  },
+  {
     version: '0.40.0',
     date: '2026-12-31',
     title: 'Pages that go on, and borders you can change',

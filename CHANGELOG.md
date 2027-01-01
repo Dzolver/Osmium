@@ -2,6 +2,15 @@
 
 All notable changes to Nebulore (called Osmium before 0.38.0). The in-app "What's New" dialog is generated from `src/shared/changelog.ts`.
 
+## 0.41.0 — Split view, search in sheets and cards from a list (2027-01-01)
+
+- **Fixed: black window:** The whole window could turn black when you emptied a card on a moodboard and then switched to another app. An error in one view now stays in that view, and if the window itself stops, it starts again by itself.
+- **New: split view:** View up to six tabs at the same time, beside or below each other. Drag a tab to the edge of a view, or right-click it. Ctrl+\ puts the open tab on the right, Ctrl+Shift+\ below. Drag the line between two views to resize them.
+- **New: search in sheets:** Press Ctrl+F in a sheet. It searches all sheets of the file and marks what it finds. Enter goes to the next result, Shift+Enter to the previous one.
+- **New: cards from a list:** On a moodboard, press L or the list button, and paste a list. Each line becomes a card, all with the same format: that of the selected card, or a shape and color you choose. A card with several lines can be split the same way.
+- **New: sheets on a moodboard:** Press H, or drag an .xlsx or .csv file onto the board. Click the card to scroll, search and switch sheets in it. Double-click opens the sheet. Changes to the file show on the board.
+- **Changed: empty views close:** In a split view, a view closes when you close its last tab.
+
 ## 0.40.0 — Pages that go on, and borders you can change (2026-12-31)
 
 - **New: pages go on by themselves:** When a page of a chapter is full, the text continues on a new page below it, while you type. Every page has its margins and a number. The number of pages is next to the word count.

@@ -10,6 +10,7 @@ import {
   FileImage,
   FileMusic,
   FileDown,
+  Columns2,
   FilePlus,
   FileText,
   FolderPlus,
@@ -34,6 +35,8 @@ interface FileExplorerProps {
   sortMode: SortMode;
   onSortChange: (mode: SortMode) => void;
   onOpenFile: (path: string) => void;
+  /** In a pane next to what is open. */
+  onOpenBeside: (path: string) => void;
   onCreateNote: (folderPath: string) => void;
   onCreateFolder: (folderPath: string) => void;
   onCreateCanvas: (folderPath: string) => void;
@@ -149,6 +152,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   sortMode,
   onSortChange,
   onOpenFile,
+  onOpenBeside,
   onCreateNote,
   onCreateFolder,
   onCreateCanvas,
@@ -409,10 +413,22 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             className="context-menu"
             style={{
               left: Math.min(contextMenu.x, window.innerWidth - 210),
-              top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - (contextMenu.entry ? 385 : 270))),
+              top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - (contextMenu.entry ? 415 : 270))),
             }}
             onClick={(e) => e.stopPropagation()}
           >
+            {contextMenu.entry && contextMenu.entry.kind !== 'folder' && (
+              <button
+                className="context-menu-item"
+                onClick={() => {
+                  const path = contextMenu.entry!.path;
+                  setContextMenu(null);
+                  onOpenBeside(path);
+                }}
+              >
+                <Columns2 size={14} /> Open on the Right
+              </button>
+            )}
             <button
               className="context-menu-item"
               onClick={() => {
